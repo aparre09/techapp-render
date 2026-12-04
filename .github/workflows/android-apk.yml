@@ -17,8 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install required Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Verify Android SDK
+        run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Build and verify signed APK
         run: bash android/build.sh
       - uses: actions/upload-artifact@v4
