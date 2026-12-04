@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: techapp-render
+    runtime: static
+    buildCommand: echo 'TechApp static site ready'
+    staticPublishPath: ./public
+    autoDeployTrigger: commit

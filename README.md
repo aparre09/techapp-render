@@ -1,0 +1,38 @@
+# TechApp v2.25 — Render + Google Drive trial
+
+Based on the original **TechApp v2.20 Local Storage Edition**, not v2.24. Existing report tools, Word/PDF editing, email subject rules, signature UI, site pictures and local storage remain. The static site works without connecting Google. No Apps Script server, Node server or paid subscription is needed for this trial within free quotas.
+
+## 1. Deploy on Render from GitHub
+
+1. Create a new private GitHub repository, e.g. `techapp-render`. Extract this ZIP and upload the contents (including the `public` folder and `render.yaml`) to the repository root. Do not upload actual report backups or credentials. Review the embedded report templates before publishing: the static website source is publicly accessible even if the GitHub repository is private.
+2. In https://dashboard.render.com/ select New > Static Site. Connect GitHub, choose the repository and the `main` branch. Set Build Command to `echo 'TechApp static site ready'` and Publish Directory to `public`. No start command. Alternatively use the included Render blueprint. Deploy.
+3. Copy the actual HTTPS URL assigned by Render, for example `https://your-techapp.onrender.com`. This example is not a live deployment.
+
+## 2. Enable optional Google Drive and Gmail
+
+1. Visit https://console.cloud.google.com/ and create/select a Google Cloud project. Enable Google Drive API and Gmail API under APIs & Services > Library.
+2. Open Google Auth Platform. Configure Branding and Audience; for an external test project, add your own Google account as a test user. Follow any applicable Google consent/verification requirements. Under Data Access add `https://www.googleapis.com/auth/drive.file` and `https://www.googleapis.com/auth/gmail.send`. Gmail is only requested when you click Authorize Gmail.
+3. Under Clients, create an OAuth client of type Web application. Add the exact Render HTTPS origin to Authorized JavaScript origins (no path or trailing slash). For local testing add `http://localhost:8000` and `http://localhost`. No redirect URI is needed for this popup token flow.
+4. Copy only the public Client ID (ends `.apps.googleusercontent.com`) into `public/config.js`. Never copy a client secret, password, access/refresh token or API credential file into the repository or frontend. Commit the update; Render redeploys from GitHub.
+5. Open the Render URL, click Connect Drive and select your personal authorized Google account. It creates a separate `TechApp Render Library` folder. The app requests `drive.file`, not access to all your Drive. Keep the same Google Cloud project/client and Google account on PC and mobile. On the second device click Connect Drive, then let the background merge finish. Click Authorize Gmail separately before opening the email composer. If Google access expires, reconnect using the toolbar. There is no mandatory login gate.
+
+## 3. Preserve your old library
+
+Browser IndexedDB is isolated by origin. A new onrender.com site cannot read the data in your existing Apps Script URL. The new app also cannot automatically read old Apps Script-created Drive files under `drive.file`. Do not delete old storage.
+
+* For the original Apps Script v2.20 deployment, temporarily replace Index.html with `Migration_Export_v2.20.html` (keep the original Code.gs and the same deployment URL; create a new version). Open the original browser/profile and click Export library ZIP. If it shows zero records, you are not accessing the original browser storage; restore the old deployment and export individual files or recover from the original browser. Restore your old Index.html afterward if desired. The utility can also be used from the original standalone origin when available; a different local file URL might not share storage.
+* On the new Render site, click Import library ZIP. Existing records/settings are never overwritten by the import. Then Connect Drive. The portable backup includes locally available documents, site metadata and selected email settings. Cloud-only records without a local blob are skipped; restore them through the old cloud version before export. Export limit 250 MB of file data; larger libraries need individual exports or a different migration approach. Keep the ZIP private: it contains reports and may contain email settings/signatures. Never upload the ZIP to GitHub.
+
+## 4. Trial behavior and limitations
+
+* Local saves use IndexedDB immediately. When Drive is connected, a nonblocking merge checks every 30 seconds while the visible app is idle (no open dialogs/active report review). Check Drive now triggers a check; work continues while network requests are in progress, and a new change is processed on a later check if necessary. Do not close the app until the status shows the desired transfer completed. No uploads while the browser is closed.
+* First transfer may be slow: each missing local report is downloaded in the background; subsequent checks compare fingerprints and transfer only changed content. There is no server cold-start and no Apps Script timeout, but Google API/internet limits still apply. Per-file transfer limit 18 MiB; multipart upload, not resumable upload. Cloud revisions are immutable to preserve simultaneous edits. Divergent cloud heads or unknown differing local/remote contents are reported as conflicts and never automatically overwritten. Conflicts need manual recovery (download the versions from Drive and reconcile them; don't delete revision history). Equivalent simultaneous copies can be merged on the next edit. Local deletion does NOT propagate to other devices or Drive; on the original device it is not automatically restored when the sync baseline is retained. This is a non-destructive trial, not a full bidirectional deletion/rename engine. Historical versions consume Drive space. Drive metadata includes path information and version history. Do not edit or move the managed cloud files directly. Use a single Chrome/Edge profile per Google account and do not clear browser storage.
+* Site data stored as files is included. Email defaults, recipient history and email signature settings remain local in this trial; they can be transferred via portable ZIP. Gmail uses MIME attachments and inline signature images with separate `gmail.send` consent. It submits only when the user confirms; a send failure should be checked in Sent before retrying. No live Gmail delivery or OAuth testing has been performed.
+* Static site has no mandatory access gate; the code is public and local reports are accessible to anyone using the same browser profile. Drive files remain private under the connected Google account. Do not share the browser profile or sensitive backups. Tokens are held in memory only, and reconnect may be required on reload or expiry. External OAuth test projects may show Google warnings or require test-user configuration. Free service quotas and Google verification requirements still apply.
+* No offline service worker is included. Local storage works when the page is loaded; an offline fresh reload is not guaranteed. The original app's PDF/Word support may load libraries from CDNs.
+
+## Local development
+
+Run `python -m http.server 8000 --directory public` in the extracted project folder, then visit http://localhost:8000. This checks the static workspace without Google. For OAuth, configure the localhost origin in Google first. For deployment use HTTPS.
+
+Official docs: https://render.com/docs/static-sites · https://developers.google.com/identity/oauth2/web/guides/use-token-model · https://developers.google.com/workspace/drive/api/guides/api-specific-auth · https://developers.google.com/workspace/gmail/api/guides/sending
