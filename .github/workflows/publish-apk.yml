@@ -1,32 +1,8 @@
 name: Publish signed TechApp APK
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/publish-apk.yml'
 permissions:
-  actions: read
   contents: write
 jobs:
   publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Retrieve previously verified Android build
-        uses: actions/download-artifact@v4
-        with:
-          name: TechApp-Android-APK
-          run-id: '47358359855'
-          github-token: ${{ github.token }}
-          path: public/downloads
-      - name: Verify exact APK and publish
-        run: |
-          set -euo pipefail
-          echo '237b86abb358beb14a4e18964416b568da8ab775f3a2bc919d9e07db98d8df4d  public/downloads/TechApp.apk' | sha256sum -c -
-          git add -f public/downloads/TechApp.apk
-          if git diff --cached --quiet; then exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Publish verified TechApp Android launcher APK"
-          git push origin HEAD:main
+    uses: ./.github/workflows/android-apk.yml
