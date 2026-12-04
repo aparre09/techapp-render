@@ -1,4 +1,4 @@
-/* TechApp v2.30 Profile Edition: shared Drive library, immediate sync triggers, non-destructive revisions. */
+/* TechApp v2.31 Visible Profile Edition: shared Drive library, immediate sync triggers, non-destructive revisions. */
 (() => {
 'use strict';
 const DRIVE='https://www.googleapis.com/drive/v3', UP='https://www.googleapis.com/upload/drive/v3', SCOPE='https://www.googleapis.com/auth/drive.file', MAIL='https://www.googleapis.com/auth/gmail.send';
@@ -15,6 +15,7 @@ function loseConnection(){token='';expires=0;scopes=new Set();enabled=false;clea
 function saveSession(){try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({client:clientId(),token,expires,scopes:[...scopes],account}));return true;}catch{return false;}}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');if(s&&s.client===clientId()&&typeof s.token==='string'&&s.token&&Number.isFinite(s.expires)&&s.expires>Date.now()+60000&&Array.isArray(s.scopes)&&s.scopes.includes(SCOPE)&&s.scopes.includes(MAIL)&&s.account&&localStorage.getItem('techapp.render.account')===s.account)return s;}catch{}clearSession();return null;}
 function authButtons(disabled){el('taSignIn').disabled=disabled;el('renderConnect').disabled=disabled;}
+function profileMessage(message=''){const m=el('taProfileActionMessage');m.textContent=message;m.hidden=!message;}
 function configured(){return /\.apps\.googleusercontent\.com$/.test(clientId())&&!clientId().startsWith('YOUR_');}
 function connected(){return !!token&&Date.now()<expires-60000&&scopes.has(SCOPE)&&scopes.has(MAIL);}
 function auth(scope){return new Promise((resolve,reject)=>{
@@ -43,7 +44,7 @@ async function acceptSession(a,restoring=false){
  const saved=saveSession();unlock(u);status('Drive and Gmail connected'+(saved?'':' · session storage unavailable; refresh may require login'));
  requestSync(0);
 }
-async function connect(){if(running||connecting)return;connecting=true;authButtons(true);try{status('Connecting Google Drive and Gmail…');const a=await auth(REQUIRED);await acceptSession(a);}catch(e){status(e.message);}finally{connecting=false;authButtons(false);updateAccount();}}
+async function connect(){if(running||connecting){if(signedIn)profileMessage('A Google connection or sync is already in progress. Try again when it finishes.');return;}connecting=true;authButtons(true);profileMessage();try{status('Connecting Google Drive and Gmail…');const a=await auth(REQUIRED);await acceptSession(a);}catch(e){status(e.message);if(signedIn)profileMessage(e.message);}finally{connecting=false;authButtons(false);updateAccount();}}
 async function restore(){const a=readSession();if(!a){updateAccount();return;}connecting=true;authButtons(true);status('Restoring your Google session…');try{await acceptSession(a,true);}catch(e){clearSession();status('Session could not be restored. Continue with Google. '+e.message);}finally{connecting=false;authButtons(false);updateAccount();}}
 async function sha(blob){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');}
 async function pathHash(path){if(!pathMemo.has(path))pathMemo.set(path,await sha(new Blob([path])));return pathMemo.get(path);}
@@ -174,7 +175,7 @@ window.renderSendMail=async p=>{if(!window.renderMailAvailable())throw Error('Re
 el('taSignIn').onclick=connect;el('renderConnect').onclick=connect;
 document.addEventListener('pointerdown',e=>{const menu=el('techAccountMenu');if(menu.open&&!menu.contains(e.target))menu.open=false;});document.addEventListener('keydown',e=>{const menu=el('techAccountMenu');if(e.key==='Escape'&&menu.open&&!document.querySelector('dialog[open]')){menu.open=false;menu.querySelector('summary').focus();}});
 el('renderSync').onclick=()=>void sync(true);
-el('renderDisconnect').onclick=()=>{if(running||connecting||pendingAuth||busy||queue.length||document.querySelector('dialog[open]')){status('Finish the current transfer or report before signing out.');return;}if(!confirm('Sign out of TechApp? Locally saved reports are kept on this device.'))return;enabled=false;signedIn=false;loseConnection();folder='';document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');location.reload();};
+el('renderDisconnect').onclick=()=>{if(running||connecting||pendingAuth||busy||queue.length||document.querySelector('dialog[open]')){status('Finish the current transfer or report before signing out.');profileMessage('Finish the current transfer or report before signing out.');return;}if(!confirm('Sign out of TechApp? Locally saved reports are kept on this device.'))return;enabled=false;signedIn=false;loseConnection();folder='';document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');location.reload();};
 function tick(){if(enabled&&!connected()){loseConnection();status('Google authorization expired · reconnect. Local reports remain available.');}if(enabled&&!document.hidden)requestSync(0);void refreshIfIdle();}
 setInterval(tick,20000);
 window.addEventListener('techapp-library-write',()=>{if(!cloudWrite)requestSync();});
