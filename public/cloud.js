@@ -1,4 +1,4 @@
-/* TechApp v2.28 Mobile Sync Edition: shared Drive library, immediate sync triggers, non-destructive revisions. */
+/* TechApp v2.30 Profile Edition: shared Drive library, immediate sync triggers, non-destructive revisions. */
 (() => {
 'use strict';
 const DRIVE='https://www.googleapis.com/drive/v3', UP='https://www.googleapis.com/upload/drive/v3', SCOPE='https://www.googleapis.com/auth/drive.file', MAIL='https://www.googleapis.com/auth/gmail.send';
@@ -6,10 +6,10 @@ const clientId=()=>window.TECHAPP_CONFIG?.googleClientId||'';
 const SESSION_KEY='techapp.render.session.v227', REQUIRED=SCOPE+' '+MAIL;
 let token='', expires=0, scopes=new Set(), account='', folder='', running=false, pendingAuth=false, enabled=false, redraw=false;
 const memo=new Map(), pathMemo=new Map(), encoder=new TextEncoder(), MAX=18*1024*1024;
-const el=id=>document.getElementById(id), status=s=>{el('renderCloudStatus').textContent=s;el('taSyncText').textContent=s;el('taSyncBar').dataset.state=/paused:|error|conflict|expired|failed|reconnect|unavailable|skipped|could not/i.test(s)?'error':/^Drive up to date|^Drive checked/.test(s)?'ok':'working';if(document.body.classList.contains('ta-locked'))el('taLoginStatus').textContent=s;};
+const el=id=>document.getElementById(id), status=s=>{el('renderCloudStatus').textContent=s;el('renderCloudStatus').dataset.state=/paused:|error|conflict|expired|failed|reconnect|unavailable|skipped|could not/i.test(s)?'error':/^Drive up to date|^Drive checked/.test(s)?'ok':'working';if(document.body.classList.contains('ta-locked'))el('taLoginStatus').textContent=s;};
 let signedIn=false, connecting=false, accountEmail='';
-function updateAccount(){const ok=connected();el('taConnectionDot').classList.toggle('is-connected',ok);el('taConnectionDot').title=ok?'Drive and Gmail connected':'Google connection needs attention';el('taGoogleState').textContent=ok?'Google Drive and Gmail connected':'Google authorization required';el('renderConnect').hidden=ok;el('renderSync').disabled=!ok;el('taSyncNow').textContent=ok?'Sync now':'Reconnect';}
-function unlock(u){signedIn=true;accountEmail=u.emailAddress||'Google account';el('taAccountLabel').textContent=accountEmail;el('taAccountLabel').title=accountEmail;document.querySelector('.layout').inert=false;document.body.classList.remove('ta-locked');el('techAccountMenu').open=false;updateAccount();}
+function updateAccount(){const ok=connected();el('taConnectionDot').classList.toggle('is-connected',ok);el('taConnectionDot').title=ok?'Drive and Gmail connected':'Google connection needs attention';el('taGoogleState').textContent=ok?'Google Drive and Gmail connected':'Google authorization required';el('renderConnect').hidden=ok;el('renderSync').disabled=!ok;}
+function unlock(u){signedIn=true;accountEmail=u.emailAddress||'Google account';const email=u.emailAddress||'';el('taAccountLabel').textContent='Profile';el('taAccountLabel').title=email||'Google account';el('taProfileEmail').textContent=email||'Email not provided by Google';el('taProfileInitial').textContent=el('taProfileLargeInitial').textContent=(email.trim()[0]||'G').toUpperCase();document.querySelector('.layout').inert=false;document.body.classList.remove('ta-locked');el('techAccountMenu').open=false;updateAccount();}
 function clearSession(){try{sessionStorage.removeItem(SESSION_KEY);}catch{}}
 function loseConnection(){token='';expires=0;scopes=new Set();enabled=false;clearSession();updateAccount();}
 function saveSession(){try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({client:clientId(),token,expires,scopes:[...scopes],account}));return true;}catch{return false;}}
@@ -152,7 +152,7 @@ async function sync(manual=false){
  saveBase(base);
  if(idle())settingChanges=await settingSync(settings,conflicts);else rerun=true;
  const summary='Drive checked · '+pushed+' uploaded · '+pulled+' downloaded'+(settingChanges?' · '+settingChanges+' settings updated':'')+(skipped?' · '+skipped+' missing local copies':'')+(conflicts.length?' · '+conflicts.length+' conflicts (no overwrite)':'')+(errors.length?' · '+errors.length+' skipped/errors':'')+(rootCount>1?' · '+rootCount+' Drive folders checked':'')+(!idle()?' · paused while editing':'');
- status(summary);const detail=[...conflicts,...errors].join('\n');el('renderCloudStatus').title=detail;el('taSyncText').title=detail;
+ status(summary);const detail=[...conflicts,...errors].join('\n');el('renderCloudStatus').title=detail;
  }catch(e){status('Drive paused: '+e.message);if(!connected())enabled=false;}
  };
  try{
@@ -172,7 +172,8 @@ function mime(p){const recipient=v=>{const a=v.split(',').map(x=>x.trim()).filte
 window.renderMailAvailable=()=>signedIn&&connected();
 window.renderSendMail=async p=>{if(!window.renderMailAvailable())throw Error('Reconnect Google using your account menu.');const r=await json('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw:mime(p)})});if(!r.id)throw Error('Gmail did not return a message ID');return {ok:true,version:'2.13',signatureIncluded:p.includeSignature,attachmentCount:p.attachments.length};};
 el('taSignIn').onclick=connect;el('renderConnect').onclick=connect;
-el('renderSync').onclick=()=>void sync(true);el('taSyncNow').onclick=()=>{if(!connected())void connect();else void sync(true);};
+document.addEventListener('pointerdown',e=>{const menu=el('techAccountMenu');if(menu.open&&!menu.contains(e.target))menu.open=false;});document.addEventListener('keydown',e=>{const menu=el('techAccountMenu');if(e.key==='Escape'&&menu.open&&!document.querySelector('dialog[open]')){menu.open=false;menu.querySelector('summary').focus();}});
+el('renderSync').onclick=()=>void sync(true);
 el('renderDisconnect').onclick=()=>{if(running||connecting||pendingAuth||busy||queue.length||document.querySelector('dialog[open]')){status('Finish the current transfer or report before signing out.');return;}if(!confirm('Sign out of TechApp? Locally saved reports are kept on this device.'))return;enabled=false;signedIn=false;loseConnection();folder='';document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');location.reload();};
 function tick(){if(enabled&&!connected()){loseConnection();status('Google authorization expired · reconnect. Local reports remain available.');}if(enabled&&!document.hidden)requestSync(0);void refreshIfIdle();}
 setInterval(tick,20000);
