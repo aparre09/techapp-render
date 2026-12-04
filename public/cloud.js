@@ -1,4 +1,4 @@
-/* TechApp v2.32 Google Profile & Library Recovery: shared Drive library, immediate sync triggers, non-destructive revisions. */
+/* TechApp v2.33 Automatic Cross-device Library: shared Drive library, immediate sync triggers, non-destructive revisions. */
 (() => {
 'use strict';
 const DRIVE='https://www.googleapis.com/drive/v3', UP='https://www.googleapis.com/upload/drive/v3', SCOPE='https://www.googleapis.com/auth/drive.file', MAIL='https://www.googleapis.com/auth/gmail.send';
@@ -54,6 +54,15 @@ function stamp(r){return r?JSON.stringify([r.id,r.modified,r.kind,r.blob?.size,r
 async function fingerprint(r){if(!r)return null;if(r.kind==='directory')return 'directory';if(!(r.blob instanceof Blob))throw Error('Missing local contents: '+r.path);const k=stamp(r),m=memo.get(r.path);if(m?.k===k)return m.hash;const hash=await sha(r.blob);memo.set(r.path,{k,hash});return hash;}
 const readAll=()=>browserTransaction('readonly',s=>idbResult(s.getAll()));
 const baseKey=()=> 'techapp.render.base.'+account;
+// Deletions remain local-only, as in previous versions. Explicit markers distinguish
+// a deliberate local removal from an incomplete or cleared local cache.
+function deletionKey(path){return 'techapp.render.deleted.'+account+'.'+encodeURIComponent(path);}
+function markLocalDeletion(path){if(account)localStorage.setItem(deletionKey(path),'1');}
+function clearLocalDeletion(path){if(account)localStorage.removeItem(deletionKey(path));}
+function suppressedByLocalDeletion(path,local){
+ let prefix='';for(const part of path.split('/')){prefix=prefix?prefix+'/'+part:part;if(!local.has(prefix)&&localStorage.getItem(deletionKey(prefix))==='1')return true;}return false;
+}
+function clearRestoredDeletion(path){let prefix='';for(const part of path.split('/')){prefix=prefix?prefix+'/'+part:part;clearLocalDeletion(prefix);}}
 function loadBase(){try{return Object.assign(Object.create(null),JSON.parse(localStorage.getItem(baseKey())||'{}'));}catch{throw Error('Cloud revision state is invalid.');}}
 function saveBase(b){localStorage.setItem(baseKey(),JSON.stringify(b));}
 const ROOT_MARK='render-root-v1', RECORD_MARK='render-record-v1', SETTING_MARK='render-setting-v1';
@@ -81,14 +90,15 @@ async function inventory(){
 }
 function leaf(rows){const ids=new Set(rows.map(e=>e.id));for(const e of rows)if(e.prev.some(p=>!ids.has(p)))throw Error('Cloud revision history incomplete: '+e.path);const superseded=new Set(rows.flatMap(e=>e.prev));const leaves=rows.filter(e=>!superseded.has(e.id));if(!leaves.length)throw Error('Invalid revision history');if(new Set(leaves.map(e=>e.hash)).size!==1)return null;return {...leaves.sort((a,b)=>a.id.localeCompare(b.id))[0],parents:leaves.map(e=>e.id)};}
 async function upload(r,hash,prev,marker=RECORD_MARK){const b=r.kind==='file'?r.blob:new Blob([]);if(b.size>MAX)throw Error('File exceeds this trial’s 18 MB per-file limit: '+r.path);const meta={name:r.name||r.path.split('/').at(-1),parents:[await ensureFolder()],mimeType:'application/octet-stream',description:JSON.stringify({path:r.path,kind:r.kind,hash,prev:prev||[],size:b.size,type:b.type||''}),appProperties:{techapp:marker,path:await pathHash(r.path)}};const boundary='techapp_'+crypto.randomUUID();const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: application/octet-stream\r\n\r\n',b,'\r\n--'+boundary+'--\r\n']);const res=await json(UP+'/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});return {id:res.id,hash};}
-async function pull(e,old,allowMissingParents=false){let blob;if(e.kind==='file'){blob=await (await api(DRIVE+'/files/'+encodeURIComponent(e.id)+'?alt=media')).blob();if(blob.size!==e.size||await sha(blob)!==e.hash)throw Error('Cloud file failed integrity verification: '+e.path);blob=new Blob([blob],{type:e.type});}if(!idle())throw Error('Workspace in use; retry when idle.');const i=e.path.lastIndexOf('/'),parent=i<0?'':e.path.slice(0,i),name=e.path.slice(i+1);await browserTransaction('readwrite',async s=>{const current=await idbResult(s.get(e.path));if(stamp(current)!==stamp(old))throw Error('Local file changed during transfer: '+e.path);if(parent){let path='';for(const part of parent.split('/')){const prev=path;path=prev?prev+'/'+part:part;const p=await idbResult(s.get(path));if(!p&&allowMissingParents){await idbResult(s.put({path,parent:prev,name:part,kind:'directory',id:browserEntryId(),modified:Date.now()}));}else if(p?.kind!=='directory')throw Error('Missing parent folder: '+path+' (use Restore missing cloud files)');}}if(current&&current.kind!==e.kind)throw Error('File/folder conflict: '+e.path);const r={path:e.path,parent,name,kind:e.kind,id:current?.id||browserEntryId(),modified:Math.max(Date.now(),(current?.modified||0)+1),...(e.kind==='file'?{blob}:{})};await idbResult(s.put(r));});redraw=true;}
+async function pull(e,old,allowMissingParents=false){let blob;if(e.kind==='file'){blob=await (await api(DRIVE+'/files/'+encodeURIComponent(e.id)+'?alt=media')).blob();if(blob.size!==e.size||await sha(blob)!==e.hash)throw Error('Cloud file failed integrity verification: '+e.path);blob=new Blob([blob],{type:e.type});}if(!idle())throw Error('Workspace in use; retry when idle.');const i=e.path.lastIndexOf('/'),parent=i<0?'':e.path.slice(0,i),name=e.path.slice(i+1);await browserTransaction('readwrite',async s=>{const current=await idbResult(s.get(e.path));if(stamp(current)!==stamp(old))throw Error('Local file changed during transfer: '+e.path);if(parent){let path='';for(const part of parent.split('/')){const prev=path;path=prev?prev+'/'+part:part;const p=await idbResult(s.get(path));if(!p&&allowMissingParents){await idbResult(s.put({path,parent:prev,name:part,kind:'directory',id:browserEntryId(),modified:Date.now()}));}else if(p?.kind!=='directory')throw Error('Missing parent folder: '+path+' (use Restore missing cloud files)');}}if(current&&current.kind!==e.kind)throw Error('File/folder conflict: '+e.path);const r={path:e.path,parent,name,kind:e.kind,id:current?.id||browserEntryId(),modified:Math.max(Date.now(),(current?.modified||0)+1),...(e.kind==='file'?{blob}:{})};await idbResult(s.put(r));},'cloud');redraw=true;}
 function idle(){return signedIn&&!!root&&!busy&&!queue.length&&!nrWorking&&!document.querySelector('dialog[open]:not(#reportDialog)');}
-let syncTimer=null, syncDue=0, cloudWrite=false, rerun=false, recoverRequested=false;
-function requestSync(delay=900){
+let syncTimer=null, syncDue=0, cloudWrite=false, rerun=false, recoverRequested=false, pendingLocalChanges=false, localChangeEpoch=0;
+function requestSync(delay=300){
  if(!enabled||!connected())return;
  if(running){rerun=true;return;}
  const due=Date.now()+delay;if(syncTimer!==null&&syncDue<=due)return;clearTimeout(syncTimer);syncDue=due;syncTimer=setTimeout(()=>{syncTimer=null;syncDue=0;void sync();},delay);
 }
+function noteLocalChange(){pendingLocalChanges=true;localChangeEpoch++;requestSync(150);}
 function fatal(e){return !connected()||/Google API (401|429|5\d\d)|aborted|network|Failed to fetch|Load failed/i.test(e.message||'');}
 async function settingSync(groups,issues){
  const base=readSettingBase();let changed=0;
@@ -126,9 +136,10 @@ async function sync(manual=false){
  }
  running=true;clearTimeout(syncTimer);syncTimer=null;syncDue=0;
  const run=async()=>{
+ const startEpoch=localChangeEpoch;
  let pushed=0,pulled=0,conflicts=[],skipped=0,errors=[],settingChanges=0,finished=true,lastRefresh=Date.now();const recovery=recoverRequested;recoverRequested=false;
  try{
- status(recovery?'Finding missing cloud files…':'Checking Drive file list…');const {groups,settings,issues,rootCount}=await inventory();errors.push(...issues.map(x=>'Invalid cloud record: '+x));
+ status(recovery?'Finding missing cloud files…':'Automatically checking Google Drive…');const {groups,settings,issues,rootCount}=await inventory();errors.push(...issues.map(x=>'Invalid cloud record: '+x));
  const base=loadBase(),local=new Map((await readAll()).map(r=>[r.path,r]));
  const priority=p=>groups.has(p)&&!local.has(p)?0:1;
  const paths=[...new Set([...local.keys(),...groups.keys()])].sort((a,b)=>priority(a)-priority(b)||a.split('/').length-b.split('/').length||a.localeCompare(b));
@@ -142,22 +153,22 @@ async function sync(manual=false){
  const r=local.get(p),records=groups.get(p)||[],remote=records.length?leaf(records):null,b=Object.hasOwn(base,p)?base[p]:null;
  if(records.length&&!remote){conflicts.push(p);continue;}
  if(r?.kind==='file'&&!(r.blob instanceof Blob)){
- if(remote?.kind==='file'&&r.cloudHash===remote.hash){status('Restoring file '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,r);}finally{cloudWrite=false;}base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;}else skipped++;continue;
+ if(remote?.kind==='file'){status('Restoring missing contents '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,r,true);}finally{cloudWrite=false;}clearRestoredDeletion(p);base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;}else skipped++;continue;
  }
  const h=await fingerprint(r);
- if(h&&remote?.hash===h){base[p]={hash:h,id:remote.id};continue;}
- if(!r){if(b&&!recovery){if(remote&&remote.hash!==b.hash)conflicts.push(p);continue;}if(remote){status('Downloading '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,null,recovery);}finally{cloudWrite=false;}base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;if(Date.now()-lastRefresh>5000&&redraw&&idle()){await refreshHydratedLibrary();lastRefresh=Date.now();}}continue;}
- if(!remote){if(b){conflicts.push(p);continue;}if(stamp(await browserTransaction('readonly',s=>idbResult(s.get(p))))!==stamp(r)){rerun=true;continue;}status('Uploading '+done+'/'+paths.length+': '+p);base[p]=await upload(r,h,[]);saveBase(base);pushed++;continue;}
+ if(h&&remote?.hash===h){clearLocalDeletion(p);base[p]={hash:h,id:remote.id};continue;}
+ if(!r){if(!recovery&&suppressedByLocalDeletion(p,local))continue;if(remote){status('Downloading '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,null,true);}finally{cloudWrite=false;}clearRestoredDeletion(p);base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;if(Date.now()-lastRefresh>3000&&redraw&&idle()){await refreshHydratedLibrary();lastRefresh=Date.now();}}continue;}
+ if(!remote){if(b){conflicts.push(p);continue;}if(stamp(await browserTransaction('readonly',s=>idbResult(s.get(p))))!==stamp(r)){rerun=true;continue;}status('Uploading '+done+'/'+paths.length+': '+p);base[p]=await upload(r,h,[]);clearLocalDeletion(p);saveBase(base);pushed++;continue;}
  if(!b){conflicts.push(p);continue;}
- if(remote.hash===b.hash&&h!==b.hash){if(stamp(await browserTransaction('readonly',s=>idbResult(s.get(p))))!==stamp(r)){rerun=true;continue;}status('Uploading '+done+'/'+paths.length+': '+p);base[p]=await upload(r,h,remote.parents);saveBase(base);pushed++;}
- else if(h===b.hash&&remote.hash!==b.hash){status('Downloading '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,r);}finally{cloudWrite=false;}base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;}
+ if(remote.hash===b.hash&&h!==b.hash){if(stamp(await browserTransaction('readonly',s=>idbResult(s.get(p))))!==stamp(r)){rerun=true;continue;}status('Uploading '+done+'/'+paths.length+': '+p);base[p]=await upload(r,h,remote.parents);clearLocalDeletion(p);saveBase(base);pushed++;}
+ else if(h===b.hash&&remote.hash!==b.hash){status('Downloading '+done+'/'+paths.length+': '+p);cloudWrite=true;try{await pull(remote,r,true);}finally{cloudWrite=false;}clearLocalDeletion(p);base[p]={hash:remote.hash,id:remote.id};saveBase(base);pulled++;}
  else conflicts.push(p);
  }catch(e){if(fatal(e))throw e;if(!idle()){rerun=true;finished=false;break;}errors.push(p+': '+e.message);}
  }
  saveBase(base);
  if(idle())settingChanges=await settingSync(settings,conflicts);else{rerun=true;finished=false;}
  const summary='Drive checked · '+pushed+' uploaded · '+pulled+' downloaded'+(settingChanges?' · '+settingChanges+' settings updated':'')+(skipped?' · '+skipped+' missing local copies':'')+(conflicts.length?' · '+conflicts.length+' conflicts (no overwrite)':'')+(errors.length?' · '+errors.length+' skipped/errors':'')+(rootCount>1?' · '+rootCount+' Drive folders checked':'')+(!idle()?' · paused while editing':'');
- status(summary);const detail=[...conflicts.map(p=>'Conflict: '+p),...errors].join('\n');el('renderCloudStatus').title=detail;el('taSyncErrors').textContent=detail;el('taSyncErrors').hidden=!detail;const latestLocal=(await readAll()).filter(r=>r.kind==='file'&&/\.(docx?|pdf)$/i.test(r.path)&&r.blob instanceof Blob).length;el('taLibraryStats').textContent=cloudFiles+' cloud report(s) found · '+latestLocal+' on this device\nLast check: '+new Date().toLocaleString();if(recovery&&!finished)recoverRequested=true;if(!latestLocal&&cloudFiles&&errors.length)el('taEmptyLibraryHint').textContent='Cloud reports were found, but some could not be downloaded. Open Profile → Sync details.';else if(!latestLocal&&cloudFiles)el('taEmptyLibraryHint').textContent='Cloud reports were found. Use Find my saved reports if files are missing.';else if(!latestLocal&&!cloudFiles)el('taEmptyLibraryHint').textContent='No reports found in this Google account’s TechApp library. Open the PC version with the same account and sync it first.';else el('taEmptyLibraryHint').textContent='Select a site above, or register your first site.';el('taEmptySync').hidden=!!latestLocal;
+ status(summary);const detail=[...conflicts.map(p=>'Conflict: '+p),...errors].join('\n');el('renderCloudStatus').title=detail;el('taSyncErrors').textContent=detail;el('taSyncErrors').hidden=!detail;const latestLocal=(await readAll()).filter(r=>r.kind==='file'&&/\.(docx?|pdf)$/i.test(r.path)&&r.blob instanceof Blob).length;el('taLibraryStats').textContent=cloudFiles+' cloud report(s) found · '+latestLocal+' on this device\nLast check: '+new Date().toLocaleString();if(finished&&!errors.length&&!conflicts.length&&!skipped&&localChangeEpoch===startEpoch)pendingLocalChanges=false;if(recovery&&!finished)recoverRequested=true;if(!latestLocal&&cloudFiles&&errors.length)el('taEmptyLibraryHint').textContent='Cloud reports were found, but some could not be downloaded. Open Profile → Sync details.';else if(!latestLocal&&cloudFiles)el('taEmptyLibraryHint').textContent='Cloud reports were found. They will appear automatically as downloads complete.';else if(!latestLocal&&!cloudFiles)el('taEmptyLibraryHint').textContent='No reports found in this Google account’s TechApp library yet. Open TechApp on your other device with the same account; saved reports will upload automatically while connected.';else el('taEmptyLibraryHint').textContent='Select a site above, or register your first site.';el('taEmptySync').hidden=!!latestLocal||(!errors.length&&!conflicts.length);
  }catch(e){status('Drive paused: '+e.message);el('taSyncErrors').textContent=e.message;el('taSyncErrors').hidden=false;if(!sites.length){el('taEmptyLibraryHint').textContent='Could not check your Google Drive. Open Profile → Sync details for the reason.';el('taEmptySync').hidden=false;}if(!connected())enabled=false;}
  };
  try{
@@ -166,7 +177,7 @@ async function sync(manual=false){
  if(navigator.locks?.request){await navigator.locks.request('techapp-render-sync',{ifAvailable:true},async lock=>{if(lock)await run();else{status('Another tab is syncing · will retry');rerun=true;}});}
  else await run();
  }catch(e){status('Drive paused: '+e.message);}
- finally{running=false;await refreshIfIdle();if(rerun){rerun=false;requestSync(1200);}}
+ finally{running=false;await refreshIfIdle();if(rerun){rerun=false;requestSync(500);}}
 }
 async function refreshHydratedLibrary(){if(!redraw||!idle())return;setBusy(true);try{await refreshLibrary();redraw=false;}catch(e){status('Local refresh: '+e.message);}finally{setBusy(false);}}
 async function refreshIfIdle(){if(!running)await refreshHydratedLibrary();}
@@ -184,10 +195,12 @@ function recoverMissing(){if(!connected()){profileMessage('Reconnect Google to r
 el('taRestoreMissing').onclick=recoverMissing;el('taEmptySync').onclick=()=>{el('techAccountMenu').open=true;el('taSyncDetails').open=true;if(connected())recoverMissing();else void connect();};
 el('renderDisconnect').onclick=()=>{if(running||connecting||pendingAuth||busy||queue.length||document.querySelector('dialog[open]')){status('Finish the current transfer or report before signing out.');profileMessage('Finish the current transfer or report before signing out.');return;}if(!confirm('Sign out of TechApp? Locally saved reports are kept on this device.'))return;enabled=false;signedIn=false;loseConnection();folder='';document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');location.reload();};
 function tick(){if(enabled&&!connected()){loseConnection();status('Google authorization expired · reconnect. Local reports remain available.');}if(enabled&&!document.hidden)requestSync(0);void refreshIfIdle();}
-setInterval(tick,15000);
-window.addEventListener('techapp-library-write',()=>{if(!cloudWrite)requestSync();});
+setInterval(tick,10000);
+window.addEventListener('techapp-library-write',e=>{if(e.detail?.source==='cloud')return;try{for(const path of e.detail?.deletedPaths||[])markLocalDeletion(path);}catch(err){status('Could not record local removal: '+err.message);}noteLocalChange();});
+window.addEventListener('techapp-settings-write',noteLocalChange);
+window.addEventListener('techapp-workspace-ready',()=>{if(pendingLocalChanges)requestSync(0);});
 document.addEventListener('close',()=>{requestSync(200);void refreshIfIdle();},true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();else if(pendingLocalChanges&&idle()&&connected())requestSync(0);});
 window.addEventListener('online',tick);window.addEventListener('pageshow',tick);window.addEventListener('focus',tick);
 if(!configured())status('Configure Google OAuth in config.js before signing in.');else void restore();
 })();
