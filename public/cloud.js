@@ -1,4 +1,4 @@
-/* TechApp v2.44 Cloud Edition: bulk Word preset import; verified shared writes. */
+/* TechApp v2.45 Cloud Edition: bulk Word preset import; verified shared writes. */
 (() => {
 'use strict';
 const DRIVE='https://www.googleapis.com/drive/v3', UP='https://www.googleapis.com/upload/drive/v3', SCOPE='https://www.googleapis.com/auth/drive.file', MAIL='https://www.googleapis.com/auth/gmail.send';
@@ -56,8 +56,13 @@ async function fingerprint(r){if(!r)return null;if(r.kind==='directory')return '
 
 const manifestTag='render-primary-manifest-v1',blobTag='render-primary-blob-v1',settingKeys=['techapp.defaultEmailMessage.v1','techapp.email.signature.v1','techapp.email.recipients.v2'];
 let state=null, serial=Promise.resolve(), lastRead=0, cache=new Map(), shownHead='', reading=false;
-let cacheBytes=0, readStore=null, readRevision=null, folderCheckedAt=0;const inflight=new Map(), CACHE_LIMIT=32*1024*1024;
-function resetCache(){cache.clear();cacheBytes=0;inflight.clear();readStore=null;readRevision=null;}
+let cacheBytes=0, readStore=null, readRevision=null, folderCheckedAt=0;
+let primedHead=null,headGeneration=0;
+const FRESH_HEAD_MS=750;
+function invalidatePrime(){headGeneration++;primedHead=null;}
+function primeHead(){assertCloud();const now=Date.now();if(primedHead&&primedHead.generation===headGeneration&&(!primedHead.at||now-primedHead.at<FRESH_HEAD_MS))return primedHead.promise;const probe={generation:headGeneration,at:0,promise:null};probe.promise=head().then(id=>{probe.at=Date.now();return {id,at:probe.at,generation:probe.generation};},e=>{if(primedHead===probe)primedHead=null;throw e;});primedHead=probe;return probe.promise;}
+window.techCloudPrime=()=>{if(!enabled||!connected()||!state||running)return;try{void primeHead().catch(()=>{});}catch{}};const inflight=new Map(), CACHE_LIMIT=32*1024*1024;
+function resetCache(){invalidatePrime();cache.clear();cacheBytes=0;inflight.clear();readStore=null;readRevision=null;}
 function assertCloud(){if(!enabled||!connected())throw Error('Reconnect Google before accessing shared storage. No local data was removed.');}
 function discoverRoots(access=token){return list("trashed=false and 'me' in owners and mimeType='application/vnd.google-apps.folder' and appProperties has { key='techapp' and value='render-root-v1' }",'id',access);}
 async function ensureFolder(prefetched){
@@ -74,7 +79,7 @@ async function createObject(tag,name,blob,description){
  const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: application/octet-stream\r\n\r\n',blob,'\r\n--'+boundary+'--\r\n']);
  const r=await json(UP+'/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});if(!r.id)throw Error('Drive did not confirm creation');return r.id;
 }
-async function head(){const rows=await tagged(manifestTag);if(!rows.length)return null;const ids=new Set(rows.map(x=>x.id)),parents=new Set();for(const row of rows){const d=JSON.parse(row.description);if(d.parent){if(!ids.has(d.parent))throw Error('Cloud manifest history incomplete.');parents.add(d.parent);}}const h=rows.filter(x=>!parents.has(x.id));if(h.length!==1)throw Error('Concurrent cloud revisions found. No data overwritten.');return h[0].id;}
+async function head(){const rows=await list("trashed=false and '"+folder+"' in parents and appProperties has { key='techapp' and value='"+manifestTag+"' }",'id,description');if(!rows.length)return null;const ids=new Set(rows.map(x=>x.id)),parents=new Set();for(const row of rows){const d=JSON.parse(row.description);if(d.parent){if(!ids.has(d.parent))throw Error('Cloud manifest history incomplete.');parents.add(d.parent);}}const h=rows.filter(x=>!parents.has(x.id));if(h.length!==1)throw Error('Concurrent cloud revisions found. No data overwritten.');return h[0].id;}
 async function loadManifest(id){const m=await json(DRIVE+'/files/'+encodeURIComponent(id)+'?alt=media');if(m.schema!==1||!Array.isArray(m.rows)||!m.settings||typeof m.settings!=='object')throw Error('Invalid cloud manifest');const seen=new Set();for(const e of m.rows){if(!validPath(e.path)||seen.has(e.path)||!['file','directory'].includes(e.kind)||typeof e.id!=='string'||(e.kind==='file'&&(typeof e.cloudId!=='string'||!/^[a-f0-9]{64}$/.test(e.hash)||!Number.isSafeInteger(e.size)||e.size<0||e.size>MAX)))throw Error('Invalid cloud entry');seen.add(e.path);}return {...m,id};}
 function rememberBlob(key,v){if(v.size>CACHE_LIMIT)return;if(cache.has(key)){cacheBytes-=cache.get(key).size;cache.delete(key);}while(cache.size&&(cacheBytes+v.size>CACHE_LIMIT||cache.size>=48)){const first=cache.keys().next().value;cacheBytes-=cache.get(first).size;cache.delete(first);}cache.set(key,v);cacheBytes+=v.size;}
 async function fetchBlob(e){
@@ -89,10 +94,10 @@ async function fetchBlob(e){
  return v;})();
  inflight.set(key,job);try{return await job;}finally{if(inflight.get(key)===job)inflight.delete(key);}
 }
-async function commit(parent,rows,settings,verifiedAt=0){assertCloud();const recheckFolder=!folder||Date.now()-folderCheckedAt>60000;const fresh=verifiedAt>0&&Date.now()-verifiedAt<750&&!recheckFolder;const [,currentHead]=await Promise.all([recheckFolder?ensureFolder():Promise.resolve(folder),fresh?Promise.resolve(parent):head()]);if(currentHead!==parent)throw Error('Another device saved changes. Reopen and retry.');const id=await createObject(manifestTag,'TechApp library commit.json',new Blob([JSON.stringify({schema:1,rows,settings})],{type:'application/json'}),JSON.stringify({parent}));for(let i=0;i<5;i++){const current=await head();if(current===id){state={schema:1,id,rows,settings};lastRead=Date.now();return;}if(current!==parent)break;await new Promise(r=>setTimeout(r,300*(i+1)));}throw Error('New revision could not be verified. Reopen before retrying; originals retained.');}
+async function commit(parent,rows,settings,verifiedAt=0){assertCloud();const recheckFolder=!folder||Date.now()-folderCheckedAt>60000;const fresh=verifiedAt>0&&Date.now()-verifiedAt<FRESH_HEAD_MS&&!recheckFolder;const [,currentHead]=await Promise.all([recheckFolder?ensureFolder():Promise.resolve(folder),fresh?Promise.resolve(parent):head()]);if(currentHead!==parent)throw Error('Another device saved changes. Reopen and retry.');invalidatePrime();const id=await createObject(manifestTag,'TechApp library commit.json',new Blob([JSON.stringify({schema:1,rows,settings})],{type:'application/json'}),JSON.stringify({parent}));for(let i=0;i<5;i++){const current=await head();if(current===id){state={schema:1,id,rows,settings};lastRead=Date.now();return;}if(current!==parent)break;await new Promise(r=>setTimeout(r,300*(i+1)));}throw Error('New revision could not be verified. Reopen before retrying; originals retained.');}
 async function uploadPrimary(r){const {blob,...meta}=r;if(r.kind==='directory')return meta;if(!(blob instanceof Blob)||blob.size>MAX)throw Error('Missing or oversized file: '+r.path);const hash=await sha(blob),cloudId=await createObject(blobTag,r.name,blob,JSON.stringify({path:r.path,hash}));rememberBlob(cloudId+'|'+hash+'|'+blob.size+'|'+(blob.type||''),blob);return {...meta,cloudId,hash,size:blob.size,type:blob.type};}
 function enqueue(fn){const job=serial.then(fn);serial=job.catch(()=>{});return job;}
-async function refreshHead(force=false){assertCloud();if(!force&&Date.now()-lastRead<2500)return;const id=await head();if(!id)throw Error('Shared library missing; data not cleared.');if(id!==state?.id){state=await loadManifest(id);}lastRead=Date.now();}
+async function refreshHead(force=false,allowPrime=false){assertCloud();if(!force&&Date.now()-lastRead<2500)return;let id,at;if(allowPrime){const probe=await primeHead();if(probe.generation===headGeneration&&probe.at>=lastRead&&Date.now()-probe.at<FRESH_HEAD_MS){id=probe.id;at=probe.at;}}if(!at){id=await head();at=Date.now();}if(!id)throw Error('Shared library missing; data not cleared.');if(id!==state?.id){invalidatePrime();state=await loadManifest(id);}lastRead=at;}
 function request(fn){const r={};queueMicrotask(async()=>{try{r.result=await fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;}
 function makeStore(map,write){
  const all=()=>[...map.values()],check=()=>{if(!write)throw Error('Read-only cloud transaction');};
@@ -105,15 +110,25 @@ function makeStore(map,write){
 }
 window.techCloudSnapshot=()=>{assertCloud();if(!state)throw Error('Cloud library not loaded');return {id:state.id,rows:state.rows};};
 window.techCloudMarkRendered=id=>{if(state?.id===id)shownHead=id;};
-window.techCloudTransaction=(mode,work)=>{
+// Report writes can overlap a fresh revision check with immutable file uploads.
+ // The manifest is never published until the latest head has been checked.
+window.techCloudTransaction=(mode,work,fast=false)=>{
  if(mode!=='readwrite')return Promise.resolve().then(()=>{assertCloud();if(!state)throw Error('Cloud library not loaded');if(readRevision!==state.id){readStore=makeStore(new Map(state.rows.map(e=>[e.path,{...e}])),false);readRevision=state.id;}return work(readStore);});
- return enqueue(async()=>{assertCloud();if(!state)throw Error('Cloud library not loaded');await refreshHead(true);const verifiedAt=lastRead;
+ return enqueue(async()=>{assertCloud();if(!state)throw Error('Cloud library not loaded');
+ // Always refresh before reading or changing records. A recent/in-flight check can be reused.
+ await Promise.all([refreshHead(true,fast),fast&&Date.now()-folderCheckedAt>60000?ensureFolder():Promise.resolve()]);const verifiedAt=lastRead;
  const old=state,map=new Map(old.rows.map(e=>[e.path,{...e}])),before=new Map(map);
  const result=await work(makeStore(map,true)),changes=[...map.values()].filter(r=>r!==before.get(r.path)),deleted=[...before.keys()].filter(k=>!map.has(k));
  if(!changes.length&&!deleted.length)return result;
- running=true;try{const updated=new Map(old.rows.map(e=>[e.path,e]));for(const k of deleted)updated.delete(k);
- for(let i=0;i<changes.length;i+=2){const records=await Promise.allSettled(changes.slice(i,i+2).map(uploadPrimary));if(records.some(r=>r.status==='rejected'))throw records.find(r=>r.status==='rejected').reason;for(const r of records)updated.set(r.value.path,r.value);}
- await commit(old.id,[...updated.values()],old.settings,changes.some(r=>r.kind==='file')?0:verifiedAt);status('Drive save verified · '+state.rows.length+' entries');return result;
+ running=true;try{
+ const updated=new Map(old.rows.map(e=>[e.path,e]));for(const k of deleted)updated.delete(k);
+ const files=changes.filter(r=>r.kind==='file');for(const r of changes)if(r.kind==='directory')updated.set(r.path,await uploadPrimary(r));
+ // An overlapping head check is useful on short uploads; slow uploads are checked again at commit.
+ const concurrent=fast&&files.length?head().then(id=>({id,at:Date.now()}),error=>({error})):null;
+ for(let i=0;i<files.length;i+=2){const records=await Promise.allSettled(files.slice(i,i+2).map(uploadPrimary));if(records.some(r=>r.status==='rejected'))throw records.find(r=>r.status==='rejected').reason;for(const r of records)updated.set(r.value.path,r.value);}
+ let finalVerifiedAt=files.length?0:verifiedAt;
+ if(concurrent){const probe=await concurrent;if(probe.error)throw probe.error;if(probe.id!==old.id)throw Error('Another device saved changes. Reopen and retry. Your previous report is unchanged.');finalVerifiedAt=probe.at;}
+ await commit(old.id,[...updated.values()],old.settings,finalVerifiedAt);status('Drive save verified · '+state.rows.length+' entries');return result;
  }finally{running=false;}
  });
 };
@@ -125,7 +140,7 @@ async function legacyRows(){const groups=new Map(),deleted=new Set();const rows=
 }
 async function openCloud(roots){assertCloud();await ensureFolder(roots);resetCache();state=null;const id=await head();if(id){state=await loadManifest(id);lastRead=Date.now();return;}const {out,settings}=await legacyRows();await commit(null,out,settings);}
 async function importLocal(){if(busy||queue.length||document.querySelector('dialog[open]')){profileMessage('Finish editing before importing existing records.');return;}if(!confirm('Import missing reports and folders from this browser? Existing Drive entries will not be overwritten. Old premade issues will be skipped. Previously deleted reports may reappear if they still exist in this browser.'))return;setBusy(true);try{await enqueue(async()=>{await refreshHead(true);const old=state,rows=new Map(old.rows.map(r=>[r.path,r]));let added=0,skipped=0;const local=await legacyBrowserTransaction('readonly',s=>idbResult(s.getAll()));for(const r of local.sort((a,b)=>a.path.split('/').length-b.path.split('/').length)){if(rows.has(r.path)||r.path.endsWith('/.fileorg-daily-issues.json')||!validPath(r.path)||(r.parent&&rows.get(r.parent)?.kind!=='directory')||(r.kind==='file'&&!(r.blob instanceof Blob))){skipped++;continue;}rows.set(r.path,await uploadPrimary(r));added++;}const settings={...old.settings};for(const k of settingKeys){const v=localStorage.getItem(k);if(v!==null&&!Object.hasOwn(settings,k))settings[k]=v;}if(added||JSON.stringify(settings)!==JSON.stringify(old.settings))await commit(old.id,[...rows.values()],settings);profileMessage('Imported '+added+' missing entries; '+skipped+' existing or unavailable entries skipped. Local originals retained.');});await refreshLibrary();}catch(e){profileMessage(e.message);}finally{setBusy(false);}}
-async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.44 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
+async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.45 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
 async function refreshView(){if(reading||!signedIn||!connected()||busy||running||document.hidden||document.querySelector('dialog[open]:not(#reportDialog)'))return;reading=true;try{await enqueue(()=>refreshHead());if(state.id!==shownHead&&!busy&&!document.querySelector('dialog[open]:not(#reportDialog)')){const id=state.id;setBusy(true);try{await refreshLibrary();shownHead=id;}finally{setBusy(false);}}}catch(e){status('Drive check failed: '+e.message);}finally{reading=false;}}
 el('taImportLocal').onclick=()=>void importLocal();el('taCheckCloud').onclick=()=>void checkCloud();
 setInterval(()=>void refreshView(),10000);window.addEventListener('focus',()=>void refreshView());document.addEventListener('visibilitychange',()=>void refreshView());
