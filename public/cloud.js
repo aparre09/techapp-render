@@ -258,6 +258,27 @@ function makeStore(map,write){
  put:r=>request(()=>{check();map.set(r.path,r);return r.path;}),add:r=>request(()=>{check();if(map.has(r.path))throw Error('Entry already exists');map.set(r.path,r);return r.path;}),delete:k=>request(()=>{check();map.delete(k);}),
  index:n=>{if(n!=='parent')throw Error('Unknown index');return {getAll:p=>request(()=>children(p)),count:p=>request(()=>children(p).length)};}};
 }
+// Trash only the exact archived report object, never a manifest or an active library object.
+window.techTrashArchivedDriveReport=record=>enqueue(async()=>{
+ assertCloud();if(offlineReadable()||!navigator.onLine||record.owner!==account||record.kind!=='trash'||record.state!=='ready'||!/\.(docx?|pdf)$/i.test(record.name))throw Error('Connect to the original account and confirm the report was removed from the library.');
+ const access=token,owner=account;await ensureFolder();await refreshHead(true,false);
+ const hash=await sha(record.blob),rootId=folder;
+ if(record.driveHash&&record.driveHash!==hash)throw Error('Recovery copy does not match the original Drive file.');
+ const matchesMeta=f=>{let d;try{d=JSON.parse(f.description);}catch{return false;}return f.ownedByMe===true&&f.parents?.includes(rootId)&&f.appProperties?.techapp===blobTag&&f.name===record.name&&d.path===record.path&&d.hash===hash;};
+ const fields='id,name,description,appProperties,parents,ownedByMe,trashed';
+ let file;
+ if(record.driveId){file=await json(query(DRIVE+'/files/'+encodeURIComponent(record.driveId),{fields}),{},access);if(!matchesMeta(file))throw Error('Original Drive file identity could not be verified.');}
+ else {
+  const candidates=await list("'"+rootId+"' in parents and 'me' in owners and appProperties has { key='techapp' and value='"+blobTag+"' }",fields,access);
+  const matches=candidates.filter(matchesMeta);if(matches.length!==1)throw Error('Older recovery copy has no unique verified Drive match. Keep it or manage the original in Google Drive manually.');file=matches[0];
+ }
+ if(owner!==account||token!==access||record.owner!==account)throw Error('Google account changed.');
+ await refreshHead(true,false);
+ if(state.rows.some(r=>r.kind==='file'&&(r.cloudId===file.id||r.id===record.refId)))throw Error('This document is still referenced by an active report. Drive file retained.');
+ if(owner!==account||token!==access)throw Error('Google account changed.');
+ if(!file.trashed){const result=await json(query(DRIVE+'/files/'+encodeURIComponent(file.id),{fields:'id,trashed'}),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})},access);if(result.id!==file.id||result.trashed!==true)throw Error('Drive trash operation was not confirmed. Retry to verify.');}
+ return true;
+});
 window.techCloudSnapshot=()=>{assertReadable();if(!state)throw Error('Cloud library not loaded');return {id:state.id,rows:state.rows};};
 window.techCloudMarkRendered=id=>{if(state?.id===id)shownHead=id;};
 // Supabase compare-and-swap protects every write; only new document contents go to Drive.
