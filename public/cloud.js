@@ -1,4 +1,4 @@
-/* TechApp v2.79: Supabase primary metadata; Google Drive document storage. */
+/* TechApp v2.80: Supabase primary metadata; Google Drive document storage. */
 (() => {
 'use strict';
 const DRIVE='https://www.googleapis.com/drive/v3', UP='https://www.googleapis.com/upload/drive/v3', SCOPE='https://www.googleapis.com/auth/drive.file', MAIL='https://www.googleapis.com/auth/gmail.send';
@@ -31,18 +31,18 @@ async function databaseCall(body){
  if(!dbSession||dbExpiry-Date.now()<30000)await openDatabase();
  try{return await databaseRequest(body,dbSession);}catch(e){if(e.status!==401)throw e;dbSession='';await openDatabase();return databaseRequest(body,dbSession);}
 }
-async function geminiRequest(body){
+async function geminiRequest(body,provider='gemini'){
  assertCloud();if(!signedIn||legacyConflict)throw Error('Reconnect Google before generating suggestions.');
  if(!dbSession||dbExpiry-Date.now()<30000)await openDatabase();
  const owner=account,access=token,rootId=folder;
- const endpoint=DATABASE_ENDPOINT.replace(/techapp-library$/,'techapp-suggestions');
- const call=async()=>{const r=await fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+dbSession,apikey:DATABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(45000)});let data;try{data=await r.json();}catch{data={};}if(!r.ok){const e=Error(data.error||'Gemini request unavailable.');e.status=r.status;throw e;}return data;};
+ const endpoint=DATABASE_ENDPOINT.replace(/techapp-library$/,provider==='openai'?'techapp-openai':'techapp-suggestions');
+ const call=async()=>{const r=await fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+dbSession,apikey:DATABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(45000)});let data;try{data=await r.json();}catch{data={};}if(!r.ok){const e=Error(data.error||'AI request unavailable.');e.status=r.status;throw e;}return data;};
  let result;try{result=await call();}catch(e){if(e.status!==401)throw e;if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');await openDatabase();result=await call();}
  if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');
  return result;
 }
-window.techGeneratePresetSuggestions=async issue=>{const result=await geminiRequest({action:'generate',issue});if(result.source!=='Gemini'||!['action','remarks','recommendation'].every(k=>typeof result[k]==='string'&&result[k].trim()))throw Error('Invalid AI response.');return result;};
-window.techGeminiKey=async(action,apiKey)=>{if(!['key-status','key-save','key-remove'].includes(action))throw Error('Unsupported key action.');const data=await geminiRequest({action,...(action==='key-save'?{apiKey}:{})});if(typeof data.configured!=='boolean'||typeof data.personal!=='boolean')throw Error('Key setup response could not be verified.');return data;};
+window.techGeneratePresetSuggestions=async (issue,provider='gemini')=>{const result=await geminiRequest({action:'generate',issue},provider);if(result.source!==(provider==='openai'?'OpenAI':'Gemini')||!['action','remarks','recommendation'].every(k=>typeof result[k]==='string'&&result[k].trim()))throw Error('Invalid AI response.');return result;};
+window.techGeminiKey=async(action,apiKey,provider='gemini')=>{if(!['key-status','key-save','key-remove'].includes(action))throw Error('Unsupported key action.');const data=await geminiRequest({action,...(action==='key-save'?{apiKey}:{})},provider);if(typeof data.configured!=='boolean'||typeof data.personal!=='boolean')throw Error('Key setup response could not be verified.');return data;};
 async function checkLegacyDrive(force=false){
  if(legacyConflict)throw Error('An older TechApp version modified Drive. Writes paused to protect both versions.');
  if(!force&&Date.now()-legacyCheckedAt<45000)return;
@@ -216,7 +216,7 @@ async function legacyRows(){const groups=new Map(),deleted=new Set();const rows=
 }
 async function openCloud(roots){assertCloud();await ensureFolder(roots);resetCache();state=null;const id=await head();if(!id){const {out,settings}=await legacyRows();if(roots?.length&&!out.length&&!Object.keys(settings).length)throw Error('Existing Drive root has no verified history. No empty library created; contact support.');await commitInitialDrive(null,out,settings);}state=await openDatabase();lastRead=Date.now();}
 async function importLocal(){if(busy||queue.length||document.querySelector('dialog[open]')){profileMessage('Finish editing before importing existing records.');return;}if(!await window.techConfirm({title:'Import browser records?',message:'Import missing reports and folders from this browser. Existing Drive entries will not be overwritten. Old premade issues will be skipped.',notes:['Previously deleted reports may reappear if they still exist in this browser.'],accept:'Import records',tone:'warning'}))return;setBusy(true);try{await enqueue(async()=>{await refreshHead(true);const old=state,rows=new Map(old.rows.map(r=>[r.path,r]));let added=0,skipped=0;const local=await legacyBrowserTransaction('readonly',s=>idbResult(s.getAll()));for(const r of local.sort((a,b)=>a.path.split('/').length-b.path.split('/').length)){if(rows.has(r.path)||r.path.endsWith('/.fileorg-daily-issues.json')||!validPath(r.path)||(r.parent&&rows.get(r.parent)?.kind!=='directory')||(r.kind==='file'&&!(r.blob instanceof Blob))){skipped++;continue;}rows.set(r.path,await uploadPrimary(r));added++;}const settings={...old.settings};for(const k of settingKeys){const v=localStorage.getItem(k);if(v!==null&&!Object.hasOwn(settings,k))settings[k]=v;}if(added||JSON.stringify(settings)!==JSON.stringify(old.settings))await commit(old.id,[...rows.values()],settings);profileMessage('Imported '+added+' missing entries; '+skipped+' existing or unavailable entries skipped. Local originals retained.');});await refreshLibrary();}catch(e){profileMessage(e.message);}finally{setBusy(false);}}
-async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.79 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
+async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.80 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
 async function refreshView(){if(reading||!signedIn||!connected()||busy||running||document.hidden||document.querySelector('dialog[open]:not(#reportDialog)'))return;reading=true;try{await enqueue(()=>refreshHead());if(state.id!==shownHead&&!busy&&!document.querySelector('dialog[open]:not(#reportDialog)')){const id=state.id;setBusy(true);try{await refreshLibrary();shownHead=id;}finally{setBusy(false);}}}catch(e){status('Database check failed: '+e.message);}finally{reading=false;}}
 el('taImportLocal').onclick=()=>void importLocal();el('taCheckCloud').onclick=()=>void checkCloud();
 setInterval(()=>void refreshView(),10000);window.addEventListener('focus',()=>void refreshView());document.addEventListener('visibilitychange',()=>void refreshView());
