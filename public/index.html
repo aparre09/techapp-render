@@ -1463,11 +1463,11 @@ function wmWeekStart(date){if(!validDate(date))return '';return wmShift(date,-((
 // Summarize only linked Daily Report action lists. Source text stays unchanged.
 function wmSummarizeActions(value){
  const raw=String(value??'').trim();if(!raw)return '';
- const past={restart:'restarted',reboot:'rebooted',reset:'reset',disconnect:'disconnected',reconnect:'reconnected',unplug:'unplugged',plug:'plugged',check:'checked',inspect:'inspected',verify:'verified',test:'tested',clean:'cleaned',remove:'removed',replace:'replaced',install:'installed',reinstall:'reinstalled',tighten:'tightened',loosen:'loosened',adjust:'adjusted',repair:'repaired',fix:'fixed',secure:'secured',monitor:'monitored',observe:'observed',record:'recorded',report:'reported',notify:'notified',inform:'informed',coordinate:'coordinated',assist:'assisted',update:'updated',configure:'configured',enable:'enabled',disable:'disabled',clear:'cleared',open:'opened',close:'closed',turn:'turned',switch:'switched',power:'powered',perform:'performed',conduct:'conducted',run:'ran',send:'sent',set:'set',move:'moved',return:'returned',restore:'restored',identify:'identified',isolate:'isolated',investigate:'investigated',troubleshoot:'troubleshot',confirm:'confirmed',find:'found',take:'took',bring:'brought',make:'made',use:'used',ensure:'ensured',attempt:'attempted',try:'tried',connect:'connected',reattach:'reattached',attach:'attached',retrieve:'retrieved',request:'requested',escalate:'escalated',follow:'followed',review:'reviewed',compare:'compared',measure:'measured',document:'documented',replace:'replaced'};
+ const past={restart:'restarted',reboot:'rebooted',reset:'reset',disconnect:'disconnected',reconnect:'reconnected',unplug:'unplugged',plug:'plugged',check:'checked',inspect:'inspected',verify:'verified',test:'tested',clean:'cleaned',remove:'removed',replace:'replaced',install:'installed',reinstall:'reinstalled',tighten:'tightened',loosen:'loosened',adjust:'adjusted',repair:'repaired',fix:'fixed',secure:'secured',monitor:'monitored',observe:'observed',record:'recorded',report:'reported',notify:'notified',inform:'informed',coordinate:'coordinated',assist:'assisted',update:'updated',configure:'configured',enable:'enabled',disable:'disabled',clear:'cleared',open:'opened',close:'closed',turn:'turned',switch:'switched',power:'powered',perform:'performed',conduct:'conducted',run:'ran',send:'sent',set:'set',move:'moved',return:'returned',restore:'restored',identify:'identified',isolate:'isolated',investigate:'investigated',troubleshoot:'troubleshot',confirm:'confirmed',find:'found',take:'took',bring:'brought',make:'made',use:'used',ensure:'ensured',attempt:'attempted',try:'tried',connect:'connected',reattach:'reattached',attach:'attached',retrieve:'retrieved',request:'requested',escalate:'escalated',follow:'followed',review:'reviewed',compare:'compared',measure:'measured',document:'documented'};
  const pastSet=new Set(Object.values(past)),firstUpper=v=>v.charAt(0).toUpperCase()+v.slice(1);
  const objectText=v=>{
   let x=v.trim().replace(/^PC(?=$|[\s,.])/i,'the PC').replace(/^USB (connector|cable|port)(s?)(?=$|[\s,.])/i,(_,word,plural)=>'the USB '+word.toLowerCase()+plural).replace(/\bof (?:the )?mouse and keyboard\b/gi,'of the mouse and keyboard').replace(/\bof (?:the )?keyboard and mouse\b/gi,'of the keyboard and mouse');
-  x=x.replace(/^(network connection|router|printer head|printer cover|barrier arm|IR sensor|ticket printer|ticket dispenser|mini PC)(?=$|[\s,.])/i,m=>'the '+m.replace(/^ir\b/i,'IR').replace(/^mini pc$/i,'mini PC'));
+  x=x.replace(/^(network connection|connection|router|printer head|printer cover|barrier arm|IR sensor|ticket printer|ticket dispenser|mini PC)(?=$|[\s,.])/i,m=>'the '+m.replace(/^ir\b/i,'IR').replace(/^mini pc$/i,'mini PC'));
   return x;
  };
  const lines=raw.split(/\r\n?|\n/).map(v=>v.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/,'')).filter(Boolean);
@@ -1476,7 +1476,7 @@ function wmSummarizeActions(value){
   if(/[?!]$/.test(line)||/\b(?:if needed|if necessary|when possible|as needed|to be done|pending|not yet)\b/i.test(line))return {text:line,known:false};
   const clean=line.replace(/\.+$/,'').trim(),m=/^([A-Za-z]+)(?:\s+([\s\S]+))?$/.exec(clean);
   if(!m)return {text:line,known:false};
-  const key=m[1].toLowerCase(),verb=Object.hasOwn(past,key)?past[key]:pastSet.has(key)?key:null;
+  const key=m[1].toLowerCase(),verb=Object.hasOwn(past,key)?past[key]:pastSet.has(key)?key:null;if(/\bif\b/i.test(m[2]||'')&&!['check','checked','verify','verified','confirm','confirmed','observe','observed','test','tested','inspect','inspected','find','found','determine','determined'].includes(key))return {text:line,known:false};
   if(!verb)return {text:line,known:false};
   const rest=objectText(m[2]||'');return {text:verb+(rest?' '+rest:''),verb,rest,known:true};
  });
@@ -1487,7 +1487,7 @@ function wmSummarizeActions(value){
   if(a.known&&b?.known&&a.verb==='disconnected'&&b.verb==='reconnected'&&a.rest&&norm(a.rest)===norm(b.rest)){compact.push({text:'disconnected and reconnected '+a.rest,known:true});i++;}else compact.push(a);
  }
  const output=[],group=[];
- const flush=()=>{if(!group.length)return;const sentence=group.length===1?group[0]:group.length===2?group.join(' and '):group.slice(0,-1).join(', ')+', and '+group.at(-1);output.push(firstUpper(sentence)+'.');group.length=0;};
+ const flush=()=>{if(!group.length)return;const sentence=group.length===1?group[0]:group.length===2?group.join(group[1].startsWith('disconnected and reconnected ')?', then ':' and '):group.slice(0,-1).join(', ')+', and '+group.at(-1);output.push(firstUpper(sentence)+'.');group.length=0;};
  for(const a of compact){if(a.known)group.push(a.text);else{flush();output.push(firstUpper(a.text)+(/[.!?]$/.test(a.text)?'':'.'));}}flush();
  return output.join(' ');
 }
