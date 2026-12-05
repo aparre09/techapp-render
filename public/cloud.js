@@ -109,17 +109,20 @@ function query(base,params){return base+'?'+new URLSearchParams(params);}
 async function list(q,fields,access=token){let out=[],pageToken;do{const r=await json(query(DRIVE+'/files',{q,fields:'nextPageToken,incompleteSearch,files('+fields+')',spaces:'drive',corpora:'user',pageSize:'1000',...(pageToken?{pageToken}:{})}),{},access);if(r.incompleteSearch)throw Error('Google Drive returned an incomplete file list. Retry.');out.push(...(r.files||[]));pageToken=r.nextPageToken;}while(pageToken);return out;}
 async function identity(access){const r=await json(query(DRIVE+'/about',{fields:'user(permissionId,emailAddress,displayName,photoLink)'}),{},access);if(!r.user?.permissionId)throw Error('Could not verify Drive account.');return r.user;}
 async function acceptSession(a,restoring=false){
+ const restoreEpoch=restoring?epoch():null;
+ const verifyRestoreEpoch=()=>{if(restoring&&epoch()!==restoreEpoch){const e=Error('Session changed in another tab.');e.superseded=true;throw e;}};
  const granted=new Set(Array.isArray(a.scopes)?a.scopes:String(a.scope||'').split(/\s+/));
  if(!granted.has(SCOPE)||!granted.has(MAIL))throw Error('Allow both Google Drive and Gmail permissions to continue.');
  const end=restoring?a.expires:Date.now()+Number(a.expires_in||3600)*1000;
  const access=restoring?a.token:a.access_token;
  if(!access||!Number.isFinite(end)||end<=Date.now()+60000)throw Error('Google authorization has expired. Continue with Google again.');
  const [u,roots]=await Promise.all([identity(access),discoverRoots(access)]),bound=localStorage.getItem('techapp.render.account');
+ verifyRestoreEpoch();
  if((bound&&bound!==u.permissionId)||(restoring&&a.account!==u.permissionId))throw Error('This browser library is bound to another Google account. Use a separate browser profile.');
  if(!bound&&!await window.techConfirm({title:'Connect Google account?',message:'Connect this local library to '+(u.emailAddress||'this Google account')+'? Only app-authorized Drive files are accessible.',accept:'Connect account'}))throw Error('Connection cancelled.');
  if(end<=Date.now()+60000)throw Error('Google authorization has expired. Try again.');
  localStorage.setItem('techapp.render.account',u.permissionId);token=access;expires=end;scopes=granted;account=u.permissionId;accountEmail=u.emailAddress||'Google account';folder='';clearDatabase();enabled=true;
- try{status('Opening your Supabase library and Google Drive…');await openCloud(roots);status('Preparing your workspace…');await restoreStorage();if(browserInitError)throw Error(browserInitError);shownHead=state.id;await saveSession();unlock(u);status('Supabase ready · '+state.rows.length+' entries');}catch(e){clearAuthMemory();if(!restoring||!retryableAuthError(e))clearSession();throw e;}
+ try{status('Opening your Supabase library and Google Drive…');await openCloud(roots);status('Preparing your workspace…');await restoreStorage();if(browserInitError)throw Error(browserInitError);shownHead=state.id;verifyRestoreEpoch();await saveSession();if(restoring&&!connected())throw Error('Google authorization expired during restoration.');unlock(u);status('Supabase ready · '+state.rows.length+' entries');}catch(e){clearAuthMemory();if(!e.superseded&&(!restoring||!retryableAuthError(e)))clearSession();throw e;}
  
 }
 async function connect(){if(running||connecting){if(signedIn)profileMessage('A Google connection or sync is already in progress. Try again when it finishes.');return;}connecting=true;authButtons(true);profileMessage();try{status('Connecting Google Drive and Gmail…');const a=await auth(REQUIRED);await acceptSession(a);}catch(e){status(e.message);if(signedIn)profileMessage(e.message);}finally{connecting=false;authButtons(false);updateAccount();}}
@@ -134,7 +137,7 @@ async function restore(attempt=0){if(connecting||signedIn)return;stopRestoreTime
  clearAuthMemory();
  if(attempt<2&&navigator.onLine!==false){restoreScreen('loading','Connection interrupted. Retrying your secure session…');restoreTimer=setTimeout(()=>void restore(attempt+1),attempt===0?1200:3000);}
  else restoreScreen('retry','Could not reach Google or the database. Your valid session is retained. Try again when connected.');
- }else{clearSession();restoreScreen('login');status('Session could not be restored. Continue with Google. '+e.message);}
+ }else{if(!e.superseded)clearSession();restoreScreen('login');status('Session could not be restored. Continue with Google. '+e.message);}
  }finally{connecting=false;authButtons(false);updateAccount();}}
 
 async function sha(blob){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');}
@@ -266,6 +269,6 @@ syncRememberControls();
 for(const id of ['taRememberLogin','taRememberProfile'])el(id).addEventListener('change',e=>void setRemember(e.target.checked));
 el('taRestoreRetry').onclick=()=>void restore();
 el('taRestoreSignIn').onclick=()=>{clearSession();restoreScreen('login');status('Continue with your Google account.');};
-window.addEventListener('storage',e=>{if(e.key===sessionEpochKey()&&e.oldValue&&e.newValue!==e.oldValue){clearAuthMemory();signedIn=false;try{sessionStorage.removeItem(SESSION_KEY);}catch{}document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('login');status('Your session changed in another tab. Continue with Google.');}if(e.key===WEB_REMEMBER)syncRememberControls();});
+window.addEventListener('storage',e=>{if(e.key===sessionEpochKey()&&e.oldValue&&e.newValue!==e.oldValue){stopRestoreTimer();clearAuthMemory();signedIn=false;try{sessionStorage.removeItem(SESSION_KEY);}catch{}document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('login');status('Your session changed in another tab. Continue with Google.');}if(e.key===WEB_REMEMBER)syncRememberControls();});
 if(!configured()){restoreScreen('login');status('Configure Google OAuth in config.js before signing in.');}else void restore();
 })();
