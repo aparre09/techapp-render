@@ -1501,9 +1501,9 @@ function wmDetailIssue(value){
  const cap=v=>v.charAt(0).toUpperCase()+v.slice(1);
  // Convert familiar equipment-state fragments into grammatical, reported observations.
  const match=/^((?:the )?(?:mouse and keyboard|keyboard and mouse|ticket printer|printer|ticket dispenser|barrier arm|IR sensor|wave sensor|PC|mini PC|autopay(?: \d+)?|network connection|router|mouse|keyboard|camera|terminal|card reader))\s+(?:(?:is|are|was|were)\s+)?(not\s+(?:working|responding|functioning|opening|closing|dispensing|printing|detecting|reading|connecting|loading)(?:\b[\s\S]*)?|unable to\b[\s\S]+|unresponsive|offline|disconnected|damaged|defective|loose|stuck|blurry|intermittent)$/i.exec(text);
- if(match){const device=match[1].replace(/^the\s+/i,''),plural=/\band\b/i.test(device),subject=/^(PC|IR|USB)\b/.test(device)?device:lowerFirst(device);return 'The '+subject+(plural?' were':' was')+' reported as '+lowerFirst(match[2])+'.';}
+ if(match){const device=match[1].replace(/^the\s+/i,''),plural=/\band\b/i.test(device),subject=device.toLowerCase().replace(/\b(?:pc|ir|usb)\b/g,v=>v.toUpperCase());return 'The '+subject+(plural?' were':' was')+' reported as '+lowerFirst(match[2])+'.';}
  if(/^(?:intermittent|unstable|slow|high|low|poor|blurry|damaged|loose|missing|faulty|defective|faded|broken|blocked|stuck)\s+[^;!?]+$/i.test(text)&&!/\b(?:is|are|was|were|has|have|had|caused|observed|detected|reported|found|occurred|noticed|remains)\b/i.test(text)){
-  const phrase=lowerFirst(text);return 'The reported concern involved '+phrase+'.';
+  const phrase=lowerFirst(text);if(/^intermittent network connection$/i.test(text))return 'Intermittent network connectivity was reported.';return 'The reported concern involved '+phrase+'.';
  }
  if(/^(?:no|unable to|failed to|cannot|could not)\b/i.test(text))return 'The reported concern was '+JSON.stringify(lowerFirst(text))+'.';
  if(/\b(?:was|were|is|are|has|have|had|failed|occurred|stopped|appeared|showed|displayed|experienced|reported|detected|observed|found)\b/i.test(text)&&!/[;!?]/.test(text))return cap(text)+'.';
@@ -1522,7 +1522,7 @@ function wmDetailResponse(value){
   actions.push({verb:m[1].toLowerCase(),object:m[2],text:gerunds[m[1].toLowerCase()]+' '+m[2]});
  }
  // Preserve original wording and order for mixed or unfamiliar descriptions.
- if(other.length){const text=raw.replace(/\r?\n+/g,'; ').trim();return 'The report also records '+JSON.stringify(text)+'.';}
+ if(other.length){const text=raw.replace(/\r?\n+/g,'; ').trim().replace(/\.+$/,'');const observed=/^(.+?)\s+(detected|observed|found|identified|reported)$/i.exec(text);if(observed&&!/[;!?]/.test(text)){const subject=observed[1];return subject.charAt(0).toUpperCase()+subject.slice(1)+' was '+observed[2].toLowerCase()+'.';}return 'The report also records: '+text+(/[!?]$/.test(text)?'':'.');}
  const combined=[];for(let i=0;i<actions.length;i++){const x=actions[i],y=actions[i+1];if(x.verb==='disconnected'&&y?.verb==='reconnected'&&x.object.toLowerCase()===y.object.toLowerCase()){combined.push('disconnecting and reconnecting '+x.object);i++;}else combined.push(x.text);}
  if(!combined.length)return '';
  const joined=combined.length===1?combined[0]:combined.length===2?combined.join(combined[1].startsWith('disconnecting and reconnecting ')?', then ':' and '):combined.slice(0,-1).join(', ')+', and '+combined.at(-1);
