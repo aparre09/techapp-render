@@ -2426,11 +2426,16 @@ async function ndReportSavePremade(session=null){
   c.message('Checking saved premade issues…');
   const match=await ndPresetFindMatch(c.site,values.issue);
   if(!c.current()||Object.keys(values).some(k=>c.read()[k]!==values[k]))return;
-  if(!await techConfirm({title:match?'Update existing premade issue?':'Save premade issue?',subtitle:'Saved presets · '+c.site,name:values.issue,type:'Daily Report preset',message:match?'Replace the matching saved preset with the current report details?':'Save the current Issue, Action Taken, Status, Remarks and Recommendation as a reusable preset?',notes:['Only this site’s matching preset will change. Your current report and other presets will remain unchanged.',...(match?['The saved preset will keep its existing identity; no duplicate will be created.']:[])],accept:match?'Update Premade':'Save Premade',tone:match?'warning':'info'})){if(c.current())c.message('Preset save cancelled.');return;}
+  if(!await techConfirm({title:match?'Update existing premade issue?':'Save premade issue?',subtitle:'Saved presets · '+c.site,name:values.issue,type:'Daily Report preset',message:match?'Update the existing preset with the current Action Taken, Status, Remarks and Recommendation, including any fields you cleared?':'Save the current Issue, Action Taken, Status, Remarks and Recommendation as a reusable preset?',notes:['Only this site’s matching preset will change. Your current report and other presets will remain unchanged.',...(match?['The saved preset will keep its existing identity; no duplicate will be created.']:[])],accept:match?'Update Premade':'Save Premade',tone:match?'warning':'info'})){if(c.current())c.message('Preset save cancelled.');return;}
   if(!c.current()||Object.keys(values).some(k=>c.read()[k]!==values[k]))return;
   const rows=await ndPresetWrite(c.site,'save',match?.id??null,values,match);
+  const saved=rows.find(p=>ndImportKey(p.issue)===ndImportKey(values.issue));
+  if(!saved||!Object.keys(ndPresetFields).every(k=>saved[k]===values[k]))throw Error('The updated preset could not be verified. Reopen Premade Issues before retrying.');
   if(root===ndPresetRoot&&ndPresetSite===c.site)ndPresetRows=rows;
-  if(c.current())c.message(match?'Existing premade issue updated successfully.':'Premade issue saved to '+c.site+' presets.',false,true);
+  if(c.current()){
+   if(session)session.dailyAppliedPreset={...saved};else ndAppliedPreset={...saved};
+   c.message(match?'Premade updated: Action Taken, Status, Remarks and Recommendation saved.':'Premade issue saved to '+c.site+' presets.',false,true);
+  }
  }catch(e){if(c.current())c.message('Could not save preset: '+ndPresetSaveError(e),true);}
  finally{release();}
 }
