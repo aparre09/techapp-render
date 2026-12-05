@@ -1,0 +1,7 @@
+/* TechApp offline shell: never cache API or authenticated responses. */
+const CACHE='techapp-shell-v371';
+const SHELL=['/','/index.html','/config.js?v=274','/cloud.js?v=371'];
+const LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js','https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(SHELL);await Promise.allSettled(LIBS.map(u=>c.add(new Request(u,{mode:'cors',credentials:'omit'}))));await self.skipWaiting();})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{await self.clients.claim();for(const k of await caches.keys())if(k.startsWith('techapp-shell-')&&k!==CACHE)await caches.delete(k);})()));
+self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||r.headers.has('authorization'))return;const local=u.origin===self.location.origin;const shell=local&&(r.mode==='navigate'||SHELL.includes(u.pathname+u.search));const lib=LIBS.includes(u.href);if(!shell&&!lib)return;e.respondWith((async()=>{const c=await caches.open(CACHE);try{const v=await fetch(r);if(v.ok&&!v.redirected)await c.put(r,v.clone());return v;}catch(err){const v=await c.match(r)||(local&&r.mode==='navigate'?await c.match('/'):null);if(v)return v;throw err;}})());});
