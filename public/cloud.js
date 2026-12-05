@@ -31,6 +31,7 @@ async function databaseCall(body){
  if(!dbSession||dbExpiry-Date.now()<30000)await openDatabase();
  try{return await databaseRequest(body,dbSession);}catch(e){if(e.status!==401)throw e;dbSession='';await openDatabase();return databaseRequest(body,dbSession);}
 }
+window.techDatabaseOptimize=async()=>{const owner=account;const d=await databaseCall({action:'database-optimize'});if(owner!==account||!Number.isSafeInteger(d.bytes)||d.bytes<0||!Number.isSafeInteger(d.beforeBytes)||d.beforeBytes<0||!Number.isInteger(d.maintained)||d.maintained<0||d.maintained>3||!Number.isFinite(Date.parse(d.checkedAt)))throw Error('Maintenance result could not be verified.');return d;};
 window.techDatabaseUsage=async()=>{const owner=account;const d=await databaseCall({action:'database-usage'});if(owner!==account||!Number.isSafeInteger(d.bytes)||d.bytes<0||!Number.isFinite(Date.parse(d.checkedAt)))throw Error('Database usage could not be verified.');return d;};
 async function geminiRequest(body,provider='gemini'){
  assertCloud();if(!signedIn||legacyConflict)throw Error('Reconnect Google before generating suggestions.');
