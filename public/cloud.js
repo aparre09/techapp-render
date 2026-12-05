@@ -62,15 +62,13 @@ function unlock(u){signedIn=true;accountEmail=u.emailAddress||'Google account';p
 // Installed Android app: restore only a still-valid Google access token; never store a refresh token.
 const MOBILE_DB='techapp.mobile.auth.v1', MOBILE_EPOCH='techapp.mobile.auth.epoch.v1', MOBILE_HINT='techapp.mobile.auth.hint.v1', MOBILE_LAUNCH='techapp.mobile.auth.launch.v1';
 const mobileAuth=(()=>{try{if(!/Android/i.test(navigator.userAgent||''))return false;const installed=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||document.referrer.startsWith('android-app://');if(installed)sessionStorage.setItem(MOBILE_LAUNCH,'1');return installed||sessionStorage.getItem(MOBILE_LAUNCH)==='1';}catch{return false;}})();
-const WEB_REMEMBER='techapp.web.remember.v1';
-const rememberEnabled=()=>{try{return mobileAuth||localStorage.getItem(WEB_REMEMBER)==='1';}catch{return mobileAuth;}};
+// Automatically retain only a still-valid, account-bound Google access token across browser restarts.
+// No passwords or refresh tokens are stored.
 const vaultSupported=()=>window.isSecureContext&&!!window.indexedDB&&!!window.crypto?.subtle;
-const vaultAvailable=()=>rememberEnabled()&&vaultSupported();
+const vaultAvailable=()=>vaultSupported();
 const vaultKey=()=>mobileAuth?'session':'web-session';
 const sessionEpochKey=()=>mobileAuth?MOBILE_EPOCH:'techapp.web.auth.epoch.v1';
 function restoreScreen(mode,message){document.body.dataset.taAuthView=mode;el('taRestoreMessage').textContent=message||'Checking your secure Google session…';el('taRestoreRetry').hidden=mode!=='retry';el('taRestoreSignIn').hidden=mode!=='retry';}
-function syncRememberControls(){for(const id of ['taRememberLogin','taRememberProfile']){const input=el(id);if(input){input.checked=rememberEnabled();input.disabled=!vaultSupported()||mobileAuth;input.closest('label').hidden=mobileAuth;}}}
-async function setRemember(value){if(mobileAuth||!vaultSupported())return;try{if(value)localStorage.setItem(WEB_REMEMBER,'1');else localStorage.removeItem(WEB_REMEMBER);if(value&&signedIn&&connected())await saveSession();if(!value)await vaultQueue(()=>vaultAccess('readwrite',o=>o.delete('web-session')));}catch{profileMessage('Remember Me could not be saved on this browser.');}finally{syncRememberControls();}}
 function retryableAuthError(e){return !!(e&&(e.network||e.name==='AbortError'||e.name==='TimeoutError'||e.status===408||e.status===429||e.status>=500));}
 function clearAuthMemory(){enabled=false;state=null;clearDatabase();token='';expires=0;scopes=new Set();folder='';updateAccount();}
 let restoreTimer=0;
@@ -84,10 +82,10 @@ function newEpoch(){const e=crypto.randomUUID();localStorage.setItem(sessionEpoc
 function validSession(s){return !!(s&&s.client===clientId()&&typeof s.token==='string'&&s.token&&Number.isFinite(s.expires)&&s.expires>Date.now()+60000&&Array.isArray(s.scopes)&&s.scopes.includes(SCOPE)&&s.scopes.includes(MAIL)&&s.account&&localStorage.getItem('techapp.render.account')===s.account);}
 function clearSession(){stopRestoreTimer();try{sessionStorage.removeItem(SESSION_KEY);}catch{}try{newEpoch();if(vaultSupported())void vaultQueue(()=>vaultAccess('readwrite',o=>o.delete(vaultKey()))).catch(()=>{});}catch{}}
 function loseConnection(){clearDatabase();databaseLabel('Google sign-in required');token='';expires=0;scopes=new Set();enabled=false;clearSession();updateAccount();}
-function rememberedEmail(){if(!rememberEnabled())return '';try{const h=JSON.parse(localStorage.getItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1')||'null');return h&&h.client===clientId()&&h.account===localStorage.getItem('techapp.render.account')&&typeof h.email==='string'&&h.email.includes('@')?h.email:'';}catch{return '';}}
+function rememberedEmail(){try{const h=JSON.parse(localStorage.getItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1')||'null');return h&&h.client===clientId()&&h.account===localStorage.getItem('techapp.render.account')&&typeof h.email==='string'&&h.email.includes('@')?h.email:'';}catch{return '';}}
 async function saveSession(){
  const snapshot={client:clientId(),token,expires,scopes:[...scopes],account};
- try{snapshot.epoch=epoch()||newEpoch();if(rememberEnabled())localStorage.setItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1',JSON.stringify({client:clientId(),account,email:accountEmail}));}catch{}
+ try{snapshot.epoch=epoch()||newEpoch();localStorage.setItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1',JSON.stringify({client:clientId(),account,email:accountEmail}));}catch{}
  try{sessionStorage.setItem(SESSION_KEY,JSON.stringify(snapshot));}catch{}
  if(!vaultAvailable()||!snapshot.epoch)return;
  try{await vaultQueue(async()=>{if(epoch()!==snapshot.epoch||!validSession(snapshot))return;const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(snapshot)));if(vaultAvailable()&&epoch()===snapshot.epoch&&validSession(snapshot))await vaultAccess('readwrite',o=>o.put({key,iv,ciphertext,epoch:snapshot.epoch,expires:snapshot.expires},vaultKey()));});}catch{/* session-only fallback if device storage is unavailable */}
@@ -352,10 +350,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkAutho
 window.addEventListener('online',()=>{if(!signedIn&&!connecting&&document.body.dataset.taAuthView==='retry')void restore();});
 // Retain local deletion markers for compatibility with earlier libraries. Never process them in Drive.
 window.addEventListener('techapp-library-write',e=>{if(e.detail?.source==='cloud')return;try{const owner=localStorage.getItem('techapp.render.account');if(owner)for(const path of e.detail?.deletedPaths||[])localStorage.setItem('techapp.render.deleted.'+owner+'.'+encodeURIComponent(path),'1');}catch{}});
-syncRememberControls();
-for(const id of ['taRememberLogin','taRememberProfile'])el(id).addEventListener('change',e=>void setRemember(e.target.checked));
+try{localStorage.removeItem('techapp.web.remember.v1');}catch{}
 el('taRestoreRetry').onclick=()=>void restore();
 el('taRestoreSignIn').onclick=()=>{clearSession();restoreScreen('login');status('Continue with your Google account.');};
-window.addEventListener('storage',e=>{if(e.key===sessionEpochKey()&&e.oldValue&&e.newValue!==e.oldValue){stopRestoreTimer();clearAuthMemory();signedIn=false;try{sessionStorage.removeItem(SESSION_KEY);}catch{}document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('login');status('Your session changed in another tab. Continue with Google.');}if(e.key===WEB_REMEMBER)syncRememberControls();});
+window.addEventListener('storage',e=>{if(e.key===sessionEpochKey()&&e.oldValue&&e.newValue!==e.oldValue){stopRestoreTimer();clearAuthMemory();signedIn=false;try{sessionStorage.removeItem(SESSION_KEY);}catch{}document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('login');status('Your session changed in another tab. Continue with Google.');}});
 if(!configured()){restoreScreen('login');status('Configure Google OAuth in config.js before signing in.');}else void restore();
 })();
