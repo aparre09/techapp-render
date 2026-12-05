@@ -273,14 +273,46 @@ async function refreshView(){if(reading||!signedIn||!connected()||busy||running|
 function pullRefreshPageAllowed(){
  return !!document.querySelector('.page[data-page="saved"]:not([hidden]),.page[data-page="sites"]:not([hidden])')&&!document.querySelector('dialog[open],#techAccountMenu[open]')&&!document.body.classList.contains('ta-locked');
 }
-function pullRefreshReady(){return mobileAuth&&signedIn&&connected()&&!connecting&&!reading&&!busy&&!running&&!nrWorking&&!document.hidden&&pullRefreshPageAllowed();}
-async function pullRefreshLibrary(){
+function pullRefreshReady(){return mobileAuth&&signedIn&&connected()&&!connecting&&!pendingAuth&&!reading&&!busy&&!running&&!nrWorking&&!editorWorking&&!ndPresetWorking&&!wordConfirmPending&&!document.hidden&&pullRefreshPageAllowed();}
+function techReleaseVersion(markup){return /<span class="techapp-version">v(\d+(?:\.\d+)+)<\/span>/.exec(markup)?.[1]||'';}
+function techReleaseNewer(remote,current){
+ if(!/^\d+(?:\.\d+)+$/.test(remote)||!/^\d+(?:\.\d+)+$/.test(current))return false;
+ const a=remote.split('.').map(Number),b=current.split('.').map(Number);
+ for(let i=0;i<Math.max(a.length,b.length);i++){const delta=(a[i]||0)-(b[i]||0);if(delta)return delta>0;}
+ return false;
+}
+async function checkMobileRelease(){
+ const current=(document.querySelector('.techapp-version')?.textContent||'').trim().replace(/^v/,'');
+ const url=new URL(location.href);url.hash='';url.search='';url.searchParams.set('_ta_check',String(Date.now()));
+ const response=await fetch(url.href,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error('Release check failed ('+response.status+').');
+ const latest=techReleaseVersion(await response.text());
+ if(!latest||!/^\d+(?:\.\d+)+$/.test(current))throw Error('Could not verify the current release.');
+ return techReleaseNewer(latest,current)?latest:'';
+}
+async function pullRefreshLibrary(progress=()=>{}){
  if(!pullRefreshReady())throw Error('Refresh is unavailable while editing or saving.');
  reading=true;setBusy(true);
  try{
+  progress('Checking for updates…');
+  let latest='',checkFailed=false;
+  try{latest=await checkMobileRelease();}catch(e){checkFailed=true;}
+  if(!signedIn||!connected())throw Error('Reconnect Google to refresh.');
+  if(latest){
+   if(!pullRefreshPageAllowed()||document.hidden||connecting||pendingAuth||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update v'+latest+' available. Finish current work, then pull again.');
+   progress('Updating to v'+latest+'…');
+   // Persist the still-valid session before navigating; no sign-out or storage reset.
+   await saveSession();
+   if(!signedIn||!connected()||!pullRefreshPageAllowed()||document.hidden||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update paused. Finish current work and pull again.');
+   const next=new URL(location.href);next.searchParams.delete('_ta_check');next.searchParams.set('_ta_release',latest+'-'+Date.now());
+   location.replace(next.href);
+   return {updating:true};
+  }
+  progress('Refreshing reports…');
   await enqueue(async()=>{assertCloud();await refreshHead(true,false);});
   if(!signedIn||!connected())throw Error('Reconnect Google to refresh.');
   await refreshLibrary();status('Supabase refresh verified · '+state.rows.length+' entries');
+  return {updating:false,checkFailed};
  }finally{reading=false;setBusy(false);}
 }
 function pullRefreshDistance(dx,dy){return dy>0&&dy>Math.abs(dx)*1.25?Math.min(140,dy):0;}
@@ -323,7 +355,7 @@ function installMobilePullRefresh(){
   if(g.active&&e.cancelable)e.preventDefault();
   if(!g.active||g.distance<85||!pullRefreshReady()){reset();return;}
   refreshing=true;show('refreshing','Refreshing…',85);
-  void pullRefreshLibrary().then(()=>show('done','Up to date',60)).catch(err=>show('error',err.message||'Refresh failed. Try again.',60)).finally(()=>{
+  void pullRefreshLibrary(message=>show('refreshing',message,85)).then(result=>{if(!result.updating)show('done',result.checkFailed?'Reports refreshed · Update check unavailable':'Up to date',60);}).catch(err=>show('error',err.message||'Refresh failed. Try again.',60)).finally(()=>{
    refreshing=false;hideTimer=setTimeout(reset,indicator.dataset.phase==='error'?4000:1000);
   });
  },{passive:false});
