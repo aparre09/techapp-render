@@ -43,6 +43,7 @@ async function geminiRequest(body,provider='gemini'){
 }
 window.techGeneratePresetSuggestions=async (issue,provider='gemini')=>{const result=await geminiRequest({action:'generate',issue},provider);if(result.source!==(provider==='groq'?'Groq':'Gemini')||!['action','remarks','recommendation'].every(k=>typeof result[k]==='string'&&result[k].trim()))throw Error('Invalid AI response.');return result;};
 window.techGeminiKey=async(action,apiKey,provider='gemini')=>{if(!['key-status','key-save','key-remove'].includes(action))throw Error('Unsupported key action.');const data=await geminiRequest({action,...(action==='key-save'?{apiKey}:{})},provider);if(typeof data.configured!=='boolean'||typeof data.personal!=='boolean')throw Error('Key setup response could not be verified.');return data;};
+window.techAIUsage=async()=>{const d=await geminiRequest({action:'usage'});const keys=['limit','used','remaining','gemini','groq','unclassified'];if(!d||!keys.every(k=>Number.isSafeInteger(d[k])&&d[k]>=0)||d.limit<=0||d.used+d.remaining!==d.limit||d.gemini+d.groq+d.unclassified!==d.used||typeof d.reset_at!=='string'||!Number.isFinite(Date.parse(d.reset_at)))throw Error('AI usage response could not be verified.');return d;};
 async function checkLegacyDrive(force=false){
  if(legacyConflict)throw Error('An older TechApp version modified Drive. Writes paused to protect both versions.');
  if(!force&&Date.now()-legacyCheckedAt<45000)return;
