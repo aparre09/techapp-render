@@ -3484,10 +3484,10 @@ function taAnalyticsMonths(end,count=6){
  const [year,month]=end.split('-').map(Number);
  return Array.from({length:count},(_,i)=>{const d=new Date(Date.UTC(year,month-1-count+1+i,1));return d.toISOString().slice(0,7);});
 }
-function taAnalyticsStats(items,month){
- const selected=items.filter(x=>x.date?.slice(0,7)===month),normalize=x=>String(x.status||'').trim().toLowerCase();
+function taAnalyticsStats(items,year,month){
+ const selected=items.filter(x=>x.date?.slice(0,4)===year&&(month==='All'||x.date?.slice(5,7)===month)),normalize=x=>String(x.status||'').trim().toLowerCase();
  const groups=new Map();for(const x of selected)groups.set(x.equipment,(groups.get(x.equipment)||0)+1);
- const months=taAnalyticsMonths(month),trend=months.map(m=>({month:m,count:items.filter(x=>x.date?.slice(0,7)===m).length}));
+ const months=month==='All'?Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0')):[year+'-'+month],trend=months.map(m=>({month:m,count:selected.filter(x=>x.date?.slice(0,7)===m).length}));
  return {total:selected.length,resolved:selected.filter(x=>['working','resolved'].includes(normalize(x))).length,ongoing:selected.filter(x=>normalize(x)==='ongoing').length,replacement:selected.filter(x=>normalize(x)==='for replacement').length,equipment:[...groups].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])),trend};
 }
 function taAnalyticsMonthLabel(month,short=false){const [y,m]=month.split('-').map(Number);return new Intl.DateTimeFormat('en-US',{month:short?'short':'long',...(short?{}:{year:'numeric'}),timeZone:'UTC'}).format(new Date(Date.UTC(y,m-1,1)));}
@@ -3499,7 +3499,7 @@ function taAnalyticsScale(max){
 function taAnalyticsSvg(tag,attrs={},label=''){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label)n.textContent=label;return n;}
 function taAnalyticsBars(equipment){
  const chart=element('div',undefined,'ta-analytics-bars'),scale=taAnalyticsScale(Math.max(0,...equipment.map(x=>x[1]))),ticks=Array.from({length:Math.round(scale.max/scale.step)+1},(_,i)=>i*scale.step);
- if(!equipment.length){chart.append(element('p','No classified incidents in this month.','ta-analytics-empty'));return chart;}
+ if(!equipment.length){chart.append(element('p','No classified incidents in this period.','ta-analytics-empty'));return chart;}
  for(const [label,n] of equipment){const row=element('div',undefined,'ta-analytics-bar-row'),name=element('span',label,'ta-analytics-bar-label'),plot=element('div',undefined,'ta-analytics-bar-plot'),bar=element('div',undefined,'ta-analytics-bar-fill'),value=element('span',String(n),'ta-analytics-bar-value');
  for(const tick of ticks){const grid=element('i',undefined,'ta-analytics-gridline');grid.style.left=tick/scale.max*100+'%';grid.setAttribute('aria-hidden','true');plot.append(grid);}
  bar.style.width=n/scale.max*100+'%';bar.title=label+': '+n+' issue'+(n===1?'':'s');bar.tabIndex=0;bar.setAttribute('aria-label',bar.title);value.setAttribute('aria-hidden','true');bar.append(value);plot.append(bar);row.append(name,plot);chart.append(row);}
@@ -3507,24 +3507,24 @@ function taAnalyticsBars(equipment){
 }
 function taAnalyticsTrend(trend){
  const wrap=element('div',undefined,'ta-analytics-trend'),W=600,H=280,L=42,R=20,T=14,B=38,plotW=W-L-R,plotH=H-T-B,scale=taAnalyticsScale(Math.max(0,...trend.map(x=>x.count))),chart=taAnalyticsSvg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'Monthly issue trend for the scanned reports',preserveAspectRatio:'xMidYMid meet'});
- const point=(d,i)=>[L+i*plotW/Math.max(1,trend.length-1),T+(1-d.count/scale.max)*plotH];
+ const point=(d,i)=>[trend.length===1?L+plotW/2:L+i*plotW/Math.max(1,trend.length-1),T+(1-d.count/scale.max)*plotH];
  for(let n=0;n<=scale.max;n+=scale.step){const y=T+(1-n/scale.max)*plotH;chart.append(taAnalyticsSvg('line',{x1:L,y1:y,x2:W-R,y2:y,stroke:'#e9eef4','stroke-width':1}),taAnalyticsSvg('text',{x:L-8,y:y+4,'text-anchor':'end',fill:'#718096','font-size':11},String(n)));}
  const coords=trend.map(point);chart.append(taAnalyticsSvg('polyline',{points:coords.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#5b9bea','stroke-width':2.4,'stroke-linejoin':'round','stroke-linecap':'round'}));
  for(const [i,d] of trend.entries()){const [x,y]=coords[i],dot=taAnalyticsSvg('circle',{cx:x,cy:y,r:4.1,fill:'#5b9bea',stroke:'#fff','stroke-width':1.5,tabindex:0,'aria-label':taAnalyticsMonthLabel(d.month)+': '+d.count+' issues'});dot.append(taAnalyticsSvg('title',{},taAnalyticsMonthLabel(d.month)+': '+d.count+' issues'));chart.append(dot,taAnalyticsSvg('text',{x,y:Math.max(11,y-10),'text-anchor':'middle',fill:'#42658c','font-size':11},String(d.count)),taAnalyticsSvg('text',{x,y:H-13,'text-anchor':'middle',fill:'#718096','font-size':11},taAnalyticsMonthLabel(d.month,true)));}
  wrap.append(chart);return wrap;
 }
 function taRenderAnalytics(host,items,site,scanned,total,skipped){
- const dated=items.filter(x=>validDate(x.date)),current=localDate().slice(0,7),latest=dated.map(x=>x.date.slice(0,7)).sort().at(-1),months=[...new Set([current,...dated.map(x=>x.date.slice(0,7)),...taAnalyticsMonths(current)])].sort().reverse();
- const selector=element('div',undefined,'ta-analytics-filter'),label=element('label','Month'),select=element('select');select.id='taAnalyticsMonth';label.htmlFor=select.id;for(const month of months)select.add(new Option(taAnalyticsMonthLabel(month),month));select.value=latest||current;selector.append(label,select);host.append(selector);
+ const dated=items.filter(x=>validDate(x.date)),current=localDate().slice(0,4),years=[...new Set([current,...dated.map(x=>x.date.slice(0,4))])].sort().reverse();
+ const selector=element('div',undefined,'ta-analytics-filter'),yearLabel=element('label','Year'),yearSelect=element('select'),label=element('label','Month'),select=element('select');yearSelect.id='taAnalyticsYear';yearLabel.htmlFor=yearSelect.id;for(const year of years)yearSelect.add(new Option(year,year));yearSelect.value=current;select.id='taAnalyticsMonth';label.htmlFor=select.id;select.add(new Option('All','All'));for(let i=1;i<=12;i++){const m=String(i).padStart(2,'0');select.add(new Option(taAnalyticsMonthLabel(current+'-'+m).split(' ')[0],m));}select.value='All';selector.append(yearLabel,yearSelect,label,select);host.append(selector);
  const content=element('div',undefined,'ta-analytics-content');host.append(content);
  const note=element('p','', 'ta-analytics-note');note.textContent='Based on '+scanned+' of '+total+' supported-type Word reports scanned · '+skipped+' unavailable or unsupported · '+(items.length-dated.length)+' incidents without valid dates. Monthly counts reflect scanned documents only, not all historical reports. Resolved includes Working; other statuses remain in Total Issues. Equipment categories are estimated from issue text.';host.append(note);
  function draw(){
- const month=select.value,stats=taAnalyticsStats(dated,month);content.replaceChildren();$('taWorkspaceSubtitle').textContent=site+' · '+taAnalyticsMonthLabel(month);
+ const year=yearSelect.value,month=select.value,stats=taAnalyticsStats(dated,year,month);content.replaceChildren();$('taWorkspaceSubtitle').textContent=site+' · '+(month==='All'?'All months '+year:taAnalyticsMonthLabel(year+'-'+month));
  const metrics=element('div',undefined,'ta-analytics-metrics');for(const [name,n,cls] of [['Total Issues',stats.total,'total'],['Resolved',stats.resolved,'resolved'],['Ongoing',stats.ongoing,'ongoing'],['For Replacement',stats.replacement,'replacement']]){const card=element('div',undefined,'ta-analytics-metric '+cls);card.append(element('small',name),element('strong',String(n)));metrics.append(card);}content.append(metrics);
  const bars=element('section',undefined,'ta-analytics-panel'),line=element('section',undefined,'ta-analytics-panel');bars.append(element('h3','Most frequent equipment issues'),taAnalyticsBars(stats.equipment));line.append(element('h3','Monthly issue trend'),taAnalyticsTrend(stats.trend));content.append(bars,line);
- if(!stats.total)content.append(element('p','No dated incidents found for this month in the scanned reports.','ta-analytics-empty'));
+ if(!stats.total)content.append(element('p','No dated incidents found for this period in the scanned reports.','ta-analytics-empty'));
  }
- select.onchange=draw;draw();
+ yearSelect.onchange=select.onchange=draw;draw();
 }
 
 async function taWorkspaceIncidents(mode){
@@ -3690,7 +3690,7 @@ html [data-page="new-report"] .nr-buttons:has(#taReviewOpen:not([hidden])) butto
 }
 </style>
 <style id="techapp-equipment-analytics-v367">
-.ta-analytics-filter{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-bottom:12px}.ta-analytics-filter label{margin:0;color:#52657b;font-size:12px;font-weight:600}.ta-analytics-filter select{width:min(220px,75%);min-height:34px;font-size:12px}
+.ta-analytics-filter{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;margin-bottom:12px}.ta-analytics-filter label{margin:0;color:#52657b;font-size:12px;font-weight:600}.ta-analytics-filter select{width:auto;min-width:90px;max-width:45%;min-height:34px;font-size:12px}
 .ta-analytics-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0 0 18px}.ta-analytics-metric{border:1px solid #dce4ee;border-radius:10px;padding:13px;display:flex;flex-direction:column;gap:9px;background:#fff}.ta-analytics-metric small{font-size:12px;color:#64748b}.ta-analytics-metric strong{font-size:23px;line-height:1.2;font-variant-numeric:tabular-nums;color:#20344f}.ta-analytics-metric.resolved strong{color:#218354}.ta-analytics-metric.ongoing strong{color:#b68120}.ta-analytics-metric.replacement strong{color:#c94b4b}
 .ta-analytics-panel{margin:0 0 18px}.ta-analytics-panel h3{font-size:14px;font-weight:600;margin:0 0 12px;color:#20344f}.ta-analytics-bars{display:flex;flex-direction:column;gap:12px;padding:3px 12px 2px 0}.ta-analytics-bar-row{display:grid;grid-template-columns:minmax(92px,24%) minmax(0,1fr);align-items:center;gap:10px;min-height:30px}.ta-analytics-bar-label{font-size:11px;line-height:1.25;color:#64748b;text-align:right;overflow-wrap:anywhere}.ta-analytics-bar-plot{position:relative;height:34px;display:flex;align-items:center}.ta-analytics-gridline{position:absolute;top:-6px;bottom:-6px;width:1px;background:#eef2f6;pointer-events:none}.ta-analytics-bar-fill{position:relative;min-width:1px;height:29px;background:#5b9bea;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;outline-offset:2px}.ta-analytics-bar-value{font-size:11px;font-weight:600;padding:0 6px;color:white;font-variant-numeric:tabular-nums}.ta-analytics-bar-fill:focus-visible{outline:2px solid #315c96}.ta-analytics-axis{min-height:16px}.ta-analytics-bar-ticks{height:16px;position:relative}.ta-analytics-bar-ticks span{position:absolute;transform:translateX(-50%);color:#718096;font-size:10px}.ta-analytics-trend{width:100%;min-width:0}.ta-analytics-trend svg{display:block;width:100%;height:auto;overflow:visible}.ta-analytics-trend circle:focus{outline:none;stroke:#20344f;stroke-width:3}.ta-analytics-note,.ta-analytics-empty{font-size:11px;color:#718096;line-height:1.5}.ta-analytics-note{border-top:1px solid #e2e8f0;padding-top:10px;margin-top:15px}
 @media(max-width:760px){.ta-analytics-metric{padding:10px;gap:6px}.ta-analytics-metric strong{font-size:20px}.ta-analytics-metric small{font-size:11px}.ta-analytics-bar-row{grid-template-columns:minmax(75px,25%) minmax(0,1fr);gap:7px}.ta-analytics-bar-label{font-size:10px}.ta-analytics-bar-fill{height:26px}.ta-analytics-bar-plot{height:30px}.ta-analytics-bars{gap:9px}.ta-analytics-panel h3{font-size:13px}.ta-analytics-trend svg{min-height:180px}}
