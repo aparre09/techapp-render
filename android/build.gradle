@@ -1,8 +1,12 @@
 plugins { id 'com.android.application' version '8.7.3' }
+// Keep the APK display version aligned with the main TechApp UI at build time.
+def uiVersion = (file('../public/index.html').getText('UTF-8') =~ /<span class="techapp-version">v([0-9]+(?:\.[0-9]+)+)<\/span>/)
+if (!uiVersion.find()) { throw new GradleException('TechApp UI version marker not found') }
+def techAppVersion = uiVersion.group(1)
 android {
  namespace 'com.techapp.launcher'
  compileSdk 35
- defaultConfig { applicationId 'com.techapp.launcher'; minSdk 24; targetSdk 35; versionCode 3; versionName '2.50' }
+ defaultConfig { applicationId 'com.techapp.launcher'; minSdk 24; targetSdk 35; versionCode 4; versionName techAppVersion }
  sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
