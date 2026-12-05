@@ -44,6 +44,12 @@ async function geminiRequest(body,provider='gemini'){
  return result;
 }
 window.techGeneratePresetSuggestions=async (issue,provider='gemini')=>{const result=await geminiRequest({action:'generate',issue},provider);if(result.source!==(provider==='groq'?'Groq':'Gemini')||!['action','remarks','recommendation'].every(k=>typeof result[k]==='string'&&result[k].trim()))throw Error('Invalid AI response.');return result;};
+window.techCorrectGrammar=async (value,provider='groq')=>{
+ if(!['gemini','groq'].includes(provider)||typeof value!=='string'||!value.trim()||value.trim().length>1000)throw Error('Enter 1–1,000 characters to check grammar.');
+ const result=await geminiRequest({action:'grammar',issue:value.trim()},provider);
+ if(result.source!==(provider==='groq'?'Groq':'Gemini')||typeof result.corrected!=='string'||!result.corrected.trim()||result.corrected.length>2000)throw Error('Invalid grammar correction.');
+ return result.corrected.trim();
+};
 window.techGenerateTechnicalSubject=async (context,provider='gemini')=>{
  if(!['gemini','groq'].includes(provider)||typeof context!=='string'||!context.trim()||context.length>1000)throw Error('Enter valid technical report details.');
  const result=await geminiRequest({action:'technical-subject',issue:context},provider);
