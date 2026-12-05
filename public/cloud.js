@@ -7,8 +7,10 @@ const SESSION_KEY='techapp.render.session.v227', REQUIRED=SCOPE+' '+MAIL;
 let token='', expires=0, scopes=new Set(), account='', folder='', running=false, pendingAuth=false, enabled=false, redraw=false;
 const memo=new Map(), pathMemo=new Map(), encoder=new TextEncoder(), MAX=18*1024*1024;
 const el=id=>document.getElementById(id), status=s=>{el('renderCloudStatus').textContent=s;el('renderCloudStatus').dataset.state=/paused:|error|conflict|expired|failed|reconnect|unavailable|skipped|could not/i.test(s)?'error':/^Drive up to date|^Drive checked/.test(s)?'ok':'working';if(document.body.classList.contains('ta-locked'))el('taLoginStatus').textContent=s;};
-let signedIn=false, connecting=false, accountEmail='', offlineAccess=false;
-function offlineReadable(){return enabled&&!!state&&!!account&&connected()&&(offlineAccess||navigator.onLine===false);}
+let signedIn=false, connecting=false, accountEmail='', offlineAccess=false, offlineUntil=0, offlineEpoch='';
+const OFFLINE_TTL=7*24*60*60*1000;
+function offlineLeaseValid(){return !!account&&offlineEpoch===epoch()&&!!offlineEpoch&&localStorage.getItem('techapp.render.account')===account&&Date.now()<offlineUntil;}
+function offlineReadable(){return enabled&&!!state&&offlineLeaseValid()&&(offlineAccess||navigator.onLine===false);}
 function assertReadable(){if(!offlineReadable())assertCloud();}
 window.techOfflineReadOnly=()=>offlineReadable();
 const DATABASE_ENDPOINT='https://dzvkfsxkaqjmgrvchcub.supabase.co/functions/v1/techapp-library', DATABASE_PUBLIC_KEY="sb_publishable_T8fpeh47qFci1_W4_hmovA_Dokr3dWE";
@@ -81,7 +83,7 @@ const vaultKey=()=>mobileAuth?'session':'web-session';
 const sessionEpochKey=()=>mobileAuth?MOBILE_EPOCH:'techapp.web.auth.epoch.v1';
 function restoreScreen(mode,message){document.body.dataset.taAuthView=mode;el('taRestoreMessage').textContent=message||'Checking your secure Google session…';el('taRestoreRetry').hidden=mode!=='retry';el('taRestoreSignIn').hidden=mode!=='retry';}
 function retryableAuthError(e){return !!(e&&(e.network||e.name==='AbortError'||e.name==='TimeoutError'||e.status===408||e.status===429||e.status>=500));}
-function clearAuthMemory(){offlineAccess=false;enabled=false;state=null;clearDatabase();token='';expires=0;scopes=new Set();folder='';updateAccount();}
+function clearAuthMemory(){offlineAccess=false;offlineUntil=0;offlineEpoch='';enabled=false;state=null;clearDatabase();token='';expires=0;scopes=new Set();folder='';updateAccount();}
 let restoreTimer=0;
 function stopRestoreTimer(){clearTimeout(restoreTimer);restoreTimer=0;}
 let vaultSerial=Promise.resolve();
@@ -91,13 +93,13 @@ async function vaultAccess(mode,action){const db=await vaultOpen();try{return aw
 const offlineKey=(owner,key)=>'offline:'+owner+':'+key;
 async function offlinePut(owner,key,value){if(!vaultSupported()||!owner||owner!==account)return;try{await vaultAccess('readwrite',o=>o.put(value,offlineKey(owner,key)));}catch(e){console.warn('Offline cache unavailable:',e.message);}}
 async function offlineGet(owner,key){if(!vaultSupported()||!owner)return null;try{return await vaultAccess('readonly',o=>o.get(offlineKey(owner,key)));}catch{return null;}}
-async function cacheSnapshot(){if(!state||!connected()||offlineAccess||!account)return;const owner=account;await offlinePut(owner,'snapshot',{state,epoch:epoch(),email:accountEmail,at:Date.now()});}
-async function openOffline(a){const saved=await offlineGet(a.account,'snapshot');if(!validSession(a)||!saved||saved.epoch!==epoch()||!saved.email||Date.now()-saved.at>86400000)return false;state=verifiedDbState(saved.state);account=a.account;accountEmail=saved.email;token=a.token;expires=a.expires;scopes=new Set(a.scopes);enabled=true;offlineAccess=true;sessionStorage.setItem(SESSION_KEY,JSON.stringify(a));await restoreStorage();if(browserInitError){clearAuthMemory();return false;}shownHead=state.id;unlock({emailAddress:saved.email});status('Offline · cached library. New Word reports can be queued.');return true;}
+async function cacheSnapshot(){if(!state||!connected()||offlineAccess||!account||navigator.onLine===false)return;const owner=account,at=Date.now(),e=epoch();if(!e)return;await offlinePut(owner,'snapshot',{state,epoch:e,client:clientId(),email:accountEmail,at});if(owner===account&&e===epoch()){offlineEpoch=e;offlineUntil=at+OFFLINE_TTL;}}
+async function openOffline(a=null){const owner=localStorage.getItem('techapp.render.account'),e=epoch();if(!owner||!e)return false;const saved=await offlineGet(owner,'snapshot');const live=validSession(a)&&a.account===owner&&a.epoch===e;if(!saved||saved.epoch!==e||(!saved.client&&!live)||(saved.client&&saved.client!==clientId())||!saved.email||!Number.isFinite(saved.at)||saved.at>Date.now()||Date.now()-saved.at>=OFFLINE_TTL||e!==epoch())return false;state=verifiedDbState(saved.state);account=owner;accountEmail=saved.email;token=live?a.token:'';expires=live?a.expires:0;scopes=new Set(live?a.scopes:[]);enabled=true;offlineAccess=true;offlineEpoch=e;offlineUntil=saved.at+OFFLINE_TTL;clearDatabase();await restoreStorage();if(browserInitError||!offlineLeaseValid()){clearAuthMemory();return false;}shownHead=state.id;unlock({emailAddress:saved.email});status('Offline · cached library. New Word reports can be queued. Reconnect Google to upload.');return true;}
 function epoch(){return localStorage.getItem(sessionEpochKey())||'';}
 function newEpoch(){const e=crypto.randomUUID();localStorage.setItem(sessionEpochKey(),e);return e;}
 function validSession(s){return !!(s&&s.client===clientId()&&typeof s.token==='string'&&s.token&&Number.isFinite(s.expires)&&s.expires>Date.now()+60000&&Array.isArray(s.scopes)&&s.scopes.includes(SCOPE)&&s.scopes.includes(MAIL)&&s.account&&localStorage.getItem('techapp.render.account')===s.account);}
 function clearSession(){stopRestoreTimer();try{sessionStorage.removeItem(SESSION_KEY);}catch{}try{newEpoch();if(vaultSupported())void vaultQueue(()=>vaultAccess('readwrite',o=>o.delete(vaultKey()))).catch(()=>{});}catch{}}
-function loseConnection(){clearDatabase();databaseLabel('Google sign-in required');token='';expires=0;scopes=new Set();enabled=false;clearSession();updateAccount();}
+function loseConnection(){offlineAccess=false;offlineUntil=0;offlineEpoch='';clearDatabase();databaseLabel('Google sign-in required');token='';expires=0;scopes=new Set();enabled=false;clearSession();updateAccount();}
 function rememberedEmail(){try{const h=JSON.parse(localStorage.getItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1')||'null');return h&&h.client===clientId()&&h.account===localStorage.getItem('techapp.render.account')&&typeof h.email==='string'&&h.email.includes('@')?h.email:'';}catch{return '';}}
 async function saveSession(){
  const snapshot={client:clientId(),token,expires,scopes:[...scopes],account};
@@ -160,15 +162,15 @@ async function acceptSession(a,restoring=false){
  if((bound&&bound!==u.permissionId)||(restoring&&a.account!==u.permissionId))throw Error('This browser library is bound to another Google account. Use a separate browser profile.');
  if(!bound&&!await window.techConfirm({title:'Connect Google account?',message:'Connect this local library to '+(u.emailAddress||'this Google account')+'? Only app-authorized Drive files are accessible.',accept:'Connect account'}))throw Error('Connection cancelled.');
  if(end<=Date.now()+60000)throw Error('Google authorization has expired. Try again.');
- localStorage.setItem('techapp.render.account',u.permissionId);token=access;expires=end;scopes=granted;account=u.permissionId;accountEmail=u.emailAddress||'Google account';folder='';clearDatabase();enabled=true;
+ localStorage.setItem('techapp.render.account',u.permissionId);token=access;expires=end;scopes=granted;account=u.permissionId;accountEmail=u.emailAddress||'Google account';folder='';clearDatabase();enabled=true;offlineAccess=false;
  try{status('Opening your Supabase library and Google Drive…');await openCloud(roots);status('Preparing your workspace…');await restoreStorage();if(browserInitError)throw Error(browserInitError);shownHead=state.id;verifyRestoreEpoch();await saveSession();offlineAccess=false;await cacheSnapshot();if(restoring&&!connected())throw Error('Google authorization expired during restoration.');unlock(u);status('Supabase ready · '+state.rows.length+' entries');}catch(e){clearAuthMemory();if(!e.superseded&&(!restoring||!retryableAuthError(e)))clearSession();throw e;}
  
 }
 async function connect(){if(running||connecting){if(signedIn)profileMessage('A Google connection or sync is already in progress. Try again when it finishes.');return;}connecting=true;authButtons(true);profileMessage();try{status('Connecting Google Drive and Gmail…');const a=await auth(REQUIRED);await acceptSession(a);}catch(e){status(e.message);if(signedIn)profileMessage(e.message);}finally{connecting=false;authButtons(false);updateAccount();}}
 async function restore(attempt=0){if(connecting||signedIn)return;stopRestoreTimer();connecting=true;authButtons(true);restoreScreen('loading');let a=null;try{
  a=await readSession();
- if(!a){restoreScreen('login');status(rememberedEmail()?'Continue with your last Google account.':'Select your authorized Google account.');return;}
- if(navigator.onLine===false){if(await openOffline(a))return;restoreScreen('retry','Offline cache or valid Google session unavailable. Reconnect to open TechApp.');return;}
+ if(navigator.onLine===false){if(await openOffline(a))return;restoreScreen('retry','Offline session or cached library unavailable. Connect to Google to open TechApp.');return;}
+ if(!a){if(await openOffline())return;restoreScreen('login');status(rememberedEmail()?'Continue with your last Google account.':'Select your authorized Google account.');return;}
  restoreScreen('loading','Restoring your Google session…');status('Restoring your Google session…');
  await acceptSession(a,true);restoreScreen('login');
  }catch(e){
@@ -194,7 +196,7 @@ function invalidatePrime(){headGeneration++;primedHead=null;}
 function unusedLegacyPrimeHead(){assertCloud();const now=Date.now();if(primedHead&&primedHead.generation===headGeneration&&(!primedHead.at||now-primedHead.at<FRESH_HEAD_MS))return primedHead.promise;const probe={generation:headGeneration,at:0,promise:null};probe.promise=head().then(id=>{probe.at=Date.now();return {id,at:probe.at,generation:probe.generation};},e=>{if(primedHead===probe)primedHead=null;throw e;});primedHead=probe;return probe.promise;}
 let reportPrime=null;window.techCloudPrime=()=>{if(!enabled||!connected()||!state||running||reportPrime)return;const job=enqueue(async()=>{await Promise.all([refreshHead(false,true),Date.now()-folderCheckedAt>60000?ensureFolder():Promise.resolve()]);});reportPrime=job;void job.catch(()=>{}).finally(()=>{if(reportPrime===job)reportPrime=null;});};const inflight=new Map(), CACHE_LIMIT=32*1024*1024;
 function resetCache(){invalidatePrime();cache.clear();cacheBytes=0;inflight.clear();readStore=null;readRevision=null;}
-function assertCloud(){if(!enabled||!connected())throw Error('Reconnect Google before accessing shared storage. No local data was removed.');}
+function assertCloud(){if(!enabled||offlineAccess||navigator.onLine===false||!connected())throw Error('Reconnect Google before accessing shared storage. No local data was removed.');}
 function discoverRoots(access=token){return list("trashed=false and 'me' in owners and mimeType='application/vnd.google-apps.folder' and appProperties has { key='techapp' and value='render-root-v1' }",'id',access);}
 async function ensureFolder(prefetched){
  const rows=prefetched??await discoverRoots();
@@ -414,12 +416,12 @@ window.renderSendMail=async p=>{if(!window.renderMailAvailable())throw Error('Re
 el('taSignIn').onclick=connect;el('renderConnect').onclick=connect;
 document.addEventListener('pointerdown',e=>{const menu=el('techAccountMenu');if(menu.open&&!menu.contains(e.target))menu.open=false;});document.addEventListener('keydown',e=>{const menu=el('techAccountMenu');if(e.key==='Escape'&&menu.open&&!document.querySelector('dialog[open]')){menu.open=false;menu.querySelector('summary').focus();}});
 el('renderDisconnect').onclick=async()=>{if(running||connecting||pendingAuth||busy||queue.length||document.querySelector('dialog[open]')){status('Finish the current transfer or report before signing out.');profileMessage('Finish the current transfer or report before signing out.');return;}if(!await window.techConfirm({title:'Sign out of TechApp?',message:'Your Supabase records, Drive documents and existing browser originals will be retained.',accept:'Sign out'}))return;enabled=false;signedIn=false;try{localStorage.removeItem(mobileAuth?MOBILE_HINT:'techapp.web.auth.hint.v1');}catch{}loseConnection();resetCache();state=null;folder='';document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');location.reload();};
-function checkAuthorization(){if(offlineAccess&&!connected()){clearAuthMemory();signedIn=false;document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('retry','Your offline Google session expired. Reconnect to continue.');return;}if(enabled&&!connected()){loseConnection();status('Google authorization expired. Reconnect to access the shared library and send email.');}}
+function checkAuthorization(){if(offlineAccess&&!offlineLeaseValid()){clearAuthMemory();signedIn=false;document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('retry','Your seven-day offline session expired. Reconnect Google to continue.');return;}if(enabled&&!connected()&&!offlineAccess){if(offlineLeaseValid()&&state&&signedIn){offlineAccess=true;token='';expires=0;scopes=new Set();clearDatabase();updateAccount();status('Offline session active. Reconnect Google to resume cloud access.');}else{loseConnection();status('Google authorization expired. Reconnect to access the shared library and send email.');}}}
 setInterval(checkAuthorization,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkAuthorization();});
-window.addEventListener('offline',updateAccount);window.addEventListener('online',()=>{updateAccount();if(offlineAccess){void resumeOffline();}else if(!signedIn&&!connecting&&document.body.dataset.taAuthView==='retry')void restore();});
-async function resumeOffline(){if(!offlineAccess||connecting||busy||document.querySelector('dialog[open]')||!navigator.onLine)return;connecting=true;try{const a=await readSession();if(!a)throw Error('Google session expired');await acceptSession(a,true);offlineAccess=false;updateAccount();}catch(e){clearAuthMemory();signedIn=false;document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('retry','Reconnect Google to resume synchronization.');status(e.message);}finally{connecting=false;}}
-setInterval(()=>{if(offlineAccess&&navigator.onLine)void resumeOffline();},10000);
+window.addEventListener('offline',()=>{checkAuthorization();updateAccount();});window.addEventListener('online',()=>{updateAccount();if(offlineAccess){void resumeOffline();}else if(!signedIn&&!connecting&&document.body.dataset.taAuthView==='retry')void restore();});
+async function resumeOffline(){if(!offlineAccess||connecting||busy||document.querySelector('dialog[open]')||!navigator.onLine)return;if(!offlineLeaseValid()){checkAuthorization();return;}connecting=true;try{const a=await readSession();if(!a){updateAccount();status('Reconnect Google to upload pending reports. Offline access remains available.');return;}await acceptSession(a,true);offlineAccess=false;updateAccount();}catch(e){if(retryableAuthError(e)&&await openOffline())return;clearAuthMemory();signedIn=false;document.querySelector('.layout').inert=true;document.body.classList.add('ta-locked');restoreScreen('retry','Reconnect Google to resume synchronization.');status(e.message);}finally{connecting=false;}}
+setInterval(()=>{if(offlineAccess&&navigator.onLine&&connected())void resumeOffline();},10000);
 // Retain local deletion markers for compatibility with earlier libraries. Never process them in Drive.
 window.addEventListener('techapp-library-write',e=>{if(e.detail?.source==='cloud')return;try{const owner=localStorage.getItem('techapp.render.account');if(owner)for(const path of e.detail?.deletedPaths||[])localStorage.setItem('techapp.render.deleted.'+owner+'.'+encodeURIComponent(path),'1');}catch{}});
 try{localStorage.removeItem('techapp.web.remember.v1');}catch{}
