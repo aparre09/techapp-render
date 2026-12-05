@@ -6,4 +6,4 @@ android {
  sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
-dependencies { implementation 'androidx.browser:browser:1.8.0'; implementation 'androidx.biometric:biometric:1.1.0'; implementation 'androidx.appcompat:appcompat:1.7.0' }
+dependencies { implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22'); implementation 'androidx.browser:browser:1.8.0'; implementation 'androidx.biometric:biometric:1.1.0'; implementation 'androidx.appcompat:appcompat:1.7.0' }
