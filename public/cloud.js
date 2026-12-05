@@ -271,6 +271,68 @@ async function openCloud(roots){assertCloud();await ensureFolder(roots);resetCac
 async function importLocal(){if(busy||queue.length||document.querySelector('dialog[open]')){profileMessage('Finish editing before importing existing records.');return;}if(!await window.techConfirm({title:'Import browser records?',message:'Import missing reports and folders from this browser. Existing Drive entries will not be overwritten. Old premade issues will be skipped.',notes:['Previously deleted reports may reappear if they still exist in this browser.'],accept:'Import records',tone:'warning'}))return;setBusy(true);try{await enqueue(async()=>{await refreshHead(true);const old=state,rows=new Map(old.rows.map(r=>[r.path,r]));let added=0,skipped=0;const local=await legacyBrowserTransaction('readonly',s=>idbResult(s.getAll()));for(const r of local.sort((a,b)=>a.path.split('/').length-b.path.split('/').length)){if(rows.has(r.path)||r.path.endsWith('/.fileorg-daily-issues.json')||!validPath(r.path)||(r.parent&&rows.get(r.parent)?.kind!=='directory')||(r.kind==='file'&&!(r.blob instanceof Blob))){skipped++;continue;}rows.set(r.path,await uploadPrimary(r));added++;}const settings={...old.settings};for(const k of settingKeys){const v=localStorage.getItem(k);if(v!==null&&!Object.hasOwn(settings,k))settings[k]=v;}if(added||JSON.stringify(settings)!==JSON.stringify(old.settings))await commit(old.id,[...rows.values()],settings);profileMessage('Imported '+added+' missing entries; '+skipped+' existing or unavailable entries skipped. Local originals retained.');});await refreshLibrary();}catch(e){profileMessage(e.message);}finally{setBusy(false);}}
 async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.82 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
 async function refreshView(){if(reading||!signedIn||!connected()||busy||running||document.hidden||document.querySelector('dialog[open]:not(#reportDialog)'))return;reading=true;try{await enqueue(()=>refreshHead());if(state.id!==shownHead&&!busy&&!document.querySelector('dialog[open]:not(#reportDialog)')){const id=state.id;setBusy(true);try{await refreshLibrary();shownHead=id;}finally{setBusy(false);}}}catch(e){status('Database check failed: '+e.message);}finally{reading=false;}}
+// Installed Android app only: refresh the library without reloading or losing draft forms.
+function pullRefreshPageAllowed(){
+ return !!document.querySelector('.page[data-page="saved"]:not([hidden]),.page[data-page="sites"]:not([hidden])')&&!document.querySelector('dialog[open],#techAccountMenu[open]')&&!document.body.classList.contains('ta-locked');
+}
+function pullRefreshReady(){return mobileAuth&&signedIn&&connected()&&!connecting&&!reading&&!busy&&!running&&!nrWorking&&!document.hidden&&pullRefreshPageAllowed();}
+async function pullRefreshLibrary(){
+ if(!pullRefreshReady())throw Error('Refresh is unavailable while editing or saving.');
+ reading=true;setBusy(true);
+ try{
+  await enqueue(async()=>{assertCloud();await refreshHead(true,false);});
+  if(!signedIn||!connected())throw Error('Reconnect Google to refresh.');
+  await refreshLibrary();status('Supabase refresh verified · '+state.rows.length+' entries');
+ }finally{reading=false;setBusy(false);}
+}
+function pullRefreshDistance(dx,dy){return dy>0&&dy>Math.abs(dx)*1.25?Math.min(140,dy):0;}
+function installMobilePullRefresh(){
+ if(!mobileAuth)return;
+ document.documentElement.classList.add('ta-installed-pull-refresh');
+ const indicator=el('taPullRefresh'),label=el('taPullRefreshLabel');
+ let gesture=null,refreshing=false,hideTimer=0;
+ const reset=()=>{gesture=null;if(!refreshing){indicator.hidden=true;indicator.removeAttribute('data-phase');}};
+ const show=(phase,message,amount=0)=>{clearTimeout(hideTimer);indicator.hidden=false;indicator.dataset.phase=phase;indicator.style.setProperty('--ta-pull-offset',Math.min(28,amount/5)+'px');label.textContent=message;};
+ const eligibleTarget=target=>{
+  if(!(target instanceof Element)||target.closest('input,textarea,select,[contenteditable],#taMobileNav,#techAccountMenu,dialog'))return false;
+  for(let node=target;node&&node!==document.body;node=node.parentElement){
+   const css=getComputedStyle(node);
+   if((/(auto|scroll)/.test(css.overflowY)&&node.scrollHeight>node.clientHeight+2)||(/(auto|scroll)/.test(css.overflowX)&&node.scrollWidth>node.clientWidth+2))return false;
+  }
+  return (document.scrollingElement?.scrollTop||window.scrollY||0)<=2;
+ };
+ document.addEventListener('touchstart',e=>{
+  if(refreshing||e.touches.length!==1||!pullRefreshReady()||!eligibleTarget(e.target)){reset();return;}
+  clearTimeout(hideTimer);indicator.hidden=true;
+  const t=e.touches[0];gesture={id:t.identifier,x:t.clientX,y:t.clientY,distance:0,active:false};
+ },{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(!gesture)return;
+  if(e.touches.length!==1||!pullRefreshReady()||(document.scrollingElement?.scrollTop||window.scrollY||0)>2){reset();return;}
+  const t=e.touches[0];if(t.identifier!==gesture.id){reset();return;}
+  const dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;
+  if(!gesture.active&&(dy< -8||Math.abs(dx)>15&&Math.abs(dx)>dy)){reset();return;}
+  const distance=pullRefreshDistance(dx,dy);
+  gesture.distance=distance;
+  if(distance<12&&!gesture.active)return;
+  gesture.active=true;
+  if(e.cancelable)e.preventDefault();
+  show(distance>=85?'ready':'pull',distance>=85?'Release to refresh':'Pull down to refresh',distance);
+ },{passive:false});
+ document.addEventListener('touchend',e=>{
+  if(!gesture)return;
+  const g=gesture;gesture=null;
+  if(g.active&&e.cancelable)e.preventDefault();
+  if(!g.active||g.distance<85||!pullRefreshReady()){reset();return;}
+  refreshing=true;show('refreshing','Refreshing…',85);
+  void pullRefreshLibrary().then(()=>show('done','Up to date',60)).catch(err=>show('error',err.message||'Refresh failed. Try again.',60)).finally(()=>{
+   refreshing=false;hideTimer=setTimeout(reset,indicator.dataset.phase==='error'?4000:1000);
+  });
+ },{passive:false});
+ document.addEventListener('touchcancel',reset,{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+}
+installMobilePullRefresh();
 el('taImportLocal').onclick=()=>void importLocal();el('taCheckCloud').onclick=()=>void checkCloud();
 setInterval(()=>void refreshView(),10000);window.addEventListener('focus',()=>void refreshView());document.addEventListener('visibilitychange',()=>void refreshView());
 
