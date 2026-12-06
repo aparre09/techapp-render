@@ -1301,24 +1301,45 @@ async function upOmitBlankSections(built,data){
  pr.append(upWordNode(xml,'tblCaption',{val:'TechApp compact upload'}));
  built.file('word/document.xml',new XMLSerializer().serializeToString(xml));
 }
-async function upBoldRemarks(built,data){
- if(!String(data.remarks||'').trim())return;
- const xml=xmlDoc(await built.file('word/document.xml').async('string')),body=childNS(xml,WORD_NS,'body');
- const paragraphs=[...body.children].filter(n=>n.localName==='p');
- const heads=paragraphs.filter(p=>/^remarks?\s*[:：]/i.test(nrWordText(p).trim()));
- if(heads.length!==1)return;
- const head=heads[0],bold=p=>{for(const run of [...p.getElementsByTagNameNS(WORD_NS,'r')]){if(!nrWordText(run).trim())continue;let pr=[...run.children].find(n=>n.localName==='rPr');if(!pr){pr=nrW(xml,'rPr');run.insertBefore(pr,run.firstChild);}for(const key of ['b','bCs']){let node=[...pr.children].find(n=>n.localName===key);if(!node){node=nrW(xml,key);const next=[...pr.children].find(n=>!['rStyle','rFonts','b','bCs'].includes(n.localName));pr.insertBefore(node,next||null);}node.setAttributeNS(WORD_NS,'w:val','1');}}};
- bold(head);
- if(data.type==='DAILY-REPORT'&&!nrWordText(head).trim().replace(/^remarks?\s*[:：]\s*/i,'')){
-  for(let p=head.nextElementSibling;p&&p.localName==='p';p=p.nextElementSibling){const t=nrWordText(p).trim();if(/^(?:recommendations?|status|action taken|issue|location|daily tasks?|prepared by|attached pictures|please see the attached pictures)\s*(?:[:：]|$)/i.test(t)||p.getElementsByTagNameNS(WORD_NS,'drawing').length||p.getElementsByTagNameNS(WORD_NS,'pict').length)break;bold(p);}
+async function upFormatRemarksRecommendation(built,data){
+ if(!String(data.remarks||'').trim()&&!String(data.recommendation||'').trim())return;
+ const xml=xmlDoc(await built.file('word/document.xml').async('string')),body=childNS(xml,WORD_NS,'body'),numberPart=built.file('word/numbering.xml');
+ if(!numberPart)throw Error('Report template numbering is unavailable.');
+ const numbering=xmlDoc(await numberPart.async('string')),root=numbering.documentElement;
+ const nextId=(tag,attr)=>Math.max(0,...[...root.getElementsByTagNameNS(WORD_NS,tag)].map(n=>Number(n.getAttributeNS(WORD_NS,attr))).filter(Number.isFinite))+1;
+ const abstractId=nextId('abstractNum','abstractNumId'),numId=nextId('num','numId');
+ const abstract=upWordNode(numbering,'abstractNum',{abstractNumId:abstractId}),lvl=upWordNode(numbering,'lvl',{ilvl:0}),pp=nrW(numbering,'pPr');
+ pp.append(upWordNode(numbering,'ind',{left:360,hanging:240}));
+ lvl.append(upWordNode(numbering,'start',{val:1}),upWordNode(numbering,'numFmt',{val:'bullet'}),upWordNode(numbering,'lvlText',{val:'•'}),upWordNode(numbering,'lvlJc',{val:'left'}),pp);
+ abstract.append(upWordNode(numbering,'multiLevelType',{val:'singleLevel'}),lvl);
+ root.insertBefore(abstract,[...root.children].find(n=>n.localName==='num')||null);
+ const num=upWordNode(numbering,'num',{numId});num.append(upWordNode(numbering,'abstractNumId',{val:abstractId}));root.append(num);
+ const isHeading=p=>/^(?:remarks?|recommendations?|status|action taken|issue|location|daily tasks?|prepared by|attached pictures|please see the attached pictures|causes?)\s*(?:[:：]|$)/i.test(nrWordText(p).trim());
+ function setBold(run,on){let pr=childNS(run,WORD_NS,'rPr');if(!pr){pr=nrW(xml,'rPr');run.insertBefore(pr,run.firstChild);}for(const key of ['b','bCs']){let n=childNS(pr,WORD_NS,key);if(!n){n=nrW(xml,key);pr.insertBefore(n,[...pr.children].find(c=>!['rStyle','rFonts','b','bCs'].includes(c.localName))||null);}upWordAttr(xml,n,'val',on?'1':'0');}}
+ for(const [key,label] of [['remarks','Remarks'],['recommendation','Recommendation']]){
+  const value=String(data[key]||'').trim();if(!value)continue;
+  const head=[...body.children].find(p=>p.localName==='p'&&new RegExp('^'+label+'\\s*[:：]','i').test(nrWordText(p).trim()));if(!head)continue;
+  const inline=nrWordText(head).trim().replace(new RegExp('^'+label+'\\s*[:：]\\s*','i'),'');
+  const style=head.getElementsByTagNameNS(WORD_NS,'rPr')[0];
+  if(!inline){let p=head.nextElementSibling;while(p&&p.localName==='p'&&!isHeading(p)&&!p.getElementsByTagNameNS(WORD_NS,'drawing').length&&!p.getElementsByTagNameNS(WORD_NS,'pict').length&&!p.getElementsByTagNameNS(WORD_NS,'sectPr').length){const next=p.nextElementSibling;p.remove();p=next;}}
+  for(const n of [...head.children])if(n.localName!=='pPr')n.remove();
+  const headingRun=nrRun(xml,label+':',style);setBold(headingRun,true);head.append(headingRun);
+  let anchor=head;
+  for(const line of value.split(/\r?\n/).map(x=>x.trim().replace(/^[•●◦]\s*/,'')).filter(Boolean)){
+   const p=nrW(xml,'p'),props=nrW(xml,'pPr'),np=nrW(xml,'numPr');
+   np.append(upWordNode(xml,'ilvl',{val:0}),upWordNode(xml,'numId',{val:numId}));props.append(np);p.append(props);
+   const run=nrRun(xml,line,style);setBold(run,false);p.append(run);anchor.after(p);anchor=p;
+  }
  }
- built.file('word/document.xml',new XMLSerializer().serializeToString(xml));
+ const signature=[...body.children].find(n=>n.localName==='tbl'&&[...n.getElementsByTagNameNS(WORD_NS,'p')].some(p=>/^prepared\s+by\s*:/i.test(nrWordText(p).trim())));
+ if(signature){let pr=childNS(signature,WORD_NS,'tblPr');if(!pr){pr=nrW(xml,'tblPr');signature.insertBefore(pr,signature.firstChild);}let cap=childNS(pr,WORD_NS,'tblCaption');if(!cap){cap=nrW(xml,'tblCaption');pr.append(cap);}upWordAttr(xml,cap,'val','TechApp compact upload');}
+ const ser=new XMLSerializer();built.file('word/document.xml',ser.serializeToString(xml));built.file('word/numbering.xml',ser.serializeToString(numbering));
 }
 async function upBuildStandardWord(q,file,values,u){
  if(!validDate(q.date)||!sites.includes(q.site))throw Error('Select a valid report date and registered site before transforming.');
  if(q.type==='TECHNICAL-REPORT'&&(!q.subject||!q.location))throw Error('Enter the subject and location before transforming.');if((q.location||q.documentLocation||q.upLocationMatches?.length)&&!presetValues(q.site,'locations').includes(q.location))throw Error('Select the correct registered location before transforming.');
  const zip=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),pictures=await upEmbeddedPictures(zip,xml);
- const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});if(q.equipmentCategory)await applyReportNamingToZip(built,String(q.equipmentCategory),'TechAppEquipmentCategoryV1');await upOmitBlankSections(built,data);await upBoldRemarks(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+ const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});if(q.equipmentCategory)await applyReportNamingToZip(built,String(q.equipmentCategory),'TechAppEquipmentCategoryV1');await upOmitBlankSections(built,data);await upFormatRemarksRecommendation(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
 }
 async function upPrepare(q){
  if(!upSupported(q))return true;
@@ -2052,7 +2073,7 @@ function fieldGroups(xml){
    return {field,prefix:'',original:filled.map(x=>x.value).join('\n'),block:{parent:ps[index].parentNode,anchor,current:between.slice(),originals:between.map(p=>p.cloneNode(true)),templates:filled.length?filled.map(x=>x.p.cloneNode(true)):[normal.cloneNode(true)],makeRun:newRun}};
  }
  if(compactSignature){
-  const result=[],technical=subject>=0,blockFields=new Set(technical?['Causes','Action Taken']:['Daily Task','Issue','Action Taken','Remarks','Recommendation']);
+  const result=[],technical=subject>=0,blockFields=new Set(technical?['Causes','Action Taken','Remarks','Recommendation']:['Daily Task','Issue','Action Taken','Remarks','Recommendation']);
   const fields=technical?['Date of Service','Company','Branch','Subject','Location','Causes','Action Taken','Status','Recommendation','Remarks']:['Date of Service','Daily Task','Location','Issue','Action Taken','Status','Remarks','Recommendation'];
   for(const field of fields){
    const i=unique(field);if(i<0)continue;
