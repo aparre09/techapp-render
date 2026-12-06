@@ -1,10 +1,27 @@
-/* TechApp offline shell: cache public application assets only, never API or authenticated responses. */
-const CACHE='techapp-shell-v389-repair1';
-const LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js','https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs'];
+/* TechApp offline shell: public static assets only; never cache Google or Supabase APIs. */
+const CACHE='techapp-shell-v413';
 const origin=self.location.origin;
+const LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js','https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs'];
 const asset=u=>u.origin===origin&&['/config.js','/cloud.js'].includes(u.pathname);
-const safe=r=>r.ok&&!r.redirected;
-async function storeShell(c,r){const html=await r.clone().text();const urls=[...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m=>new URL(m[1],origin));const assets=urls.filter(asset);if(!assets.some(u=>u.pathname==='/cloud.js')||!assets.some(u=>u.pathname==='/config.js'))throw Error('Incomplete app shell');await Promise.all(assets.map(async u=>{const v=await fetch(u.href,{cache:'reload',credentials:'omit'});if(!safe(v))throw Error('Shell asset unavailable');await c.put(u.href,v);}));await c.put('/',r.clone());await c.put('/index.html',r.clone());}
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);const r=await fetch('/',{cache:'reload',credentials:'omit'});if(!safe(r))throw Error('App shell unavailable');await storeShell(c,r);await Promise.allSettled(LIBS.map(u=>c.add(new Request(u,{mode:'cors',credentials:'omit'}))));await self.skipWaiting();})()));
-self.addEventListener('activate',e=>e.waitUntil((async()=>{await self.clients.claim();for(const k of await caches.keys())if(k.startsWith('techapp-shell-')&&k!==CACHE)await caches.delete(k);})()));
-self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||r.headers.has('authorization'))return;const nav=u.origin===origin&&r.mode==='navigate'&&['/','/index.html'].includes(u.pathname);const lib=LIBS.includes(u.href);if(!nav&&!asset(u)&&!lib)return;e.respondWith((async()=>{const c=await caches.open(CACHE);try{const v=await fetch(r);if(safe(v)){if(nav){try{await storeShell(c,v);}catch(err){console.warn('Offline shell update deferred',err);}}else await c.put(r,v.clone());}else if(v.status>=500){const old=await c.match(nav?'/':r);if(old)return old;}return v;}catch(err){const old=await c.match(nav?'/':r);if(old)return old;throw err;}})());});
+const shellURL=new URL('/index.html',origin).href;
+function boundedFetch(input,options={},ms=10000){const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),ms);return fetch(input,{...options,signal:ac.signal}).finally(()=>clearTimeout(timer));}
+function safe(r,u){return r.ok&&r.type!=='opaque'&&(!r.url||new URL(r.url).origin===u.origin);}
+function shellAssets(html){if(!html.includes('id="taMobileNav"')||!html.includes('class="techapp-version"'))throw Error('Not a TechApp shell');const urls=[...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m=>new URL(m[1],origin)).filter(asset);if(!urls.some(u=>u.pathname==='/cloud.js')||!urls.some(u=>u.pathname==='/config.js'))throw Error('Incomplete app shell');return urls;}
+async function normalized(r){const headers=new Headers(r.headers);headers.delete('content-encoding');headers.delete('content-length');return new Response(await r.arrayBuffer(),{status:200,headers});}
+async function storeShell(c,r){const html=await r.clone().text(),assets=shellAssets(html);await Promise.all(assets.map(async u=>{if(await c.match(u.href))return;const v=await boundedFetch(u.href,{cache:'reload',credentials:'omit'});if(!safe(v,u)||!(await v.clone().text()).trim())throw Error('Shell asset unavailable: '+u.pathname);await c.put(u.href,await normalized(v));}));await c.put(shellURL,await normalized(r));}
+async function shellReady(c){try{const r=await c.match(shellURL);if(!r)return false;const urls=shellAssets(await r.text());return (await Promise.all(urls.map(u=>c.match(u.href)))).every(Boolean);}catch{return false;}}
+let preparing=null;
+async function prepare(){if(preparing)return preparing;preparing=(async()=>{const c=await caches.open(CACHE);const r=await boundedFetch(shellURL,{cache:'reload',credentials:'omit'},15000);if(!safe(r,new URL(shellURL)))throw Error('App shell unavailable');await storeShell(c,r);if(!await shellReady(c))throw Error('Offline cache verification failed');return c;})().finally(()=>{preparing=null;});return preparing;}
+async function optionalLibs(c){await Promise.allSettled(LIBS.map(async url=>{if(await c.match(url))return;const u=new URL(url),r=await boundedFetch(url,{mode:'cors',credentials:'omit',cache:'reload'},7000);if(safe(r,u))await c.put(url,r);}));}
+self.addEventListener('install',e=>e.waitUntil((async()=>{await prepare();await self.skipWaiting();})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);if(!await shellReady(c))throw Error('Offline shell not verified');await self.clients.claim();for(const k of await caches.keys())if(k.startsWith('techapp-shell-')&&k!==CACHE)await caches.delete(k);await optionalLibs(c);})()));
+self.addEventListener('message',e=>{if(e.data?.type!=='TA_SHELL_STATUS'&&e.data?.type!=='TA_PREPARE_OFFLINE')return;const port=e.ports[0];e.waitUntil((async()=>{try{const c=e.data.type==='TA_PREPARE_OFFLINE'?await prepare():await caches.open(CACHE);const ready=await shellReady(c);port?.postMessage({ready});if(e.data.type==='TA_PREPARE_OFFLINE'&&ready)await optionalLibs(c);}catch(err){port?.postMessage({ready:false,error:err.message});}})());});
+self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||r.headers.has('authorization'))return;const nav=u.origin===origin&&(r.mode==='navigate'||r.destination==='document')&&['/','/index.html'].includes(u.pathname);const lib=LIBS.includes(u.href);if(!nav&&!asset(u)&&!lib)return;
+ e.respondWith((async()=>{const c=await caches.open(CACHE),key=nav?shellURL:u.href,old=await c.match(key);
+  if(!nav&&old)return old;
+  try{const v=await boundedFetch(r,{},old?5000:15000);if(!safe(v,u)){if(old)return old;return v;}
+   if(nav){try{await storeShell(c,v.clone());}catch(err){console.warn('Offline shell update deferred',err);if(old)return old;}return v;}
+   await c.put(key,v.clone());return v;
+  }catch(err){if(old)return old;throw err;}
+ })());
+});
