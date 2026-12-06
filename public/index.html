@@ -1301,11 +1301,24 @@ async function upOmitBlankSections(built,data){
  pr.append(upWordNode(xml,'tblCaption',{val:'TechApp compact upload'}));
  built.file('word/document.xml',new XMLSerializer().serializeToString(xml));
 }
+async function upBoldRemarks(built,data){
+ if(!String(data.remarks||'').trim())return;
+ const xml=xmlDoc(await built.file('word/document.xml').async('string')),body=childNS(xml,WORD_NS,'body');
+ const paragraphs=[...body.children].filter(n=>n.localName==='p');
+ const heads=paragraphs.filter(p=>/^remarks?\s*[:：]/i.test(nrWordText(p).trim()));
+ if(heads.length!==1)return;
+ const head=heads[0],bold=p=>{for(const run of [...p.getElementsByTagNameNS(WORD_NS,'r')]){if(!nrWordText(run).trim())continue;let pr=[...run.children].find(n=>n.localName==='rPr');if(!pr){pr=nrW(xml,'rPr');run.insertBefore(pr,run.firstChild);}for(const key of ['b','bCs']){let node=[...pr.children].find(n=>n.localName===key);if(!node){node=nrW(xml,key);const next=[...pr.children].find(n=>!['rStyle','rFonts','b','bCs'].includes(n.localName));pr.insertBefore(node,next||null);}node.setAttributeNS(WORD_NS,'w:val','1');}}};
+ bold(head);
+ if(data.type==='DAILY-REPORT'&&!nrWordText(head).trim().replace(/^remarks?\s*[:：]\s*/i,'')){
+  for(let p=head.nextElementSibling;p&&p.localName==='p';p=p.nextElementSibling){const t=nrWordText(p).trim();if(/^(?:recommendations?|status|action taken|issue|location|daily tasks?|prepared by|attached pictures|please see the attached pictures)\s*(?:[:：]|$)/i.test(t)||p.getElementsByTagNameNS(WORD_NS,'drawing').length||p.getElementsByTagNameNS(WORD_NS,'pict').length)break;bold(p);}
+ }
+ built.file('word/document.xml',new XMLSerializer().serializeToString(xml));
+}
 async function upBuildStandardWord(q,file,values,u){
  if(!validDate(q.date)||!sites.includes(q.site))throw Error('Select a valid report date and registered site before transforming.');
  if(q.type==='TECHNICAL-REPORT'&&(!q.subject||!q.location))throw Error('Enter the subject and location before transforming.');if((q.location||q.documentLocation||q.upLocationMatches?.length)&&!presetValues(q.site,'locations').includes(q.location))throw Error('Select the correct registered location before transforming.');
  const zip=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),pictures=await upEmbeddedPictures(zip,xml);
- const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});if(q.equipmentCategory)await applyReportNamingToZip(built,String(q.equipmentCategory),'TechAppEquipmentCategoryV1');await upOmitBlankSections(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+ const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});if(q.equipmentCategory)await applyReportNamingToZip(built,String(q.equipmentCategory),'TechAppEquipmentCategoryV1');await upOmitBlankSections(built,data);await upBoldRemarks(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
 }
 async function upPrepare(q){
  if(!upSupported(q))return true;
