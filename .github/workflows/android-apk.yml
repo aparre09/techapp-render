@@ -41,12 +41,22 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
-          mkdir -p public/downloads public/.well-known
-          cp android/build/out/TechApp.apk public/downloads/TechApp.apk
-          cp android/build/out/assetlinks.json public/.well-known/assetlinks.json
-          git add -f public/downloads/TechApp.apk public/.well-known/assetlinks.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Publish verified TechApp TWA APK and asset links"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            # Never publish an APK built from obsolete Android source.
+            if ! git diff --quiet "$GITHUB_SHA" HEAD -- android/; then
+              echo "Android source changed since build; use the newer workflow run."
+              exit 1
+            fi
+            mkdir -p public/downloads public/.well-known
+            cp android/build/out/TechApp.apk public/downloads/TechApp.apk
+            cp android/build/out/assetlinks.json public/.well-known/assetlinks.json
+            git add -f public/downloads/TechApp.apk public/.well-known/assetlinks.json
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "Publish verified TechApp TWA APK and asset links"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
