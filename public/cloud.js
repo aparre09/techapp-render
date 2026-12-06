@@ -48,6 +48,12 @@ async function geminiRequest(body,provider='gemini'){
  if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');
  return result;
 }
+window.techMatchUploadLocation=async (location,candidates)=>{
+ if(typeof location!=='string'||!location.trim()||location.length>200||!Array.isArray(candidates)||!candidates.length||candidates.length>25||candidates.some(v=>typeof v!=='string'||!v.trim()||v.length>80))throw Error('Invalid location input.');
+ const result=await geminiRequest({action:'match-location',issue:location,candidates},'gemini');
+ if(result.source!=='Gemini'||typeof result.location!=='string'||(result.location&&!candidates.includes(result.location)))throw Error('Invalid AI location match.');
+ return result.location;
+};
 window.techGeneratePresetSuggestions=async (issue,provider='gemini')=>{const result=await geminiRequest({action:'generate',issue},provider);if(result.source!==(provider==='groq'?'Groq':'Gemini')||!['action','remarks','recommendation'].every(k=>typeof result[k]==='string'&&result[k].trim()))throw Error('Invalid AI response.');return result;};
 window.techCorrectGrammar=async (value,provider='groq')=>{
  if(!['gemini','groq'].includes(provider)||typeof value!=='string'||!value.trim()||value.trim().length>1000)throw Error('Enter 1–1,000 characters to check grammar.');
