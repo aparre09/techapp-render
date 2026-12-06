@@ -1,0 +1,19 @@
+{
+  "output": "public/cloud.js",
+  "sources": [
+    "src/cloud/session-state.js",
+    "src/cloud/database.js",
+    "src/cloud/ai-providers.js",
+    "src/cloud/legacy-drive-account.js",
+    "src/cloud/auth-vault.js",
+    "src/cloud/google-api.js",
+    "src/cloud/google-auth.js",
+    "src/cloud/drive-storage.js",
+    "src/cloud/sync-and-store.js",
+    "src/cloud/transactions-and-trash.js",
+    "src/cloud/legacy-library.js",
+    "src/cloud/mobile-refresh-and-release.js",
+    "src/cloud/gmail.js",
+    "src/cloud/init-and-recovery.js"
+  ]
+}
