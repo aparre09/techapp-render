@@ -1,0 +1,28 @@
+/* Original stylesheet 117: techapp-daily-global-search-v353 */
+
+#dailyGlobalSearch[hidden],#dailyGlobalResults[hidden],#dailyGlobalClear[hidden]{display:none!important}
+#dailyGlobalSearch,#dailyGlobalResults{display:none}
+html #dailyGlobalSearch:not([hidden]){display:block;flex:none;background:#fff;padding:10px 12px;border-bottom:1px solid #e1e7ee}
+html .ta-daily-search-field{display:flex;align-items:center;gap:8px;border:1px solid #ccd7e3;border-radius:10px;background:#f8fafc;padding:0 10px;min-height:46px}
+html .ta-daily-search-field:focus-within{border-color:#54769d;outline:2px solid #dce8f5;outline-offset:1px}
+html .ta-daily-search-field svg{flex:none;width:19px;height:19px;color:#64748b}
+html #dailyGlobalQuery{appearance:none;flex:1;width:0;min-width:0;min-height:44px;padding:8px 0;border:0!important;background:transparent;font-size:16px;outline:none!important;box-shadow:none!important}
+html #dailyGlobalQuery::-webkit-search-cancel-button{display:none}
+html #dailyGlobalClear{flex:none;width:36px;height:36px;min-height:36px;padding:0;border:0;background:transparent;color:#52657d;font-size:22px}
+html #reportDialog:has(#dailyGlobalSearch:not([hidden])) #reportUnifiedToolbar .library-controls .searchbox{display:none}
+html #reportDialog.ta-daily-search-active :is(#reportFolders,#siteFiles,#reportSelectToggle,#folderUp,#reportFolderActions){display:none!important}
+html #dailyGlobalResults:not([hidden]){display:block;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#f8fafc;padding:12px}
+html #dailyGlobalCount{font-size:12px;color:#64748b;padding:0 2px 10px;line-height:1.4}
+html #dailyGlobalList{display:flex;flex-direction:column;gap:7px}
+html #dailyGlobalList h4{margin:7px 2px 2px;font-size:13px;color:#20344f}
+html #dailyGlobalList .ta-daily-result{width:100%;min-width:0;display:flex;align-items:center;text-align:left;gap:10px;padding:10px;background:#fff;border:1px solid #dce4ee;border-radius:10px;color:#20344f;min-height:62px;white-space:normal}
+html #dailyGlobalList .ta-daily-result .folder-nav-glyph{width:30px;height:30px}
+html #dailyGlobalList .ta-daily-result .file-type{flex:none}
+html #dailyGlobalList .ta-daily-result-copy{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+html #dailyGlobalList .ta-daily-result-copy strong{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+html #dailyGlobalList .ta-daily-result-copy small{font-size:11px;color:#64748b;line-height:1.35;font-weight:400;overflow-wrap:anywhere}
+html #dailyGlobalList .ta-daily-result-wrap{display:flex;align-items:stretch;gap:5px;min-width:0}
+html #dailyGlobalList .ta-daily-result-wrap>.ta-daily-result{flex:1}
+html #dailyGlobalList .ta-daily-empty{padding:24px 12px;text-align:center;color:#64748b;font-size:14px}
+html #dailyGlobalList .ta-daily-more{min-height:44px;background:white;color:#20344f}
+

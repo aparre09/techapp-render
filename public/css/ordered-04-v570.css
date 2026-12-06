@@ -1,0 +1,151 @@
+/* Original stylesheet 90: ndAIButtonStates285 */
+
+/* Keep AI generation controls readable in every interaction state. */
+#ndPresetDialog #ndPresetGenerate,#ndPresetDialog #ndPresetGroq,.nd-report-ai-actions > button{background:#20344f;color:#fff;border-color:#20344f;opacity:1; -webkit-tap-highlight-color:transparent}
+#ndPresetDialog #ndPresetGenerate:hover:not(:disabled),#ndPresetDialog #ndPresetGroq:hover:not(:disabled),.nd-report-ai-actions > button:hover:not(:disabled){background:#2d4667;color:#fff;border-color:#2d4667}
+#ndPresetDialog #ndPresetGenerate:active:not(:disabled),#ndPresetDialog #ndPresetGroq:active:not(:disabled),.nd-report-ai-actions > button:active:not(:disabled){background:#182a42;color:#fff;border-color:#182a42}
+#ndPresetDialog #ndPresetGenerate:focus-visible,#ndPresetDialog #ndPresetGroq:focus-visible,.nd-report-ai-actions > button:focus-visible{outline:2px solid #799ac1;outline-offset:2px}
+#ndPresetDialog #ndPresetGenerate:disabled,#ndPresetDialog #ndPresetGroq:disabled,.nd-report-ai-actions > button:disabled,#ndPresetDialog #ndPresetGenerate[aria-busy="true"],#ndPresetDialog #ndPresetGroq[aria-busy="true"]{background:#526784;color:#fff;border-color:#526784;opacity:1;cursor:wait;box-shadow:none}
+
+
+/* Original stylesheet 91 */
+
+/* Keep AI generation controls readable in every interaction state. */
+#ntPremadeDialog #ntGenerate,#ntPremadeDialog #ntGroq,.nd-report-ai-actions > button{background:#20344f;color:#fff;border-color:#20344f;opacity:1; -webkit-tap-highlight-color:transparent}
+#ntPremadeDialog #ntGenerate:hover:not(:disabled),#ntPremadeDialog #ntGroq:hover:not(:disabled),.nd-report-ai-actions > button:hover:not(:disabled){background:#2d4667;color:#fff;border-color:#2d4667}
+#ntPremadeDialog #ntGenerate:active:not(:disabled),#ntPremadeDialog #ntGroq:active:not(:disabled),.nd-report-ai-actions > button:active:not(:disabled){background:#182a42;color:#fff;border-color:#182a42}
+#ntPremadeDialog #ntGenerate:focus-visible,#ntPremadeDialog #ntGroq:focus-visible,.nd-report-ai-actions > button:focus-visible{outline:2px solid #799ac1;outline-offset:2px}
+#ntPremadeDialog #ntGenerate:disabled,#ntPremadeDialog #ntGroq:disabled,.nd-report-ai-actions > button:disabled,#ntPremadeDialog #ntGenerate[aria-busy="true"],#ntPremadeDialog #ntGroq[aria-busy="true"]{background:#526784;color:#fff;border-color:#526784;opacity:1;cursor:wait;box-shadow:none}
+
+
+/* Original stylesheet 92: ndFixedStatus287 */
+.nd-fixed-status{width:100%;min-height:40px;border:1px solid #cbd5e1;background:#fff;color:#20344f;border-radius:8px;padding:9px 12px;font:inherit;box-sizing:border-box}.nd-fixed-status:focus-visible{outline:2px solid #799ac1;outline-offset:2px}.nd-fixed-status:disabled{opacity:.65;cursor:not-allowed}
+
+/* Original stylesheet 93: ndAIUsageV289 */
+
+#ndPresetDialog #ndAISettingsMenu{width:200px}
+#ndAIUsageDialog{width:min(480px,calc(100vw - 24px));max-height:90dvh;border:1px solid #dbe3ec;border-radius:16px;padding:0;background:#fff;color:#20344f;box-shadow:0 24px 80px #10213945;overflow:auto}
+#ndAIUsageDialog::backdrop{background:#14233877}
+#ndAIUsageDialog [hidden]{display:none!important}
+.nd-ai-usage-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #e2e8f0}
+.nd-ai-usage-head h2{font-size:20px;margin:0 0 4px}.nd-ai-usage-head p{margin:0;color:#64748b;font-size:12px}
+#ndAIUsageClose{min-width:36px;min-height:36px;padding:0;font-size:23px;background:#f4f6f9;border-radius:8px}
+.nd-ai-usage-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px}.nd-ai-usage-body p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
+.nd-ai-usage-total{display:flex;flex-direction:column;gap:8px;background:#f5f8fa;border:1px solid #dce5eb;border-radius:12px;padding:14px;font-size:13px}
+.nd-ai-usage-total strong{font-size:30px;line-height:1.2;color:#20344f;font-variant-numeric:tabular-nums}
+.nd-ai-usage-total progress{width:100%;height:12px;accent-color:#217346}
+.nd-ai-usage-list{margin:12px 0}.nd-ai-usage-list div{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #e5eaf0;font-size:13px}
+.nd-ai-usage-list dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.nd-ai-usage-links{display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.nd-ai-usage-links a{color:#245d96;text-decoration:underline}
+#ndAIUsageRefresh{background:#20344f;color:#fff;border-color:#20344f;border-radius:8px;min-height:40px}#ndAIUsageRefresh:hover:not(:disabled){background:#2d4667;color:#fff}#ndAIUsageRefresh:disabled{background:#526784;color:#fff;opacity:1}
+@media(max-width:760px){.nd-ai-usage-head,.nd-ai-usage-body{padding:14px}}
+
+
+/* Original stylesheet 94 */
+
+#ntPremadeDialog #ndAISettingsMenu{width:200px}
+#ndAIUsageDialog{width:min(480px,calc(100vw - 24px));max-height:90dvh;border:1px solid #dbe3ec;border-radius:16px;padding:0;background:#fff;color:#20344f;box-shadow:0 24px 80px #10213945;overflow:auto}
+#ndAIUsageDialog::backdrop{background:#14233877}
+#ndAIUsageDialog [hidden]{display:none!important}
+.nd-ai-usage-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #e2e8f0}
+.nd-ai-usage-head h2{font-size:20px;margin:0 0 4px}.nd-ai-usage-head p{margin:0;color:#64748b;font-size:12px}
+#ndAIUsageClose{min-width:36px;min-height:36px;padding:0;font-size:23px;background:#f4f6f9;border-radius:8px}
+.nd-ai-usage-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px}.nd-ai-usage-body p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
+.nd-ai-usage-total{display:flex;flex-direction:column;gap:8px;background:#f5f8fa;border:1px solid #dce5eb;border-radius:12px;padding:14px;font-size:13px}
+.nd-ai-usage-total strong{font-size:30px;line-height:1.2;color:#20344f;font-variant-numeric:tabular-nums}
+.nd-ai-usage-total progress{width:100%;height:12px;accent-color:#217346}
+.nd-ai-usage-list{margin:12px 0}.nd-ai-usage-list div{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #e5eaf0;font-size:13px}
+.nd-ai-usage-list dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.nd-ai-usage-links{display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.nd-ai-usage-links a{color:#245d96;text-decoration:underline}
+#ndAIUsageRefresh{background:#20344f;color:#fff;border-color:#20344f;border-radius:8px;min-height:40px}#ndAIUsageRefresh:hover:not(:disabled){background:#2d4667;color:#fff}#ndAIUsageRefresh:disabled{background:#526784;color:#fff;opacity:1}
+@media(max-width:760px){.nd-ai-usage-head,.nd-ai-usage-body{padding:14px}}
+
+
+/* Original stylesheet 95: reportDateWrapV290 */
+
+/* Contain each report date within its own table column. */
+#reportDialog .file-table td.report-folder-date,#reportDialog .file-table td.updated-column{white-space:normal;overflow-wrap:anywhere;word-break:normal;line-height:1.4;vertical-align:middle;font-variant-numeric:tabular-nums}
+#reportDialog .file-table td.updated-column time{display:block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#reportDialog .file-table td.report-date-range span{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:760px){
+ #reportDialog .file-table th{white-space:normal;overflow-wrap:anywhere}
+ #reportDialog .file-table td.report-date-range .report-range-start,#reportDialog .file-table td.report-date-range .report-range-end{display:block;max-width:100%;white-space:normal}
+ #reportDialog .file-table td.report-date-range .report-range-separator{display:block;font-size:10px;line-height:1.15;color:#64748b}
+ #reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table th:nth-child(3),#reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table td:nth-child(3){display:table-cell}
+ #reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table th:nth-child(3){width:25%}
+ #reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table th.updated-column{width:20%}
+ #reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table th:last-child,#reportDialog.has-updated[data-type="WEEKLY-MONITORING"] .file-table td:last-child{width:50px}
+ #reportDialog .file-table td.report-folder-date,#reportDialog .file-table td.updated-column{font-size:11px}
+}
+
+
+/* Original stylesheet 96: taProfileAIV291 */
+
+#taAISettings{border-top:1px solid #e5eaf0;border-bottom:1px solid #e5eaf0;padding:12px 0;margin:10px 0;display:flex;flex-direction:column;gap:4px}
+#taAISettings h3{font-size:10px;letter-spacing:.08em;color:#64748b;font-weight:700;margin:0 0 4px;padding:0 8px}
+#techAccountMenu #taAISettings button{display:flex;align-items:center;gap:9px;width:100%;min-height:40px;border:0;border-radius:8px;padding:8px 10px;background:#fff;color:#20344f;text-align:left;font-size:13px;font-weight:600;box-shadow:none}
+#techAccountMenu #taAISettings button svg{flex:none;color:#526b8b}
+#techAccountMenu #taAISettings button:hover:not(:disabled),#techAccountMenu #taAISettings button:focus-visible{background:#edf3fa;color:#20344f}
+#techAccountMenu #taAISettings button:active:not(:disabled){background:#dce8f5;color:#20344f}
+
+
+/* Original stylesheet 97: taMobileHeaderVersion299 */
+
+.ta-brand-title{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.ta-brand-title>.techapp-version{display:none}
+@media(max-width:760px){
+ .layout>.sidebar>.brand{gap:9px}
+ .ta-brand-copy{min-width:0}
+ .layout>.sidebar .ta-brand-title>.techapp-version{display:inline-block;margin:0;color:#d8e5f3;font-size:10px;line-height:1.2;font-weight:600;letter-spacing:0;white-space:nowrap}
+ .layout>.sidebar .ta-brand-title strong{white-space:nowrap}
+}
+@media(max-width:360px){
+ .layout>.sidebar>.brand{gap:6px}
+ .layout>.sidebar .ta-brand-title{gap:4px}
+ .layout>.sidebar .ta-brand-title strong{font-size:17px}
+ .layout>.sidebar .ta-brand-title>.techapp-version{font-size:9px}
+}
+
+
+/* Original stylesheet 98: reportFolderNavigation301 */
+
+#reportFolders[hidden],#folderUp[hidden],#reportDialog #reportSelectToggle[hidden]{display:none!important}
+#reportDialog.folder-browse #reportFolderActions{display:none}
+#reportDialog #yearFilter,#reportDialog #monthFilter{display:none!important}
+#reportFolders{flex:1;min-height:0;overflow:auto;padding:24px;background:#f8fafc;overscroll-behavior:contain}
+.folder-nav-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.folder-nav-heading h4{font-size:17px;color:#20344f;margin:0 0 4px}
+.folder-nav-heading p{margin:0;font-size:13px}
+#folderNavGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-content:start}
+#folderNavGrid .folder-nav-tile{display:flex;align-items:center;text-align:left;gap:12px;min-height:106px;width:100%;min-width:0;white-space:normal;background:#fff;color:#20344f;border:1px solid #dce4ee;border-radius:12px;padding:15px;box-shadow:0 2px 5px #20344f06}
+#folderNavGrid .folder-nav-tile:hover{background:#f0f5fa;border-color:#9db3cc}
+#folderNavGrid .folder-nav-tile:focus-visible{outline:2px solid #315b8a;outline-offset:2px}
+.folder-nav-glyph{width:42px;height:36px;flex:none}
+.folder-nav-copy{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.folder-nav-copy strong{font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.folder-nav-copy span,.folder-nav-copy small{font-size:11px;color:#64748b}
+.folder-nav-chevron{font-size:21px;color:#8798ad}
+#reportDialog #folderUp{flex:none;white-space:nowrap}
+@media(max-width:1000px){#folderNavGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){#reportFolders{padding:16px 12px}#folderNavGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}#folderNavGrid .folder-nav-tile{min-height:98px;padding:10px;gap:7px}.folder-nav-glyph{width:31px;height:29px}.folder-nav-copy strong{font-size:12px}.folder-nav-copy span,.folder-nav-copy small{font-size:10px}.folder-nav-chevron{display:none}#reportDialog #folderUp{font-size:11px;padding:7px 6px}#reportDialog #reportFolderHead{gap:6px}#reportDialog #reportFolderTrail{font-size:10px;flex-wrap:wrap;gap:3px}#reportDialog #reportFileTitle{font-size:15px;overflow-wrap:anywhere}}
+
+
+/* Original stylesheet 99: taWebHeader302 */
+
+.layout>.sidebar .ta-brand-title>.techapp-version{display:inline-block;margin:0;color:#d8e5f3;font-size:11px;line-height:1.2;font-weight:600;white-space:nowrap}
+@media(min-width:761px){.layout>.sidebar>#techAccountMenu{margin-left:auto;align-self:center}}
+@media(max-width:760px){.layout>.sidebar .ta-brand-title>.techapp-version{font-size:10px}.layout>.sidebar>#techAccountMenu{justify-self:end}}
+@media(max-width:360px){.layout>.sidebar .ta-brand-title>.techapp-version{font-size:9px}}
+.daily-folder-card{position:relative;min-width:0}.daily-folder-card>.folder-nav-tile{width:100%;height:100%;padding-right:44px!important}.daily-folder-card>.more-action{position:absolute;top:7px;right:7px;z-index:2;min-width:34px;min-height:34px;padding:5px;touch-action:manipulation}.daily-folder-card>.more-action svg{transform:rotate(90deg)}
+
+
+/* Original stylesheet 100: taCompactProfile310 */
+
+#techAccountMenu #taAISettings,#techAccountMenu #taDatabaseMonitor{display:block;border-top:1px solid #e5eaf0;border-bottom:0;margin:8px 0;padding:9px 0}
+#techAccountMenu #taAISettings>summary,#techAccountMenu #taDatabaseMonitor>summary,#techAccountMenu #taDbMaintenance>summary{display:list-item;list-style:revert;font-weight:650;font-size:13px;cursor:pointer;padding:4px 8px;color:#20344f}
+#techAccountMenu #taAISettings>summary::-webkit-details-marker,#techAccountMenu #taDatabaseMonitor>summary::-webkit-details-marker,#techAccountMenu #taDbMaintenance>summary::-webkit-details-marker{display:revert}
+.ta-ai-options,.ta-db-monitor-body{display:grid;gap:5px;padding:8px}
+.ta-db-monitor-body p{margin:0;font-size:11px;overflow-wrap:anywhere}.ta-db-monitor-body a{font-size:12px}.ta-db-monitor-body progress{width:100%;height:10px;accent-color:#23855d}
+#taDbUsageBar[data-level="warning"]{accent-color:#b7791f}#taDbUsageBar[data-level="full"]{accent-color:#b42318}
+#taDbMaintenance{border-top:1px solid #e5eaf0;margin-top:5px;padding:5px 0}#taDbMaintenance a{display:block;margin:8px 0}
+
