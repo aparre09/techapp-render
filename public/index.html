@@ -1093,15 +1093,12 @@ async function upAutoLocationAI(q){
 function upLocationField(q,change){
  const choices=presetValues(q.site,'locations');
  const wrap=field('Location',choices.includes(q.location)?q.location:'','select',v=>{q.upLocationAuto=false;q.upLocationAI=false;q.upLocationChecking=false;q.upLocationMatches=[];change(v);},[['','Select registered location'],...choices.map(v=>[v,v])]);
- const original=element('div',undefined,'up-word-location');
- original.append(element('span','Original Word location'),element('strong',q.documentLocation||'Not detected'));
  const hint=element('small','','up-location-hint');
  if(q.upLocationChecking){hint.textContent='AI is matching the registered location…';}
  else if(q.upLocationAuto){hint.textContent=q.upLocationAI?'Matched registered location with Gemini AI':'Matched registered location';hint.classList.add('is-match');}
  else if(q.upLocationMatches?.length>1)hint.textContent='Possible locations: '+q.upLocationMatches.join(', ')+'. Select the correct location.';
  else if(q.documentLocation)hint.textContent='Select the matching registered location.';
  else hint.textContent='Select a registered location if the Word location is missing.';
- wrap.insertBefore(original,wrap.querySelector('select'));
  wrap.append(hint);
  wrap.querySelector('select').addEventListener('change',()=>hint.remove());return wrap;
 }
@@ -1308,12 +1305,12 @@ async function upBuildStandardWord(q,file,values,u){
  if(!validDate(q.date)||!sites.includes(q.site))throw Error('Select a valid report date and registered site before transforming.');
  if(q.type==='TECHNICAL-REPORT'&&(!q.subject||!q.location))throw Error('Enter the subject and location before transforming.');if((q.location||q.documentLocation||q.upLocationMatches?.length)&&!presetValues(q.site,'locations').includes(q.location))throw Error('Select the correct registered location before transforming.');
  const zip=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),pictures=await upEmbeddedPictures(zip,xml);
- const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});await upOmitBlankSections(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+ const normalized=Object.fromEntries(upKeys(q).map(k=>[k,String(values[k]??'').trim()]));const data={...normalized,...profileFor(q.site),type:q.type,site:q.site,date:q.date,mode:q.type==='TECHNICAL-REPORT'&&(normalized.causes||normalized.recommendation)?'DAMAGED':'INSTALLATION'};const built=await nrBuildUnsignedZip(data,{before:null,after:null});if(q.equipmentCategory)await applyReportNamingToZip(built,String(q.equipmentCategory),'TechAppEquipmentCategoryV1');await upOmitBlankSections(built,data);await upInsertPictures(built,pictures,q.type);await nrApplySavedSignature(built,await upRememberedSignature());const blob=await built.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});return new File([blob],q.wordFile.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
 }
 async function upPrepare(q){
  if(!upSupported(q))return true;
  const u=q.up,values=upValues(q),keys=upKeys(q),changes=keys.filter(k=>String(values[k]||'').trim()!==String(u.base[k]||'').trim());
- const convert=u.applied!=='standard'||changes.length||u.templateType!==q.type||u.templateSite!==q.site;
+ const convert=u.applied!=='standard'||changes.length||u.templateType!==q.type||u.templateSite!==q.site||u.templateCategory!==(q.equipmentCategory||'');
  if(!convert&&!changes.length)return true;if(u.locked)throw Error('This Word document is protected or digitally signed. Upload an editable copy first.');
  let file=q.wordFile;
  if(convert){
@@ -1328,9 +1325,32 @@ async function upPrepare(q){
  }
  if(q.pdfFile&&!await techConfirm({title:'Regenerate PDF?',message:'The queued PDF no longer matches the edited Word. Remove the queued PDF and generate a new one when saving?',accept:'Continue',tone:'warning'}))return false;
  if(!queue.includes(q))return false;
- q.wordFile=q.file=file;q.pdfFile=null;q.edited=true;u.base={...values};if(convert){u.applied='standard';u.accepted=true;u.templateType=q.type;u.templateSite=q.site;}return true;
+ q.wordFile=q.file=file;q.pdfFile=null;q.edited=true;u.base={...values};if(convert){u.applied='standard';u.accepted=true;u.templateType=q.type;u.templateSite=q.site;u.templateCategory=q.equipmentCategory||'';}return true;
 }
 async function upWithWord(q,fn){if(busy||!queue.includes(q))return;setBusy(true);let ok=false;try{ok=await upPrepare(q);}catch(e){notice(e.message,'error');}finally{setBusy(false);}if(ok&&queue.includes(q)){renderQueue();await fn();}}
+function upCategoryField(q){
+ const wrap=element('div',undefined,'up-detail-field up-full'),label=element('label','Equipment Category'),select=element('select');
+ select.id='upEquipmentCategory';label.htmlFor=select.id;select.setAttribute('aria-label','Equipment Category');select.add(new Option('Select category',''));wrap.append(label,select);
+ const source=()=>String(q.type==='TECHNICAL-REPORT'?q.subject:q.up.values.issue||'').trim();
+ let seq=0,rows=[];
+ const match=()=>{
+  if(q.upCategoryManual)return;
+  const subject=source(),names=rows.map(r=>r.name);
+  const norm=v=>' '+taCategoryKey(v).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+  const value=norm(subject),matches=rows.filter(r=>[r.name,...r.keywords].some(k=>String(k).trim()&&value.includes(norm(k))));
+  q.equipmentCategory=taMatchEquipmentCategory(subject,names)||(matches.length===1?matches[0].name:'');select.value=q.equipmentCategory;
+ };
+ if(q.upCategorySite!==q.site||q.upCategoryType!==q.type){q.upCategorySite=q.site;q.upCategoryType=q.type;q.upCategoryManual=false;q.equipmentCategory='';}
+ const load=async()=>{
+  const site=q.site,owner=taOwner(),n=++seq;
+  if(!sites.includes(site))return;
+  try{const result=await taCategoryRead(site);if(n!==seq||!queue.includes(q)||!select.isConnected||site!==q.site||owner!==taOwner())return;rows=result.rows;select.replaceChildren(new Option('Select category',''),...rows.map(r=>new Option(r.name,r.name)));if(q.upCategoryManual){select.value=q.equipmentCategory||'';if(!select.value)q.equipmentCategory='';}else match();}
+  catch(e){select.title='Category settings unavailable: '+e.message;}
+ };
+ select.addEventListener('change',()=>{q.upCategoryManual=true;q.equipmentCategory=select.value;});
+ const cardSource=()=>{if(!select.isConnected)return;const card=select.closest('.item');const input=card&&[...card.querySelectorAll('input,textarea')].find(el=>el.getAttribute('aria-label')===(q.type==='TECHNICAL-REPORT'?'Subject':'Issue'));if(input)input.addEventListener('input',()=>{if(!source())q.upCategoryManual=false;match();});void load();};
+ queueMicrotask(cardSource);return wrap;
+}
 function upReportFields(q,updatePreview){
  const wrap=element('section',undefined,'ta-upload-review-fields up-details');if(!upSupported(q))return wrap;
  const technical=q.type==='TECHNICAL-REPORT';
@@ -1351,7 +1371,7 @@ function upReportFields(q,updatePreview){
   else{input.rows=original?.rows||3;input.placeholder=original?.placeholder||'Type '+UP_FIELDS[k].toLowerCase();input.value=q.up.values[k]||'';}
   input.addEventListener(k==='status'?'change':'input',()=>upSet(q,k,input.value));row.append(label,input);grid.append(row);
  }
- wrap.append(grid);return wrap;
+ grid.append(upCategoryField(q));wrap.append(grid);return wrap;
 }
 function upOpenReview(q){if(busy||taUploadStep!==2||!queue.includes(q)||!upSupported(q)||!taOwner())return;const subject=[...$('queue').querySelectorAll('input')].find(el=>el.getAttribute('aria-label')==='Subject');const inputs=[...(q.type==='TECHNICAL-REPORT'&&subject?[subject]:[]),...$('queue').querySelectorAll('textarea[data-upload-key]')];const fields=inputs.filter(el=>!el.disabled&&el.value.trim()&&!(q.type==='DAILY-REPORT'&&el.dataset.uploadKey==='daily')).map(input=>{const key=input===subject?'subject':input.dataset.uploadKey;return {id:'up-'+key,key,input,label:UP_FIELDS[key],raw:input.value};});const checks=$('taReviewChecks');checks.replaceChildren(element('strong','Completeness check'),...missing(q).map(m=>element('p','Review '+m+'.')));if(!missing(q).length)checks.append(element('p','Review extracted text before saving.'));$('taReviewStatus').textContent='';$('taReviewTitle').textContent='AI Review Report';taReviewRun={owner:taOwner(),storage:root,upload:q,fields,suggestions:[],running:false};taReviewDashboardInit(taReviewRun);$('taReviewDialog').showModal();}
 async function upPreviewFile(q){
