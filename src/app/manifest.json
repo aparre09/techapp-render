@@ -1,0 +1,24 @@
+{
+  "output": "public/js/core/report-app-v574.js",
+  "sources": [
+    "src/app/core/app-state.js",
+    "src/app/documents/office-conversion.js",
+    "src/app/reports/upload-review.js",
+    "src/app/core/storage-and-report-save.js",
+    "src/app/core/sites.js",
+    "src/app/core/report-library.js",
+    "src/app/reports/word-editor.js",
+    "src/app/documents/preview.js",
+    "src/app/reports/file-actions.js",
+    "src/app/services/gmail-and-sharing.js",
+    "src/app/reports/create-report-form.js",
+    "src/app/reports/word-build-and-signature.js",
+    "src/app/reports/weekly-monitoring.js",
+    "src/app/reports/create-report-save.js",
+    "src/app/reports/technical-premades.js",
+    "src/app/reports/daily-premades.js",
+    "src/app/reports/premade-autocomplete.js",
+    "src/app/services/ai-profile.js",
+    "src/app/core/init.js"
+  ]
+}
