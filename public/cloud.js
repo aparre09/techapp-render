@@ -277,8 +277,12 @@ function makeStore(map,write){
 }
 // Trash only the exact archived report object, never a manifest or an active library object.
 window.techTrashArchivedDriveReport=record=>enqueue(async()=>{
- assertCloud();if(offlineReadable()||!navigator.onLine||record.owner!==account||record.kind!=='trash'||record.state!=='ready'||!/\.(docx?|pdf)$/i.test(record.name))throw Error('Connect to the original account and confirm the report was removed from the library.');
+ assertCloud();if(offlineReadable()||!navigator.onLine||record.owner!==account||record.kind!=='trash'||!['ready','staged'].includes(record.state)||!/\.(docx?|pdf)$/i.test(record.name))throw Error('Connect to the original account before removing this report.');
  const access=token,owner=account;await ensureFolder();await refreshHead(true,false);
+ if(owner!==account||token!==access||record.owner!==account)throw Error('Google account changed.');
+ // Reconcile interrupted archive operations against a fresh cloud manifest, not the local status alone.
+ if(record.state==='staged'&&(!record.refId||!record.driveId||!record.driveHash))throw Error('Original deletion was not confirmed and this older copy lacks verified Drive identity.');
+ if(state.rows.some(r=>r.kind==='file'&&((record.driveId&&r.cloudId===record.driveId)||(record.refId&&r.id===record.refId))))throw Error('This document is still referenced by an active report. Drive file retained.');
  const hash=await sha(record.blob),rootId=folder;
  if(record.driveHash&&record.driveHash!==hash)throw Error('Recovery copy does not match the original Drive file.');
  const matchesMeta=f=>{let d;try{d=JSON.parse(f.description);}catch{return false;}return f.ownedByMe===true&&f.parents?.includes(rootId)&&f.appProperties?.techapp===blobTag&&f.name===record.name&&d.path===record.path&&d.hash===hash;};
