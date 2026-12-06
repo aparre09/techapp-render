@@ -1,0 +1,27 @@
+name: TechApp migration regression
+on:
+  push:
+    branches:
+      - 'migration/phase-7-regression'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source and utility regression
+        run: node scripts/regression-check.cjs
+      - name: Install browser smoke-test tools
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          npx playwright install --with-deps chromium
+      - name: Desktop and Android-emulated smoke test
+        run: node scripts/browser-smoke.cjs
