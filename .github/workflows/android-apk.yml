@@ -53,7 +53,24 @@ jobs:
             fi
             mkdir -p public/downloads public/.well-known
             cp android/build/out/TechApp.apk public/downloads/TechApp.apk
-            cp android/build/out/assetlinks.json public/.well-known/assetlinks.json
+            # Retain trusted certificates of already published TechApp installations.
+            python3 - <<'PY'
+          import json, pathlib, re
+          dest = pathlib.Path('public/.well-known/assetlinks.json')
+          generated = pathlib.Path('android/build/out/assetlinks.json')
+          new = json.loads(generated.read_text())
+          old = json.loads(dest.read_text()) if dest.exists() else []
+          target = new[0]['target']
+          assert target['namespace'] == 'android_app' and target['package_name'] == 'com.techapp.launcher'
+          fingerprints = list(target['sha256_cert_fingerprints'])
+          for entry in old:
+              t = entry.get('target', {})
+              if t.get('namespace') == 'android_app' and t.get('package_name') == 'com.techapp.launcher' and 'delegate_permission/common.handle_all_urls' in entry.get('relation', []):
+                  fingerprints.extend(t.get('sha256_cert_fingerprints', []))
+          target['sha256_cert_fingerprints'] = list(dict.fromkeys(f for f in fingerprints if re.fullmatch(r'([0-9A-F]{2}:){31}[0-9A-F]{2}', f)))
+          assert target['sha256_cert_fingerprints']
+          dest.write_text(json.dumps(new, indent=2) + '\n')
+          PY
             git add -f public/downloads/TechApp.apk public/.well-known/assetlinks.json
             if git diff --cached --quiet; then exit 0; fi
             git commit -m "Publish verified TechApp TWA APK and asset links"
