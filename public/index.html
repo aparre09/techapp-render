@@ -1095,9 +1095,9 @@ function upLocationField(q,change){
  const wrap=field('Location',choices.includes(q.location)?q.location:'','select',v=>{q.upLocationAuto=false;q.upLocationAI=false;q.upLocationChecking=false;q.upLocationMatches=[];change(v);},[['','Select registered location'],...choices.map(v=>[v,v])]);
  const hint=element('small','','up-location-hint');
  if(q.upLocationChecking){hint.textContent='AI is matching the registered location…';}
- else if(q.upLocationAuto){hint.textContent=q.upLocationAI?'Matched registered location with Gemini AI':'Matched registered location';hint.classList.add('is-match');}
- else if(q.upLocationMatches?.length>1)hint.textContent='Possible locations: '+q.upLocationMatches.join(', ')+'. Select the correct location.';
- else if(q.documentLocation)hint.textContent='Select the matching registered location.';
+ else if(q.upLocationAuto&&choices.includes(q.location)){hint.textContent='Recommended location: '+q.location;hint.classList.add('is-match');}
+ else if(q.upLocationMatches?.length)hint.textContent=(q.upLocationMatches.length===1?'Recommended location: ':'Recommended locations: ')+q.upLocationMatches.join(', ');
+ else if(q.documentLocation){const suggested=upMatchLocation(q.documentLocation,choices);const candidates=suggested.matches||[];hint.textContent=candidates.length?(candidates.length===1?'Recommended location: ':'Recommended locations: ')+candidates.join(', '):'No matching registered location found.';}
  else hint.textContent='Select a registered location if the Word location is missing.';
  wrap.append(hint);
  wrap.querySelector('select').addEventListener('change',()=>hint.remove());return wrap;
