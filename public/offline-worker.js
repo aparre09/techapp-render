@@ -1,5 +1,5 @@
 /* TechApp offline shell: public static assets only; never cache Google or Supabase APIs. */
-const CACHE='techapp-shell-v413';
+const CACHE='techapp-shell-v470';
 const origin=self.location.origin;
 const LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js','https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs'];
 const asset=u=>u.origin===origin&&['/config.js','/cloud.js'].includes(u.pathname);
@@ -11,7 +11,7 @@ async function normalized(r){const headers=new Headers(r.headers);headers.delete
 async function storeShell(c,r){const html=await r.clone().text(),assets=shellAssets(html);await Promise.all(assets.map(async u=>{if(await c.match(u.href))return;const v=await boundedFetch(u.href,{cache:'reload',credentials:'omit'});if(!safe(v,u)||!(await v.clone().text()).trim())throw Error('Shell asset unavailable: '+u.pathname);await c.put(u.href,await normalized(v));}));await c.put(shellURL,await normalized(r));}
 async function shellReady(c){try{const r=await c.match(shellURL);if(!r)return false;const urls=shellAssets(await r.text());return (await Promise.all(urls.map(u=>c.match(u.href)))).every(Boolean);}catch{return false;}}
 let preparing=null;
-async function prepare(){if(preparing)return preparing;preparing=(async()=>{const c=await caches.open(CACHE);const r=await boundedFetch(shellURL,{cache:'reload',credentials:'omit'},15000);if(!safe(r,new URL(shellURL)))throw Error('App shell unavailable');await storeShell(c,r);if(!await shellReady(c))throw Error('Offline cache verification failed');return c;})().finally(()=>{preparing=null;});return preparing;}
+async function prepare(){if(preparing)return preparing;preparing=(async()=>{const c=await caches.open(CACHE);const r=await boundedFetch(shellURL,{cache:'no-store',credentials:'omit'},15000);if(!safe(r,new URL(shellURL)))throw Error('App shell unavailable');await storeShell(c,r);if(!await shellReady(c))throw Error('Offline cache verification failed');return c;})().finally(()=>{preparing=null;});return preparing;}
 async function optionalLibs(c){await Promise.allSettled(LIBS.map(async url=>{if(await c.match(url))return;const u=new URL(url),r=await boundedFetch(url,{mode:'cors',credentials:'omit',cache:'reload'},7000);if(safe(r,u))await c.put(url,r);}));}
 self.addEventListener('install',e=>e.waitUntil((async()=>{await prepare();await self.skipWaiting();})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);if(!await shellReady(c))throw Error('Offline shell not verified');await self.clients.claim();for(const k of await caches.keys())if(k.startsWith('techapp-shell-')&&k!==CACHE)await caches.delete(k);await optionalLibs(c);})()));
@@ -19,8 +19,8 @@ self.addEventListener('message',e=>{if(e.data?.type!=='TA_SHELL_STATUS'&&e.data?
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||r.headers.has('authorization'))return;const nav=u.origin===origin&&(r.mode==='navigate'||r.destination==='document')&&['/','/index.html'].includes(u.pathname);const lib=LIBS.includes(u.href);if(!nav&&!asset(u)&&!lib)return;
  e.respondWith((async()=>{const c=await caches.open(CACHE),key=nav?shellURL:u.href,old=await c.match(key);
   if(!nav&&old)return old;
-  try{const v=await boundedFetch(r,{},old?5000:15000);if(!safe(v,u)){if(old)return old;return v;}
-   if(nav){try{await storeShell(c,v.clone());}catch(err){console.warn('Offline shell update deferred',err);if(old)return old;}return v;}
+  try{const v=await boundedFetch(r,{cache:'no-store'},15000);if(!safe(v,u)){if(old)return old;return v;}
+   if(nav){try{shellAssets(await v.clone().text());}catch(err){if(old)return old;throw err;}try{await storeShell(c,v.clone());}catch(err){console.warn('Offline shell update deferred',err);}return v;}
    await c.put(key,v.clone());return v;
   }catch(err){if(old)return old;throw err;}
  })());
