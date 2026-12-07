@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.28');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.29');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -119,6 +119,27 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(modeValidation,{quiet:true,blocked:true,single:true,dedup:true,cleared:true,troubleshoot:true});
         console.log('PASS: '+name+' mode validation is quiet before action, blocks missing mode and clears a single notification.');
+        const compactTools=await page.evaluate(()=>{
+          const pg=document.querySelector('[data-page="new-report"]'),shell=document.querySelector('.layout'),daily=$('nrDaily'),tech=$('nrTech'),old=[pg.hidden,shell.inert,daily.hidden,tech.hidden];
+          const results=[];
+          try{
+            pg.hidden=false;shell.inert=false;
+            for(const [group,gem,groq,prem,save] of [['nd','ndReportGemini','ndReportGroq','ndPremade','ndSavePremade'],['nt','nrSubjectGemini','nrSubjectGroq','ntPremadeOpen','ntPremadeSave']]){
+              daily.hidden=group!=='nd';tech.hidden=group!=='nt';const toolbar=$(group+'ReportTools'),trigger=$(group+'GenerateAI'),buttons=[trigger,$(prem),$(save)],providers=[$(gem),$(groq)],oldHandlers=providers.map(b=>b.onclick);
+              let calls=[];
+              try{
+                providers.forEach((b,i)=>b.onclick=()=>calls.push(i));
+                const row=buttons.every(b=>Math.abs(b.getBoundingClientRect().top-buttons[0].getBoundingClientRect().top)<2),fits=buttons.every(b=>b.getBoundingClientRect().right<=toolbar.getBoundingClientRect().right+1),hidden=providers.every(b=>b.getBoundingClientRect().width===0);
+                trigger.click();const labels=[...document.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent);
+                document.querySelectorAll('.action-menu [role="menuitem"]')[0].click();trigger.click();document.querySelectorAll('.action-menu [role="menuitem"]')[1].click();
+                const closed=!actionMenu&&trigger.getAttribute('aria-expanded')==='false';
+                results.push({row,fits,hidden,labels,calls,closed,saveLabel:$(save).getAttribute('aria-label'),premade:$(prem).textContent});
+              }finally{providers.forEach((b,i)=>b.onclick=oldHandlers[i]);closeActionMenu();}
+            }return results;
+          }finally{[pg.hidden,shell.inert,daily.hidden,tech.hidden]=old;}
+        });
+        for(const result of compactTools)assert.deepEqual(result,{row:true,fits:true,hidden:true,labels:['Gemini AI','Groq AI'],calls:[0,1],closed:true,saveLabel:'Save Premade',premade:'Premade'});
+        console.log('PASS: '+name+' compact Daily and Technical tools, both AI provider callbacks and single-row layout.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
