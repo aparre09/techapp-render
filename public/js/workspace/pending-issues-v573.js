@@ -30,13 +30,14 @@ async function taWorkspaceIncidents(mode){
  taRenderPendingSplit(host,pending,site,skipped,owner,valid);
 }
 function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
- const overview=element('section',undefined,'ta-p7-overview'),heading=element('div',undefined,'ta-p7-heading'),mark=element('span',undefined,'ta-p7-mark');
- mark.setAttribute('aria-hidden','true');mark.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M12 10v4m0 3h.01"/></svg>';
- const headingText=element('div');headingText.append(element('h3','Pending Issues Center'),element('small',site+' · Technical issue monitoring'));heading.append(mark,headingText);
+ const overview=element('section',undefined,'ta-p7-overview');
+ const title=$('taWorkspaceTitle'),overviewButton=element('button','Overview','ta-wc-overview-button');
+ overviewButton.type='button';overviewButton.setAttribute('aria-label','Pending issues overview');
+ title.replaceChildren(overviewButton);$('taWorkspaceSubtitle').textContent='';
  const stats=element('div',undefined,'ta-p7-stats');
  for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unread reports',skipped,'unread']]){
  const card=element('div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));stats.append(card);}
- overview.append(heading,stats);host.append(overview);
+ overview.append(stats);host.append(overview);
  const filter=element('div',undefined,'ta-pending-filter ta-pending-v504-filter'),search=element('input',undefined,'ta-pending-search');
  search.type='search';search.id='taPendingSearch';search.placeholder='Search pending issues…';search.setAttribute('aria-label','Search pending issues');search.autocomplete='off';
  const searchBox=element('div',undefined,'ta-pending-searchbox'),searchIcon=element('span',undefined,'ta-pending-search-icon');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';searchBox.append(searchIcon,search);
@@ -77,6 +78,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
   const nav=element('div',undefined,'ta-p7-mobile-nav');nav.append(button('Back',()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus();},'ta-p7-edit'),button('Close',()=>{if(valid())$('taWorkspaceDialog').close();},'ta-p7-view'));detail.append(nav);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
+ overviewButton.onclick=()=>{search.value='';locationFilter.value='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
  search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
 
