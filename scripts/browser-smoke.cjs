@@ -36,12 +36,20 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.33');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.34');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
+        const features=await page.evaluate(()=>{
+          const make=(date,extra={})=>({date,verified:true,noIssue:false,equipmentCategory:'GP60',location:'T2 ENTRY',issue:'Communication failure',status:'Pending',...extra});
+          const items=[make('2026-12-01'),make('2026-12-02'),make('2026-12-03'),make('2026-12-03'),make('2026-12-04',{mode:'INSTALLATION'}),make('2026-12-05',{noIssue:true}),make('2026-12-06',{location:'T1'})];
+          const w=[{equipment:'GP60',location:'T2 ENTRY',expiry:'2026-12-15'}],today='2026-12-08';
+          return {ages:['2026-12-08','2026-12-04','2026-11-24','2026-11-23','bad'].map(d=>taAgeBucket(d,today)),groups:taEquipmentGroups(items,w).length,recurring:taRecurringIncidents(items,today).map(g=>g.dates.size),alerts:taSmartAlerts(items,w,today).map(a=>a.kind).sort()};
+        });
+        assert.deepEqual(features,{ages:['0-3','4-7','8-14','15+','unknown'],groups:2,recurring:[3],alerts:['pending','recurring','warranty']});
+        console.log('PASS: '+name+' equipment grouping, aging, recurring detection and smart alerts.');
         const indexed=await page.evaluate(async()=>{
           const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
           try{taOwner=()=>owner;const file=await nrBuild({type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'UPS defective',action:'',status:'Pending',remarks:'',recommendation:'Check UPS'}, {},null,null);
@@ -200,7 +208,7 @@ const server=http.createServer((req,res)=>{
           });
           assert.equal(layout.rootX,'hidden');assert.equal(layout.mainX,'hidden');assert.equal(layout.mainY,'auto');
           assert.ok(layout.scrollWidth<=layout.rootWidth+1,'APK root must not overflow horizontally');
-          assert.equal(layout.cards,6);assert.ok(layout.mainHeight>0,'Workspace needs a visible viewport');
+          assert.equal(layout.cards,8);assert.ok(layout.mainHeight>0,'Workspace needs a visible viewport');
           assert.ok(layout.mainScroll<=layout.mainHeight+2,'Workspace must not scroll when all cards fit');
           console.log('PASS: APK Workspace fits normal phone viewport without blank scrolling; horizontal root overflow locked.');
 
