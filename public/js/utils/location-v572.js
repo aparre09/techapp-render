@@ -2,12 +2,26 @@
 /* Extracted verbatim from TechApp v5.71. */
 function upParseLines(lines){
  const values={},found=new Set(),duplicates=new Set(),locationValues=[];let active='';
- const labels=[['date',/^(?:date of service|report date|date)\s*[:：]\s*(.*)$/i],['daily',/^daily tasks?(?:\s*[:：]\s*(.*)|\s*)$/i],['location',/^(?:site\s+location(?:\s+name)?|location(?:\s+name|\s+of\s+(?:service|incident))?)(?:\s*[:：=–—-]\s*(.*)|\s*)$/i],['subject',/^subject\s*[:：]\s*(.*)$/i],['mode',/^mode\s*[:：]\s*(.*)$/i],['issue',/^issue(?:\/s|s)?(?:\s*[:：]\s*(.*)|\s*)$/i],['causes',/^causes?(?:\s*[:：]\s*(.*)|\s*)$/i],['action',/^action taken(?:\s*[:：]\s*(.*)|\s*)$/i],['status',/^status(?:\s*[:：]\s*(.*)|\s*)$/i],['remarks',/^remarks?(?:\s*[:：]\s*(.*)|\s*)$/i],['recommendation',/^recommendations?(?:\s*[:：]\s*(.*)|\s*)$/i],['company',/^company\s*[:：]\s*(.*)$/i],['branch',/^branch\s*[:：]\s*(.*)$/i]];
+ const labels=[['date',/^(?:date\s+of\s+service|report\s+date|date)\s*(?:[:：=–—-]\s*|$)(.*)$/i],['daily',/^daily tasks?(?:\s*[:：]\s*(.*)|\s*)$/i],['location',/^(?:site\s+location(?:\s+name)?|location(?:\s+name|\s+of\s+(?:service|incident))?)(?:\s*[:：=–—-]\s*(.*)|\s*)$/i],['subject',/^subject\s*[:：]\s*(.*)$/i],['mode',/^mode\s*[:：]\s*(.*)$/i],['issue',/^issue(?:\/s|s)?(?:\s*[:：]\s*(.*)|\s*)$/i],['causes',/^causes?(?:\s*[:：]\s*(.*)|\s*)$/i],['action',/^action taken(?:\s*[:：]\s*(.*)|\s*)$/i],['status',/^status(?:\s*[:：]\s*(.*)|\s*)$/i],['remarks',/^remarks?(?:\s*[:：]\s*(.*)|\s*)$/i],['recommendation',/^recommendations?(?:\s*[:：]\s*(.*)|\s*)$/i],['company',/^company\s*[:：]\s*(.*)$/i],['branch',/^branch\s*[:：]\s*(.*)$/i]];
  for(const raw of lines){const line=String(raw).trim();if(!line)continue;if(/^(?:prepared\s+by|noted\s+by|approved\s+by|signature)(?:\s*[:：]|\s*$)/i.test(line))break;
  if(/^(?:BARRIER OPERATION REPORT|TECHNICAL REPORT|DAILY REPORT|please see the attached pictures|attached pictures|before|after)$/i.test(line)||/^(?:equipment|report type|page|reference)\s*[:：]/i.test(line)){active='';continue;}
  let matched=false;for(const [key,re] of labels){const m=line.match(re);if(!m)continue;matched=true;if(key==='location'&&m[1]?.trim())locationValues.push(m[1].trim());if(found.has(key)){if(key==='location'&&m[1]&&upLocationTokens(values[key]).sort().join(' ')===upLocationTokens(m[1]).sort().join(' ')){active='';break;}duplicates.add(key);active='';break;}found.add(key);values[key]=(m[1]||'').trim();active=key;break;}if(matched)continue;
  if(active){if(['date','location','subject','status','company','branch','mode'].includes(active)&&values[active]){active='';continue;}values[active]+=(values[active]?'\n':'')+line;}
  }
+ // PDF text extraction may split labels and values or omit the colon.
+ const serviceDates=[];
+ for(let i=0;i<lines.length;i++){
+  const line=String(lines[i]).normalize('NFKC').trim();
+  const m=line.match(/^date\s+of\s+service\b\s*[:：=–—-]?\s*(.*)$/i);
+  if(!m)continue;
+  const raw=m[1].trim()||String(lines[i+1]||'').trim();
+  const date=upNormalizeServiceDate(raw);
+  if(date)serviceDates.push(date);
+ }
+ const distinct=[...new Set(serviceDates)];
+ if(distinct.length===1){values.date=distinct[0];found.add('date');duplicates.delete('date');}
+ else if(distinct.length>1){duplicates.add('date');}
+ else if(values.date){const normalized=upNormalizeServiceDate(values.date);if(normalized)values.date=normalized;}
  if(values.location)locationValues.unshift(values.location);
  for(const key of duplicates){delete values[key];found.delete(key);}
  return {values,found:[...found],duplicates:[...duplicates],locationValues:[...new Set(locationValues)]};
@@ -82,4 +96,18 @@ function upLocationResolution(raw,locations,context=[]){
 }
 function upSiteMatchKey(value){
  return String(value||'').normalize('NFKC').toUpperCase().replace(/\bINTERNATION\b/g,'INTERNATIONAL').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+
+function upNormalizeServiceDate(raw){
+ const v=String(raw||'').normalize('NFKC').trim().replace(/\s+/g,' ');
+ let y,m,d,a;
+ const months=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+ if(a=v.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/)){[,y,m,d]=a;}
+ else if(a=v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)){[,m,d,y]=a;if(+m>12&&+d<=12)[m,d]=[d,m];}
+ else if(a=v.match(/^([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i)){m=months.indexOf(a[1].slice(0,3).toLowerCase())+1;d=a[2];y=a[3];}
+ else if(a=v.match(/^(\d{1,2})\s+([a-z]+)\.?,?\s+(\d{4})$/i)){d=a[1];m=months.indexOf(a[2].slice(0,3).toLowerCase())+1;y=a[3];}
+ else return '';
+ const dt=new Date(Date.UTC(+y,+m-1,+d));
+ if(dt.getUTCFullYear()!==+y||dt.getUTCMonth()!==+m-1||dt.getUTCDate()!==+d)return '';
+ return String(m).padStart(2,'0')+'/'+String(d).padStart(2,'0')+'/'+y;
 }
