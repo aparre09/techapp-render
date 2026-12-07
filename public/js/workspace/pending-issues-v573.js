@@ -36,14 +36,11 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unread reports',skipped,'unread']]){
  const card=element('div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));stats.append(card);}
  overview.append(stats);host.append(overview);
- const ages=element('section',undefined,'ta-eq-panel ta-age-panel'),ageGrid=element('div',undefined,'ta-age-grid');ages.append(element('h3','Pending issue aging'),ageGrid);host.append(ages);
- let ageFilter='';
  const filter=element('div',undefined,'ta-pending-filter ta-pending-v504-filter'),search=element('input',undefined,'ta-pending-search');
  search.type='search';search.id='taPendingSearch';search.placeholder='Search pending issues…';search.setAttribute('aria-label','Search pending issues');search.autocomplete='off';
  const searchBox=element('div',undefined,'ta-pending-searchbox'),searchIcon=element('span',undefined,'ta-pending-search-icon');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';searchBox.append(searchIcon,search);
  const locationFilter=element('select');locationFilter.setAttribute('aria-label','Filter pending issues by location');locationFilter.append(new Option('All locations',''));for(const loc of [...new Set(pending.map(x=>x.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})))locationFilter.append(new Option(loc,loc));
  filter.append(searchBox,locationFilter);host.append(filter);
- for(const [value,label] of [['','All ages'],...TA_AGE_BUCKETS]){const n=value?pending.filter(x=>taAgeBucket(x.date)===value).length:pending.length;const b=taWorkspaceButton(label+' · '+n,()=>{ageFilter=value;mobileDetail=false;render();});b.dataset.age=value;b.setAttribute('aria-pressed',String(value===''));ageGrid.append(b);}
  const count=element('div',undefined,'ta-pending-v504-count');count.setAttribute('role','status');host.append(count);
  const currentReport=x=>{if(!valid()||owner!==taOwner()||busy||editSession)return null;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current)techToast('Report changed. Reopen Pending Issues and try again.','error');return current||null;};
  const openReport=(x,edit)=>{const current=currentReport(x);if(!current)return;closeActionMenu();if(edit){if(!$('wordEditor').open)void editLibraryWord(current);}else if(!$('savedPreview').open)void showSavedPreview(current);};
@@ -58,8 +55,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
  const render=(focusDetail=false)=>{
   if(actionAnchor?.closest('.ta-pending-v504')||actionAnchor?.id==='taPendingHeaderMenu')closeActionMenu();$('taPendingHeaderMenu')?.remove();
-  const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value)&&(!ageFilter||taAgeBucket(x.date)===ageFilter));
-  for(const b of ageGrid.children)b.setAttribute('aria-pressed',String(b.dataset.age===ageFilter));
+  const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value));
   if(!visible.includes(selected)){selected=visible[0]||null;mobileDetail=false;}
   split.classList.toggle('ta-p7-mobile-detail',mobileDetail&&!!selected);
   count.textContent=visible.length+' pending issue'+(visible.length===1?'':'s')+(visible.length!==pending.length?' of '+pending.length:'');
@@ -81,7 +77,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
   detail.append(commands);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
- overviewButton.onclick=()=>{search.value='';locationFilter.value='';ageFilter='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
+ overviewButton.onclick=()=>{search.value='';locationFilter.value='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
  search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
 
