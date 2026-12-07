@@ -19,10 +19,11 @@ const server=http.createServer((req,res)=>{
   const origin='http://127.0.0.1:'+server.address().port;
   const browser=await chromium.launch({headless:true});
   try {
-    for(const [name,opts] of [['Desktop',{viewport:{width:1366,height:768}}],['Android emulation',devices['Pixel 7']]]){
+    for(const [name,opts] of [['Desktop',{viewport:{width:1366,height:768}}],['Android emulation',devices['Pixel 7']],['Android installed app',devices['Pixel 7']]]){
       const context=await browser.newContext(opts);
       try {
         await context.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+        if(name==='Android installed app')await context.addInitScript(()=>{const original=window.matchMedia.bind(window);window.matchMedia=q=>q==='(display-mode: standalone)'?new Proxy(original(q),{get:(target,key)=>key==='matches'?true:Reflect.get(target,key,target)}):original(q);});
         const page=await context.newPage();const errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         await page.goto(origin+'/',{waitUntil:'load',timeout:30000});
@@ -35,9 +36,20 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.03');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.04');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
+        const installed=name==='Android installed app';
+        assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
+        if(installed){
+          assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('sigCanvas')).touchAction),'none');
+          assert.equal(await page.evaluate(()=>getComputedStyle(document.body).touchAction),'pan-x pan-y');
+          await page.evaluate(()=>document.getElementById('savedPreview').setAttribute('open',''));
+          await page.waitForFunction(()=>!document.documentElement.classList.contains('ta-android-zoom-lock'));
+          await page.evaluate(()=>document.getElementById('savedPreview').removeAttribute('open'));
+          await page.waitForFunction(()=>document.documentElement.classList.contains('ta-android-zoom-lock'));
+          console.log('PASS: Android installed app zoom policy, signature exception and document preview unlock.');
+        }
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
