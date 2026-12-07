@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.21');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.22');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -203,6 +203,27 @@ const server=http.createServer((req,res)=>{
           }return result;
         });
         assert.deepEqual(categoryReturn,[true,true,true]);
+        const warrantyEditReturn=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');
+          $('taAnalyticsBack').hidden=true;
+          const form=element('form',undefined,'ta-warranty-form');
+          let working=true,returns=0;
+          form.taCanReturn=()=>!working;
+          form.taReturn=()=>{returns++;form.remove();host.append(element('p','Warranty Management'));};
+          host.append(form);
+          $('taWorkspaceClose').click();
+          const guarded=dlg.open&&form.isConnected&&returns===0;
+          working=false;$('taWorkspaceClose').click();
+          const returned=dlg.open&&!form.isConnected&&returns===1&&host.textContent.includes('Warranty Management');
+          const form2=element('form',undefined,'ta-warranty-form');
+          form2.taCanReturn=()=>true;form2.taReturn=()=>{form2.remove();returns++;};host.append(form2);
+          const escape=new Event('cancel',{cancelable:true});dlg.dispatchEvent(escape);
+          const escaped=escape.defaultPrevented&&dlg.open&&!form2.isConnected&&returns===2;
+          dlg.close();return {guarded,returned,escaped};
+        });
+        assert.deepEqual(warrantyEditReturn,{guarded:true,returned:true,escaped:true});
+        console.log('PASS: '+name+' Warranty edit X/Escape return and save guard.');
+
         const warrantyReport=await page.evaluate(()=>{
           const oldLibrary=library,oldBlocked=cloudBrowseBlocked,oldPreview=showSavedPreview;
           const parent=$('taWorkspaceDialog'),preview=$('savedPreview');
