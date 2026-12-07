@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.15');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.16');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -190,6 +190,24 @@ const server=http.createServer((req,res)=>{
           }return result;
         });
         assert.deepEqual(categoryReturn,[true,true]);
+        const warrantyReport=await page.evaluate(()=>{
+          const oldLibrary=library,oldBlocked=cloudBrowseBlocked,oldPreview=showSavedPreview;
+          const parent=$('taWorkspaceDialog'),preview=$('savedPreview');
+          const report={path:'MCIA/TECHNICAL-REPORT/fixture.docx',name:'fixture.docx',site:'MCIA',type:'TECHNICAL-REPORT',handle:{id:'warranty-test'}};
+          const source={fileId:'warranty-test',path:report.path},row={subject:'UPS installation',source};
+          try{
+            library=[report];cloudBrowseBlocked=()=>false;
+            const host=taWorkspaceOpen('Warranty','MCIA'),detail=element('dialog');
+            host.append(detail);detail.showModal();
+            showSavedPreview=()=>preview.showModal();
+            const info=taWarrantyReportInfo(row),opened=taWarrantyViewReport('MCIA',source),bothOpen=parent.open&&detail.open&&preview.open;
+            preview.close();const returned=parent.open&&detail.open&&!preview.open;
+            return {info,opened,bothOpen,returned,unknown:taWarrantyReportInfo({})};
+          }finally{if(preview.open)preview.close();if(parent.open)parent.close();library=oldLibrary;cloudBrowseBlocked=oldBlocked;showSavedPreview=oldPreview;}
+        });
+        assert.deepEqual(warrantyReport,{info:[['Subject','UPS installation'],['Type of Report','Technical Report']],opened:true,bothOpen:true,returned:true,unknown:[['Subject','—'],['Type of Report','—']]});
+        console.log('PASS: '+name+' warranty report metadata and nested report preview.');
+
         console.log('PASS: '+name+' warranty and equipment category X return to dashboard and protect saving.');
 
         console.log('PASS: '+name+' Pending Issues and Equipment Analytics Overview headers and filter reset.');
