@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.29');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.30');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -140,6 +140,32 @@ const server=http.createServer((req,res)=>{
         });
         for(const result of compactTools)assert.deepEqual(result,{row:true,fits:true,hidden:true,labels:['Gemini AI','Groq AI'],calls:[0,1],closed:true,saveLabel:'Save Premade',premade:'Premade'});
         console.log('PASS: '+name+' compact Daily and Technical tools, both AI provider callbacks and single-row layout.');
+        const confirmDesign=await page.evaluate(async()=>{
+          const dialog=$('wordConfirmDialog'),parent=$('taWorkspaceDialog'),origin=$('taWorkspaceBody');
+          const old=origin.textContent;
+          const results=[];
+          parent.showModal();
+          try{
+            const opts=[['new','Save as new premade?','Save as New','info'],['update','Update premade?','Update Premade','warning'],['danger','Delete report?','Delete','danger'],['ai','Generate with Gemini?','Generate suggestions','info']];
+            for(const [variant,title,accept,tone] of opts){
+              const pending=techConfirm({title,accept,tone,name:'UPS test',type:'Technical Report · MCIA',message:'Test confirmation',notes:['Safety note','Safety note']});
+              const head=dialog.querySelector('.delete-symbol'),body=$('wordConfirmNotes'),button=$('wordConfirmAccept');
+              const layout=dialog.getBoundingClientRect(),mobile=matchMedia('(max-width:760px)').matches;
+              const style=dialog.dataset.variant===variant&&head.querySelector('svg')&&head.getBoundingClientRect().width<=36&&layout.width<=Math.min(460,innerWidth*.94)+1;
+              const safety=body.children.length===1&&body.textContent==='Safety note'&&!body.hidden;
+              const red=getComputedStyle(button).backgroundColor==='rgb(180, 35, 24)';
+              const cancelFocus=document.activeElement===$('wordConfirmCancel');
+              $('wordConfirmClose').click();const cancelled=await pending;
+              results.push(Boolean(style&&safety&&red===(variant==='danger')&&cancelFocus&&!cancelled&&parent.open&&!dialog.open&&origin.textContent===old));
+            }
+            const accepted=techConfirm({title:'Update premade?',message:'Test',accept:'Update Premade',tone:'warning'});
+            $('wordConfirmAccept').click();results.push(await accepted);
+            const escaped=techConfirm({title:'Delete test?',message:'Test',tone:'danger'});dialog.dispatchEvent(new Event('cancel',{cancelable:true}));results.push(!(await escaped)&&parent.open);
+            return results;
+          }finally{if(dialog.open)finishWordConfirm(false);if(parent.open)parent.close();}
+        });
+        assert.deepEqual(confirmDesign,[true,true,true,true,true,true]);
+        console.log('PASS: '+name+' four confirmation variants, visible safety notes, X, Escape and confirm preserve parent.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
