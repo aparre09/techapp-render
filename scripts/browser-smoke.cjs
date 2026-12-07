@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.11');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.12');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -104,6 +104,14 @@ const server=http.createServer((req,res)=>{
           const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
+          const menu=$('taPendingHeaderMenu'),footer=host.querySelector('.ta-p7-commands');
+          assert.equal(menu.nextElementSibling,$('taWorkspaceClose'));
+          assert.equal(visible(menu),true);
+          assert.equal(footer.querySelector('.ta-p7-report-button').textContent,'View report');
+          assert.ok(![...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'));
+          assert.ok(footer.contains(host.querySelector('.ta-p7-mobile-nav')));
+          menu.click();assert.deepEqual([...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent),['Edit Status','Edit Word','View report']);closeActionMenu();
+
 
           if(mobile)host.querySelector('.ta-p7-mobile-nav button').click();
           const backVisible=visible(host.querySelector('.ta-p7-left'));
