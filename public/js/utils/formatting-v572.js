@@ -21,7 +21,7 @@ function relativeUpdated(value,now=Date.now()){
  const years=Math.floor(days/365);if(years<1)return '11 months ago';return years+' year'+(years===1?'':'s')+' ago';
 }
 function serviceDateISO(raw){
- const v=raw.trim();let y,m,d;let a=v.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+ const original=String(raw||'').trim();const v=typeof upNormalizeServiceDate==='function'?(upNormalizeServiceDate(original)||original):original;let y,m,d;let a=v.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
  if(a){[,y,m,d]=a;}else{a=v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(!a)return '';[,m,d,y]=a;if(+m>12&&+d<=12)[m,d]=[d,m];}
  y=Number(y);m=Number(m);d=Number(d);if(y<1000||y>9999||m<1||m>12||d<1||d>31)return '';
  const check=new Date(Date.UTC(y,m-1,d));if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d)return '';
