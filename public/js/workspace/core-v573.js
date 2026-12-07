@@ -29,7 +29,7 @@ function taDraftRestore(row,duplicate=false){
  if(d.type==='DAILY-REPORT'){ndLocation=d.location||'';ndSiteFields();}
  if(d.type==='TECHNICAL-REPORT'){nrState.location=d.location||'';nrPresetFields();}
  for(const [key,id] of Object.entries(taDraftFields[d.type])){if(id==='ndStatus'||id==='nrStatus')ndSetStatus($(id),d[key]||'');else if(key==='equipmentCategory')taApplyPresetCategory($(id),d[key]||'');else $(id).value=d[key]||'';}
- $('nrAlsoPdf').checked=d.type!=='WEEKLY-MONITORING'&&!!d.alsoPdf;nrUpdateName();
+ $('nrEmptyReport').checked=d.type==='DAILY-REPORT'&&d.emptyReport===true;nrSyncEmptyStatus();$('nrAlsoPdf').checked=d.type!=='WEEKLY-MONITORING'&&!!d.alsoPdf;nrUpdateName();
  const owner=taOwner();taDraftSession={owner,id:duplicate?null:row.id,last:duplicate?'':JSON.stringify(taDraftSnapshot())};taDraftLabel(duplicate?'Duplicated report · Review before creating':'Draft restored · Reattach any photos and signature');}
  finally{taDraftRestoring=false;}if(duplicate)taDraftFlush(true);
 }
@@ -46,13 +46,13 @@ async function taReadReportFields(r){
  const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml');if(!part)throw Error('Word document content is unavailable.');const raw=await part.async('string');if(raw.length>8000000||/<!DOCTYPE/i.test(raw))throw Error('Unsupported Word document.');
  const groups=fieldGroups(xmlDoc(raw)).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));
  if(!Object.hasOwn(fields,'Date of Service')||!Object.hasOwn(fields,'Action Taken'))throw Error('Unsupported report template.');
- return {fields,naming:await readReportNaming(zip),equipmentCategory:await taReadEquipmentCategory(zip)};
+ return {fields,naming:await readReportNaming(zip),equipmentCategory:await taReadEquipmentCategory(zip),dailyNoIssue:await taReadDailyNoIssue(zip)};
 }
 async function taDuplicateReport(r){
  if(busy||nrWorking||!taOwner()||r.pending)return;const owner=taOwner();setBusy(true);let draft;
- try{const {fields:f,naming,equipmentCategory}=await taReadReportFields(r),type=savedReportType(r);if(owner!==taOwner())throw Error('Account changed.');if(!['DAILY-REPORT','TECHNICAL-REPORT'].includes(type))throw Error('This report template does not support duplication.');
+ try{const {fields:f,naming,equipmentCategory,dailyNoIssue}=await taReadReportFields(r),type=savedReportType(r);if(owner!==taOwner())throw Error('Account changed.');if(!['DAILY-REPORT','TECHNICAL-REPORT'].includes(type))throw Error('This report template does not support duplication.');
  if(type==='TECHNICAL-REPORT'&&!['INSTALLATION','DAMAGED'].includes(naming?.mode))throw Error('Technical report mode could not be verified. Create a new report manually.');
- draft={data:{type,equipmentCategory,site:r.site,date:localDate(),mode:naming?.mode||'',location:f.Location||naming?.location||'',daily:f['Daily Task']||'',issue:f.Issue||'',subject:f.Subject||'',causes:f.Causes||'',action:f['Action Taken']||'',status:f.Status||'',remarks:f.Remarks||'',recommendation:f.Recommendation||'',alsoPdf:false}};
+ const emptyReport=type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(f);draft={data:{type,emptyReport,equipmentCategory,site:r.site,date:localDate(),mode:naming?.mode||'',location:f.Location||naming?.location||'',daily:f['Daily Task']||'',issue:emptyReport?'':f.Issue||'',subject:f.Subject||'',causes:f.Causes||'',action:f['Action Taken']||'',status:f.Status||'',remarks:f.Remarks||'',recommendation:f.Recommendation||'',alsoPdf:false}};
  }catch(e){techToast(e.message,'error');}finally{setBusy(false);}
  if(draft&&owner===taOwner()){try{taDraftRestore(draft,true);techToast('Report duplicated into Create Report. Review date, location, photos and signature before creating.','ok');}catch(e){techToast(e.message,'error');}}
 }

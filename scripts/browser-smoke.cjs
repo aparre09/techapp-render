@@ -36,9 +36,12 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.30');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.31');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
+        const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'No Issue',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
+        assert.deepEqual(noIssue,{issue:'No Issue',status:'',marker:true,classified:true,changed:false});
+        console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
         const home=await page.evaluate(()=>{
           const host=$('categoryCards'),overview=$('taHomeOverview'),badge=$('taHomeSelectedBadge'),info=$('siteInfo');
           const old=info.hidden, oldOverview=overview.hidden, oldCards=[...host.children];

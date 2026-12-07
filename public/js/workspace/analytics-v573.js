@@ -107,9 +107,9 @@ async function taReadAnalyticsReport(r,owner,forWarranty=false){
  const fields=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText)),rawFields=forWarranty?{...fields}:null;
  // The established template parser takes precedence for fields it can read.
  try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(fields,g.field))fields[g.field]=value;}}catch{}
- const naming=await readReportNaming(zip),equipmentCategory=await taReadEquipmentCategory(zip);
+ const naming=await readReportNaming(zip),equipmentCategory=await taReadEquipmentCategory(zip),dailyNoIssue=await taReadDailyNoIssue(zip);
  if(!forWarranty&&!taAnalyticsNoIssue(fields.Status)&&!Object.hasOwn(fields,'Issue')&&!Object.hasOwn(fields,'Subject')&&!naming?.subject&&!naming?.equipmentIssue)throw Error('No issue or subject field recognized.');
- const result={fields,naming,equipmentCategory,...(forWarranty?{rawFields}: {})};if(owner===taOwner()){taAnalyticsReadCache.set(key,result);if(taAnalyticsReadCache.size>1500)taAnalyticsReadCache.delete(taAnalyticsReadCache.keys().next().value);}return result;
+ const result={fields,naming,equipmentCategory,dailyNoIssue,...(forWarranty?{rawFields}: {})};if(owner===taOwner()){taAnalyticsReadCache.set(key,result);if(taAnalyticsReadCache.size>1500)taAnalyticsReadCache.delete(taAnalyticsReadCache.keys().next().value);}return result;
 }
 /* Utility extracted: taAnalyticsIssueText */
 function taAnalyticsLogicalRows(rows){
@@ -124,9 +124,9 @@ function taAnalyticsLogicalRows(rows){
 /* Utility extracted: taAnalyticsPeriodLabel */
 async function taAnalyticsCollect(rows,owner,valid,progress){
  const logical=taAnalyticsLogicalRows(rows),items=[];let next=0,processed=0;
- async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',reason='';
- try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory}=await taReadAnalyticsReport(word,owner));}catch{reason='Word details could not be read';}
- const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord,issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
+ async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',dailyNoIssue=false,reason='';
+ try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await taReadAnalyticsReport(word,owner));}catch{reason='Word details could not be read';}
+ const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields)),issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
  const date=filenameReportDate(r.name)||serviceDateISO(String(fields['Date of Service']||''))||'';
  items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,equipmentCategory,equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
  processed++;if(valid()&&progress)progress.textContent='Reading reports… '+processed+' / '+logical.length;
