@@ -27,33 +27,58 @@ async function taWorkspaceIncidents(mode){
  const pending=items.filter(x=>/^pending$/i.test(String(x.status||'').trim()));
  if(mode!=='analytics')taFolderNoticeReadPending(site,items);
 
+ taRenderPendingSplit(host,pending,site,skipped,owner,valid);
+}
+function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
+ const overview=element('section',undefined,'ta-p7-overview'),heading=element('div',undefined,'ta-p7-heading'),mark=element('span',undefined,'ta-p7-mark');
+ mark.setAttribute('aria-hidden','true');mark.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M12 10v4m0 3h.01"/></svg>';
+ const headingText=element('div');headingText.append(element('h3','Pending Issues Center'),element('small',site+' · Technical issue monitoring'));heading.append(mark,headingText);
+ const stats=element('div',undefined,'ta-p7-stats');
+ for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unread reports',skipped,'unread']]){
+ const card=element('div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));stats.append(card);}
+ overview.append(heading,stats);host.append(overview);
  const filter=element('div',undefined,'ta-pending-filter ta-pending-v504-filter'),search=element('input',undefined,'ta-pending-search');
  search.type='search';search.id='taPendingSearch';search.placeholder='Search pending issues…';search.setAttribute('aria-label','Search pending issues');search.autocomplete='off';
  const searchBox=element('div',undefined,'ta-pending-searchbox'),searchIcon=element('span',undefined,'ta-pending-search-icon');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';searchBox.append(searchIcon,search);
  const locationFilter=element('select');locationFilter.setAttribute('aria-label','Filter pending issues by location');locationFilter.append(new Option('All locations',''));for(const loc of [...new Set(pending.map(x=>x.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})))locationFilter.append(new Option(loc,loc));
  filter.append(searchBox,locationFilter);host.append(filter);
  const count=element('div',undefined,'ta-pending-v504-count');count.setAttribute('role','status');host.append(count);
- const list=element('div',undefined,'ta-pending-table-wrap ta-pending-v504');host.append(list);
- const currentReport=x=>{if(owner!==taOwner()||busy||editSession)return null;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current)techToast('Report changed. Reopen Pending Issues and try again.','error');return current||null;};
+ const currentReport=x=>{if(!valid()||owner!==taOwner()||busy||editSession)return null;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current)techToast('Report changed. Reopen Pending Issues and try again.','error');return current||null;};
  const openReport=(x,edit)=>{const current=currentReport(x);if(!current)return;$('taWorkspaceDialog').close();if(edit)void editLibraryWord(current);else void showSavedPreview(current);};
- const render=()=>{
-  if(actionAnchor?.closest('.ta-pending-v504'))closeActionMenu();list.replaceChildren();
+
+ const split=element('div',undefined,'ta-pending-v504 ta-p7-split'),left=element('section',undefined,'ta-p7-left'),listHead=element('div',undefined,'ta-p7-list-head'),list=element('div',undefined,'ta-p7-list'),detail=element('section',undefined,'ta-p7-detail');
+ listHead.append(element('strong','Pending reports'));left.append(listHead,list);split.append(left,detail);host.append(split);
+ const footer=element('p',undefined,'muted ta-p7-footer');host.append(footer);
+ let selected=null,mobileDetail=false;
+ const button=(label,run,cls)=>{const b=element('button',label,cls);b.type='button';b.onclick=run;return b;};
+ const status=()=>{const s=element('span',undefined,'ta-pending-v504-status'),dot=element('span',undefined,'ta-pending-v504-dot');dot.setAttribute('aria-hidden','true');s.append(dot,element('span','Pending'));return s;};
+ const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
+ const render=(focusDetail=false)=>{
+  if(actionAnchor?.closest('.ta-pending-v504'))closeActionMenu();
   const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value));
+  if(!visible.includes(selected)){selected=visible[0]||null;mobileDetail=false;}
+  split.classList.toggle('ta-p7-mobile-detail',mobileDetail&&!!selected);
   count.textContent=visible.length+' pending issue'+(visible.length===1?'':'s')+(visible.length!==pending.length?' of '+pending.length:'');
-  const table=element('table',undefined,'ta-pending-table ta-pending-v504-table');table.setAttribute('aria-label','Pending issues');
-  const thead=element('thead'),head=element('tr');for(const name of ['Date','Location / Issue','Status','Actions']){const th=element('th',name);th.scope='col';head.append(th);}thead.append(head);const tbody=element('tbody');
-  if(!visible.length){const tr=element('tr'),td=element('td',search.value.trim()||locationFilter.value?'No issues match your filters.':'No matching issues.','ta-pending-empty');td.colSpan=4;tr.append(td);tbody.append(tr);}
+  footer.textContent='Showing '+visible.length+' of '+pending.length+' pending issues'+(skipped?' · '+skipped+' report'+(skipped===1?'':'s')+' could not be read.':'.');
+  list.replaceChildren();detail.replaceChildren();
+  if(!visible.length)list.append(element('p',search.value.trim()||locationFilter.value?'No issues match your filters.':'No matching issues.','ta-p7-empty'));
   for(const x of visible){
-   const tr=element('tr'),date=element('td',x.date||'—','ta-pending-v504-date'),details=element('td',undefined,'ta-pending-v504-details'),statusCell=element('td'),actions=element('td',undefined,'ta-pending-v504-action');
-   date.title=x.date||'';details.append(element('strong',x.issue||'—','ta-pending-v504-issue'),element('small',x.location||'—','ta-pending-v504-location'),element('small',x.date||'—','ta-pending-v504-mobile-date'));
-   if(x.recommendation){const rec=element('div',undefined,'ta-pending-v504-rec');rec.append(element('span','Recommendation: '),document.createTextNode(x.recommendation));details.append(rec);}
-   const status=element('span',undefined,'ta-pending-v504-status'),dot=element('span',undefined,'ta-pending-v504-dot');dot.setAttribute('aria-hidden','true');status.append(dot,element('span','Pending'));statusCell.append(status);
-   const menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);}},{label:'Edit Word',run:()=>openReport(x,true)},{label:'View report',run:()=>openReport(x,false)}]));menu.classList.add('ta-pending-v504-more');actions.append(menu);
-   tr.append(date,details,statusCell,actions);tbody.append(tr);
+   const item=button('',()=>{selected=x;mobileDetail=true;render(true);},'ta-p7-item');item.setAttribute('aria-pressed',String(x===selected));
+   const top=element('div',undefined,'ta-p7-item-top'),copy=element('div');copy.append(element('strong',x.issue||'—','ta-pending-v504-issue'),element('small',x.location||'—','ta-pending-v504-location'));top.append(copy,element('span','›','ta-p7-chevron'));
+   const bottom=element('div',undefined,'ta-p7-item-bottom');bottom.append(element('small',x.date||'—'),status());item.append(top,bottom);list.append(item);
   }
-  table.append(thead,tbody);list.append(table);
+  const head=element('div',undefined,'ta-p7-detail-head');const title=element('h3','Issue details');title.tabIndex=-1;head.append(title);detail.append(head);
+  if(!selected){detail.append(element('p','Select a pending issue.','ta-p7-empty'));return;}
+  const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)},{label:'View report',run:()=>openReport(x,false)}]));menu.classList.add('ta-pending-v504-more');head.append(menu);
+  const hero=element('div',undefined,'ta-p7-hero');hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),status());detail.append(hero);
+  const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
+  const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
+  const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view'),button('Edit status',()=>editStatus(x),'ta-p7-edit'));detail.append(commands);
+  const nav=element('div',undefined,'ta-p7-mobile-nav');nav.append(button('Back',()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus();},'ta-p7-edit'),button('Close',()=>{if(valid())$('taWorkspaceDialog').close();},'ta-p7-view'));detail.append(nav);
+  if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
- search.addEventListener('input',render);locationFilter.addEventListener('change',render);render();
+ search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
+
 $('taWorkspaceClose').onclick=()=>$('taWorkspaceDialog').close();$('taWorkspaceDialog').addEventListener('close',()=>{if(actionAnchor?.closest('#taWorkspaceDialog'))closeActionMenu();taWorkspaceEpoch++;$('taAnalyticsMenu').open=false;$('taAnalyticsMenu').hidden=true;$('taAnalyticsBack').hidden=true;$('taAnalyticsBack').onclick=null;$('taAnalyticsCategoryList').onclick=null;});
 $('taWorkspaceDialog').addEventListener('cancel',e=>{if(actionAnchor?.closest('#taWorkspaceDialog')){e.preventDefault();closeActionMenu(true);return;}if(busy)e.preventDefault();});
