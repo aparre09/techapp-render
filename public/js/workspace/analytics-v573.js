@@ -89,7 +89,41 @@ function taRenderAnalytics(host,items,site){
 }
 
 // Read-only analytics parser: independent of the stricter editable-template rules.
-const taAnalyticsReadCache=new Map();
+// Local, account-scoped report metadata. Original documents remain the source of truth.
+const taAnalyticsReadCache=new Map(),taReportIndexInflight=new Map();
+let taReportIndexOwner='',taReportIndexDBPromise=null;
+function taReportIndexDB(){
+ if(!taReportIndexDBPromise)taReportIndexDBPromise=new Promise((resolve,reject)=>{
+  const request=indexedDB.open('techapp-report-index',1);
+  request.onupgradeneeded=()=>{const store=request.result.createObjectStore('reports',{keyPath:['owner','path']});store.createIndex('owner','owner');};
+  request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>{db.close();taReportIndexDBPromise=null;};resolve(db);};
+  request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error('Report index unavailable'));
+ }).catch(()=>null);
+ return taReportIndexDBPromise;
+}
+function taReportIndexRevision(r){return JSON.stringify([r.handle?.id||'',r.modified,r.handle?.cloudId||'']);}
+async function taReportIndexGet(owner,r,revision){
+ try{const db=await taReportIndexDB();if(!db||owner!==taOwner())return null;const row=await idbResult(db.transaction('reports').objectStore('reports').get([owner,r.path]));return owner===taOwner()&&row?.revision===revision&&row.data?.fields?row.data:null;}catch{return null;}
+}
+async function taReportIndexPut(owner,r,revision,data){
+ try{const db=await taReportIndexDB();if(!db||owner!==taOwner())return;const tx=db.transaction('reports','readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);});done.catch(()=>{});tx.objectStore('reports').put({owner,path:r.path,revision,data});await done;}catch{}
+}
+function taReportIndexRemember(key,data){taAnalyticsReadCache.set(key,data);if(taAnalyticsReadCache.size>1500)taAnalyticsReadCache.delete(taAnalyticsReadCache.keys().next().value);}
+async function taReadAnalyticsReport(r,owner,forWarranty=false){
+ if(!owner||owner!==taOwner())throw Error('Account changed.');
+ if(taReportIndexOwner!==owner){taAnalyticsReadCache.clear();taReportIndexOwner=owner;}
+ const revision=taReportIndexRevision(r),key=JSON.stringify([owner,r.path,revision]);
+ let data=taAnalyticsReadCache.get(key);
+ if(!data){
+  let pending=taReportIndexInflight.get(key);
+  if(!pending){pending=(async()=>{let value=await taReportIndexGet(owner,r,revision);if(!value){value=await taParseIndexedReport(r);if(owner!==taOwner())throw Error('Account changed.');await taReportIndexPut(owner,r,revision,value);}if(owner!==taOwner())throw Error('Account changed.');taReportIndexRemember(key,value);return value;})();taReportIndexInflight.set(key,pending);}
+  try{data=await pending;}finally{if(taReportIndexInflight.get(key)===pending)taReportIndexInflight.delete(key);}
+ }
+ if(owner!==taOwner())throw Error('Account changed.');
+ const {fields,naming,equipmentCategory,dailyNoIssue,rawFields}=data;
+ if(!forWarranty&&!taAnalyticsNoIssue(fields.Status)&&!Object.hasOwn(fields,'Issue')&&!Object.hasOwn(fields,'Subject')&&!naming?.subject&&!naming?.equipmentIssue)throw Error('No issue or subject field recognized.');
+ return {fields,naming,equipmentCategory,dailyNoIssue,...(forWarranty?{rawFields}:{})};
+}
 function taAnalyticsExtractFields(paragraphs){
  const fields={},labels=[['Mode',/^mode\s*[:：]\s*(.*)$/i],['Date of Service',/^(?:date\s+of\s+service|service\s+date|date)\s*[:：]\s*(.*)$/i],['Daily Task',/^daily\s+tasks?\s*(?:[:：]\s*(.*)|$)/i],['Issue',/^(?:issues?(?:\/s)?|problem|concern)\s*(?:[:：]\s*(.*)|$)/i],['Subject',/^subject\s*(?:[:：]\s*(.*)|$)/i],['Location',/^location\s*(?:[:：]\s*(.*)|$)/i],['Action Taken',/^actions?\s+taken\s*(?:[:：]\s*(.*)|$)/i],['Status',/^status\s*(?:[:：]\s*(.*)|$)/i],['Causes',/^causes?\s*(?:[:：]\s*(.*)|$)/i],['Remarks',/^remarks?\s*(?:[:：]\s*(.*)|$)/i],['Recommendation',/^recommendations?\s*(?:[:：]\s*(.*)|$)/i]];
  let active='';
@@ -101,15 +135,13 @@ function taAnalyticsExtractFields(paragraphs){
  }
  return fields;
 }
-async function taReadAnalyticsReport(r,owner,forWarranty=false){
- const key=JSON.stringify([owner,r.path,r.handle?.id,r.modified,...(forWarranty?['warranty']:[])]);if(taAnalyticsReadCache.has(key))return taAnalyticsReadCache.get(key);
+async function taParseIndexedReport(r){
  const f=await r.handle.getFile();if(f.size>25*1024*1024)throw Error('Document exceeds reader limit.');const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml');if(!part)throw Error('Word document content unavailable.');const raw=await part.async('string');if(raw.length>8000000||/<!DOCTYPE/i.test(raw))throw Error('Unsupported Word document.');const xml=xmlDoc(raw),body=xml.getElementsByTagNameNS(WORD_NS,'body')[0];if(!body)throw Error('Word body unavailable.');
- const fields=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText)),rawFields=forWarranty?{...fields}:null;
+ const fields=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText)),rawFields={...fields};
  // The established template parser takes precedence for fields it can read.
  try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(fields,g.field))fields[g.field]=value;}}catch{}
  const naming=await readReportNaming(zip),equipmentCategory=await taReadEquipmentCategory(zip),dailyNoIssue=await taReadDailyNoIssue(zip);
- if(!forWarranty&&!taAnalyticsNoIssue(fields.Status)&&!Object.hasOwn(fields,'Issue')&&!Object.hasOwn(fields,'Subject')&&!naming?.subject&&!naming?.equipmentIssue)throw Error('No issue or subject field recognized.');
- const result={fields,naming,equipmentCategory,dailyNoIssue,...(forWarranty?{rawFields}: {})};if(owner===taOwner()){taAnalyticsReadCache.set(key,result);if(taAnalyticsReadCache.size>1500)taAnalyticsReadCache.delete(taAnalyticsReadCache.keys().next().value);}return result;
+ return {fields,naming,equipmentCategory,dailyNoIssue,rawFields};
 }
 /* Utility extracted: taAnalyticsIssueText */
 function taAnalyticsLogicalRows(rows){
@@ -128,7 +160,7 @@ async function taAnalyticsCollect(rows,owner,valid,progress){
  try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await taReadAnalyticsReport(word,owner));}catch{reason='Word details could not be read';}
  const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields)),issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
  const date=filenameReportDate(r.name)||serviceDateISO(String(fields['Date of Service']||''))||'';
- items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,equipmentCategory,equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
+ items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,remarks:fields.Remarks||'',recommendation:fields.Recommendation||'',equipmentCategory,equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
  processed++;if(valid()&&progress)progress.textContent='Reading reports… '+processed+' / '+logical.length;
  }}
  await Promise.all(Array.from({length:Math.min(3,logical.length)},worker));return items.sort((a,b)=>b.date.localeCompare(a.date)||b.r.modified-a.r.modified);
