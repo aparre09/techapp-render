@@ -167,13 +167,13 @@ async function taWorkspaceWarranty(){
   $('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();menu.parentElement.querySelector('.ta-wc-header-tabs')?.remove();
   back.onclick=()=>{if(valid()&&!working){recoveryOpen=false;render();}};
   const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only saved Technical Reports matching enabled Warranty Category List installation or replacement triggers appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
-  section.append(title,description);
+  const intro=element('div',undefined,'ta-warranty-recovery-intro'),help=element('details',undefined,'ta-warranty-recovery-help'),helpLabel=element('summary','ⓘ');helpLabel.setAttribute('aria-label','Warranty eligibility information');help.append(helpLabel,description);intro.append(title,help);section.append(intro);
   const toolbar=element('div',undefined,'ta-wc-toolbar'),search=element('input'),filter=element('select'),list=element('div',undefined,'ta-warranty-list');
   search.type='search';search.placeholder='Search report, equipment or location';search.setAttribute('aria-label','Search eligible warranty files');search.value=recoverySearch;
   for(const [value,label] of [['rejected','Rejected files'],['all','All eligible files']])filter.add(new Option(label,value));
   filter.value=recoveryFilter;filter.setAttribute('aria-label','Warranty file filter');
   const refresh=button('Rescan',()=>void scan());refresh.disabled=scanning||working;
-  toolbar.append(search,filter,refresh);section.append(toolbar,list);host.append(section);
+  const searchWrap=element('div',undefined,'ta-warranty-recovery-search');const searchIcon=element('span','⌕');searchIcon.setAttribute('aria-hidden','true');searchWrap.append(searchIcon,search);toolbar.append(searchWrap,filter,refresh);section.append(toolbar,list);const footer=element('footer',undefined,'ta-warranty-recovery-footer'),backButton=button('← Back',()=>back.click()),closeButton=button('Close',()=>$('taWorkspaceClose').click(),'primary');footer.append(backButton,closeButton);host.append(section,footer);
   function draw(){
    list.replaceChildren();
    if(scanning){const status=element('p','Scanning eligible Technical Reports…','ta-warranty-muted');status.id='taWarrantyScanStatus';status.setAttribute('role','status');list.append(status);return;}
@@ -181,7 +181,7 @@ async function taWorkspaceWarranty(){
    const q=recoverySearch.trim().toLowerCase(),entries=taWarrantyRecoveryEntries(candidates,rows,rejected).filter(c=>(recoveryFilter==='all'||c.recoveryRejected)&&[c.subject,c.source.name,c.location,c.equipment,c.start,...c.triggers].join(' ').toLowerCase().includes(q));
    if(scanInfo.unread)list.append(element('p',scanInfo.unread+' unreadable report(s) were excluded.','ta-warranty-muted'));
    if(!entries.length){list.append(element('p',recoveryFilter==='rejected'?'No previously rejected files match the current warranty categories.':'No unaccepted files match the current warranty categories.','ta-warranty-muted'));return;}
-   list.append(element('p',entries.length+' eligible file(s) · '+taSiteDisplayName(site),'ta-warranty-muted'));
+   list.append(element('p',entries.length+' eligible '+(entries.length===1?'file':'files')+' · '+taSiteDisplayName(site),'ta-warranty-muted ta-warranty-recovery-count'));
    for(const group of taWarrantyRecoveryGroups(entries)){
     const folder=element('details',undefined,'ta-warranty-card ta-warranty-recovery-folder'),summary=element('summary'),label=element('strong',group.location),count=group.years.reduce((n,y)=>n+y.entries.length,0),copy=element('span',undefined,'ta-warranty-recovery-copy');copy.append(label,element('small',count+(count===1?' report':' reports')));summary.append(taDailySearchFolderIcon(),copy);folder.append(summary);folder.open=!!q||taWarrantyRecoveryGroups(entries).length===1;
     for(const year of group.years){
