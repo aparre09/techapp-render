@@ -89,4 +89,19 @@ assert.equal(imageRegions(ops,{fnArray:[],argsArray:[]},vp).length,0,'Text-only 
 assert.equal(vm.runInContext('pdfReportWholePage',context)({left:0,top:0,right:600,bottom:800},vp),true,'Full-page scan must be excluded');
 assert.equal(vm.runInContext('pdfReportWholePage',context)(result[0],vp),false,'Individual evidence photo must remain');
 console.log('PASS: PDF evidence image-region regression');
+const warrantySource=read('public/js/workspace/warranty-v573.js');
+vm.runInContext(warrantySource.slice(warrantySource.indexOf('function taWarrantyCategoryTriggers'),warrantySource.indexOf('function taWarrantyExpiry')),context);
+const warrantyCase=vm.runInContext(`(()=>{
+ const cat={name:'UPS',keywords:[],installation:true,replacement:false},disabled={...cat,installation:false},replacement={...cat,installation:false,replacement:true};
+ const fields={Subject:'UPS setup','Action Taken':'Connected UPS'};
+ const installed=taWarrantyEvidence(fields,fields,{mode:'INSTALLATION'},'UPS','TR-UPS');
+ const planned=taWarrantyEvidence({Subject:'UPS issue',Recommendation:'For replacement'},null,{mode:'DAMAGED'},'UPS','TR-UPS');
+ const replaced=taWarrantyEvidence({Subject:'UPS issue','Action Taken':'Replaced UPS'},null,{mode:'DAMAGED'},'UPS','TR-UPS');
+ const candidate=(id,location,start)=>({source:{category:'UPS',fileId:id,fingerprint:id},subject:'UPS',equipment:'UPS',location,start,triggers:['Installation']});
+ const a=candidate('a','T2 EXIT','2026-09-08'),b=candidate('b','T1 ENTRY','2026-02-01'),c=candidate('c','T2 EXIT','2025-02-01');
+ const eligible=taWarrantyRecoveryEntries([a,b,c],[b],[a]),groups=taWarrantyRecoveryGroups(eligible);
+ return {installation:taWarrantyCategoryTriggers(installed,cat)?.triggers,disabled:taWarrantyCategoryTriggers(installed,disabled),planned:taWarrantyCategoryTriggers(planned,replacement),replacement:taWarrantyCategoryTriggers(replaced,replacement)?.triggers,eligible:eligible.map(x=>[x.source.fileId,x.recoveryRejected]),folders:groups.map(x=>[x.location,x.years.map(y=>y.year)])};
+})()`,context);
+assert.deepEqual(JSON.parse(JSON.stringify(warrantyCase)),{installation:['Installation'],disabled:null,planned:null,replacement:['Replacement'],eligible:[['a',true],['c',false]],folders:[['T2 EXIT',['2026','2025']]]});
+console.log('PASS: Warranty recovery eligibility, Create Report mode, replacement triggers, duplicates and location/year folders');
 console.log('PASS: '+cases.length+' utility cases, '+number+' ordered CSS blocks, '+assets.length+' required offline assets, unchanged cloud runtime, bundle consistency and JavaScript syntax.');
