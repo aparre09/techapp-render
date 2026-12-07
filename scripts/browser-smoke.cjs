@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.19');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.20');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -104,11 +104,11 @@ const server=http.createServer((req,res)=>{
             const retained=workspace.value==='TEST-A',workspaceVisible=getComputedStyle(workspace.closest('.ta-workspace-site')).display!=='none',homeVisible=getComputedStyle(home.closest('.site-switcher')).display!=='none';
             const options=[...workspace.options].filter(o=>o.value).map(o=>o.value),noPlaceholder=workspace.options[0].hidden&&workspace.options[0].textContent==='';
             taSyncWorkspaceSites(true);
-            return {retained,workspaceVisible,homeVisible,options,noPlaceholder,followsHome:workspace.value==='TEST-B',noLabels:!document.querySelector('label[for="filter"],label[for="taWorkspaceSite"]')};
+            return {retained,workspaceVisible,homeVisible,options,noPlaceholder,followsHome:workspace.value==='TEST-B',labels:[...document.querySelectorAll('label[for="filter"],label[for="taWorkspaceSite"]')].map(l=>l.textContent)};
           }finally{sites=oldSites;home.replaceChildren(...oldOptions);home.value=oldValue;workspace.replaceChildren(...oldWorkspaceOptions);workspace.value=oldWorkspaceValue;taFolderNoticePaint();}
         });
-        assert.deepEqual(workspaceSite,{retained:true,workspaceVisible:true,homeVisible:true,options:['TEST-A','TEST-B'],noPlaceholder:true,followsHome:true,noLabels:true});
-        console.log('PASS: '+name+' Home and Workspace site lists retained without redundant labels.');
+        assert.deepEqual(workspaceSite,{retained:true,workspaceVisible:true,homeVisible:true,options:['TEST-A','TEST-B'],noPlaceholder:true,followsHome:true,labels:['Site','Site']});
+        console.log('PASS: '+name+' Home and Workspace site labels and lists retained without Select site placeholder.');
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
