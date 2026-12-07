@@ -36,12 +36,14 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.35');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.36');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
+        const bellLayout=await page.evaluate(()=>{const bell=$('taSmartBell'),profile=$('techAccountMenu');return {adjacent:bell.nextElementSibling===profile,label:bell.getAttribute('aria-label'),shortcut:!!document.querySelector('[data-workspace="notifications"],[data-home-workspace="notifications"]'),click:typeof bell.onclick};});
+        assert.deepEqual(bellLayout,{adjacent:true,label:'Smart Notifications',shortcut:false,click:'function'});
         const features=await page.evaluate(()=>{
           const make=(date,extra={})=>({date,verified:true,noIssue:false,equipmentCategory:'GP60',location:'T2 ENTRY',issue:'Communication failure',status:'Pending',...extra});
           const items=[make('2026-12-01'),make('2026-12-02'),make('2026-12-03'),make('2026-12-03'),make('2026-12-04',{mode:'INSTALLATION'}),make('2026-12-05',{noIssue:true}),make('2026-12-06',{location:'T1'})];
@@ -208,7 +210,7 @@ const server=http.createServer((req,res)=>{
           });
           assert.equal(layout.rootX,'hidden');assert.equal(layout.mainX,'hidden');assert.equal(layout.mainY,'auto');
           assert.ok(layout.scrollWidth<=layout.rootWidth+1,'APK root must not overflow horizontally');
-          assert.equal(layout.cards,8);assert.ok(layout.mainHeight>0,'Workspace needs a visible viewport');
+          assert.equal(layout.cards,7);assert.ok(layout.mainHeight>0,'Workspace needs a visible viewport');
           assert.ok(layout.mainScroll<=layout.mainHeight+2,'Workspace must not scroll when all cards fit');
           console.log('PASS: APK Workspace fits normal phone viewport without blank scrolling; horizontal root overflow locked.');
 
