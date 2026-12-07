@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.12');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.13');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -110,7 +110,7 @@ const server=http.createServer((req,res)=>{
           assert.equal(footer.querySelector('.ta-p7-report-button').textContent,'View report');
           assert.ok(![...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'));
           assert.ok(footer.contains(host.querySelector('.ta-p7-mobile-nav')));
-          menu.click();assert.deepEqual([...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent),['Edit Status','Edit Word','View report']);closeActionMenu();
+          menu.click();assert.deepEqual([...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent),['Edit Status','Edit Word']);closeActionMenu();
 
 
           if(mobile)host.querySelector('.ta-p7-mobile-nav button').click();
