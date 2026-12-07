@@ -97,9 +97,9 @@ function openTechnicalWordPicker(site){if(busy||nrWorking||!root||!sites.include
 $('nrUploadExisting').onclick=()=>openTechnicalWordPicker($('nrSite').value);
 $('nrExistingWord').addEventListener('cancel',()=>{technicalWordPickerSite='';technicalWordPickerOwner='';$('nrExistingWord').value='';});
 $('nrExistingWord').onchange=async()=>{const f=$('nrExistingWord').files[0],site=technicalWordPickerSite,owner=technicalWordPickerOwner;$('nrExistingWord').value='';technicalWordPickerSite='';technicalWordPickerOwner='';if(!f||busy||nrWorking||!owner||owner!==taOwner()||!sites.includes(site))return;
- if(!/\.docx$/i.test(f.name)){notice('Choose a Word DOCX report.','error');return;}
+ if(!/\.(docx|pdf)$/i.test(f.name)){notice('Choose a Word (.docx) or PDF (.pdf) report.','error');return;}
  const previous=queue;
- if(previous.length&&!await techConfirm({title:'Start a new upload?',message:'Replace the unfinished upload with the selected Word file? Only the unsaved review will be replaced. Saved reports and your original Word files will not change.',accept:'Start over',tone:'warning'}))return;
+ if(previous.length&&!await techConfirm({title:'Start a new upload?',message:'Replace the unfinished upload with the selected file? Only the unsaved review will be replaced. Saved reports and your original files will not change.',accept:'Start over',tone:'warning'}))return;
  if(busy||nrWorking||owner!==taOwner()||queue!==previous||!sites.includes(site))return;
  window.taDraftFlush?.(true);nrMessage('');showPage('import');await addFiles([f],site,'TECHNICAL-REPORT',previous);
 };
