@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.13');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.14');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -130,7 +130,7 @@ const server=http.createServer((req,res)=>{
         assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
         const previewReturn=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),preview=$('savedPreview');
-          const oldLibrary=library,oldOwner=taOwner;
+          const oldLibrary=library,oldOwner=taOwner,oldEdit=editLibraryWord;
           const report={path:'__pending_preview_test__.docx',name:'preview-test.docx',handle:{id:'preview-test',getFile:()=>Promise.reject(new Error('Test fixture'))}};
           try{
             library=[report];taOwner=()=> 'preview-test';
@@ -142,13 +142,13 @@ const server=http.createServer((req,res)=>{
             const bothOpen=dialog.open&&preview.open;
             $('savedPreviewClose').click();
             const retained=dialog.open&&!preview.open&&host.querySelector('.ta-p7-hero h3').textContent===before&&host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail');
-            return {bothOpen,retained};
-          }finally{if(preview.open)closeSavedPreview();if(dialog.open)dialog.close();library=oldLibrary;taOwner=oldOwner;}
+            editLibraryWord=()=>{$('wordEditor').showModal();};$('taPendingHeaderMenu').click();[...dialog.querySelectorAll('.action-menu [role="menuitem"]')].find(b=>b.textContent==='Edit Word').click();const editorOpened=dialog.open&&$('wordEditor').open;$('wordEditor').close();const editorRetained=dialog.open&&host.querySelector('.ta-p7-hero h3').textContent===before;return {bothOpen,retained,editorOpened,editorRetained};
+          }finally{if(preview.open)closeSavedPreview();if($('wordEditor').open)$('wordEditor').close();if(dialog.open)dialog.close();library=oldLibrary;taOwner=oldOwner;editLibraryWord=oldEdit;}
         });
-        assert.deepEqual(previewReturn,{bothOpen:true,retained:true});
+        assert.deepEqual(previewReturn,{bothOpen:true,retained:true,editorOpened:true,editorRetained:true});
         console.log('PASS: '+name+' pending report preview closes back to selected issue.');
         const analyticsReturn=await page.evaluate(async()=>{
-          const parent=$('taWorkspaceDialog'),preview=$('savedPreview'),oldLibrary=library,oldOwner=taOwner;
+          const parent=$('taWorkspaceDialog'),preview=$('savedPreview'),oldLibrary=library,oldOwner=taOwner,oldEdit=editLibraryWord;
           const report={path:'__analytics_preview_test__.docx',name:'analytics-preview.docx',handle:{id:'analytics-test',getFile:()=>Promise.reject(new Error('Test fixture'))}};
           try{
             library=[report];taOwner=()=> 'analytics-test';
@@ -162,11 +162,11 @@ const server=http.createServer((req,res)=>{
               [...trace.querySelectorAll('button')].find(b=>b.textContent==='View report').click();
               const allOpen=parent.open&&trace.open&&preview.open;
               $('savedPreviewClose').click();
-              results.push(allOpen&&parent.open&&trace.open&&!preview.open&&search.value==='UPS');
+              editLibraryWord=()=>{$('wordEditor').showModal();};[...trace.querySelectorAll('button')].find(b=>b.textContent==='Edit Word').click();const editorOpened=parent.open&&trace.open&&$('wordEditor').open;$('wordEditor').close();results.push(allOpen&&editorOpened&&parent.open&&trace.open&&!preview.open&&search.value==='UPS');
               await new Promise(resolve=>{trace.addEventListener('close',resolve,{once:true});trace.close();});
             }
             return results;
-          }finally{if(preview.open)closeSavedPreview();const t=$('taUnclassifiedTraceDialog');if(t?.open)t.close();if(parent.open)parent.close();library=oldLibrary;taOwner=oldOwner;}
+          }finally{if(preview.open)closeSavedPreview();const t=$('taUnclassifiedTraceDialog');if(t?.open)t.close();if($('wordEditor').open)$('wordEditor').close();if(parent.open)parent.close();library=oldLibrary;taOwner=oldOwner;editLibraryWord=oldEdit;}
         });
         assert.deepEqual(analyticsReturn,[true,true,true]);
         console.log('PASS: '+name+' analytics unclassified, review and status previews preserve report trace.');

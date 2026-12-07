@@ -45,7 +45,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  filter.append(searchBox,locationFilter);host.append(filter);
  const count=element('div',undefined,'ta-pending-v504-count');count.setAttribute('role','status');host.append(count);
  const currentReport=x=>{if(!valid()||owner!==taOwner()||busy||editSession)return null;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current)techToast('Report changed. Reopen Pending Issues and try again.','error');return current||null;};
- const openReport=(x,edit)=>{const current=currentReport(x);if(!current)return;if(edit){$('taWorkspaceDialog').close();void editLibraryWord(current);}else{closeActionMenu();if(!$('savedPreview').open)void showSavedPreview(current);}};
+ const openReport=(x,edit)=>{const current=currentReport(x);if(!current)return;closeActionMenu();if(edit){if(!$('wordEditor').open)void editLibraryWord(current);}else if(!$('savedPreview').open)void showSavedPreview(current);};
 
  const split=element('div',undefined,'ta-pending-v504 ta-p7-split'),left=element('section',undefined,'ta-p7-left'),listHead=element('div',undefined,'ta-p7-list-head'),list=element('div',undefined,'ta-p7-list'),detail=element('section',undefined,'ta-p7-detail');
  listHead.append(element('strong','Pending reports'));left.append(listHead,list);split.append(left,detail);host.append(split);
