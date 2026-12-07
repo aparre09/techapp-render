@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.25');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.26');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -70,6 +70,27 @@ const server=http.createServer((req,res)=>{
         assert.equal(modes.automatic,'INSTALLATION');assert.match(modes.reason,/completed installation/);
         assert.equal(modes.manual,'DAMAGED');assert.equal(modes.unknown,'');
         console.log('PASS: '+name+' upload mode inference, manual override and ambiguous fallback.');
+        const technicalIncident=await page.evaluate(()=>{
+          const page=document.querySelector('[data-page="new-report"]'),tech=$('nrTech'),daily=$('nrDaily'),shell=document.querySelector('.layout');
+          const saved={page:page.hidden,tech:tech.hidden,daily:daily.hidden,inert:shell.inert};
+          const location=$('nrPresets'),date=$('nrDate'),heading=tech.querySelector('.nr-incident-heading h3');
+          try{
+            shell.inert=false;page.hidden=false;tech.hidden=false;daily.hidden=true;
+            const sameField=location.parentElement===$('nrDateField')&&date.nextElementSibling===location;
+            const visible=getComputedStyle(location).display!=='none';
+            const headingText=heading.textContent;
+            const actions=['nrSubject','nrAction','nrSubjectGemini','nrSubjectGroq','ntPremadeOpen','ntPremadeSave','nrUploadExisting'].every(id=>tech.contains($(id)));
+            const gap=parseFloat(getComputedStyle(tech.querySelector('.nr-incident-details')).gap);
+            tech.hidden=true;daily.hidden=false;
+            const otherHidden=getComputedStyle(location).display==='none';
+            const dailyLocation=daily.contains($('ndLocationHost'));
+            return {sameField,visible,headingText,actions,gap,otherHidden,dailyLocation};
+          }finally{page.hidden=saved.page;tech.hidden=saved.tech;daily.hidden=saved.daily;shell.inert=saved.inert;}
+        });
+        assert.equal(technicalIncident.headingText,'Incident Details');
+        assert.ok(technicalIncident.sameField&&technicalIncident.visible&&technicalIncident.actions&&technicalIncident.otherHidden&&technicalIncident.dailyLocation);
+        assert.ok(technicalIncident.gap<=10,'Incident Details spacing must be compact');
+        console.log('PASS: '+name+' technical incident layout, location placement and unchanged Daily location.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
