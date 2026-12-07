@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.08');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.09');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -56,8 +56,20 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(home.order,['DAILY-REPORT','PMS','TECHNICAL-REPORT','WEEKLY-MONITORING']);
         assert.deepEqual(home.labels,['Total Reports','Needs Review','Pending']);
         assert.equal(home.badge,'Active');assert.equal(home.style,true);
-        assert.equal(home.columns.trim().split(/\s+/).length,2);
+        assert.ok(/^repeat\(2,/.test(home.columns)||home.columns.trim().split(/\s+/).length===2,'Home must have two columns');
         console.log('PASS: '+name+' Design 4 overview, folder order and responsive card grid.');
+        const modes=await page.evaluate(()=>{
+          const q={type:'TECHNICAL-REPORT',pdfValues:{subject:'UPS defective',action:'Installed a new UPS.'}};
+          upApplyDetectedMode(q,{},'',[]);
+          const automatic=q.mode,reason=upModeHint(q).textContent;
+          q.mode='DAMAGED';q.upModeManual=true;upApplyDetectedMode(q,{action:'Installed a new UPS.'});
+          const manual=q.mode;
+          const unknown={type:'TECHNICAL-REPORT'};upApplyDetectedMode(unknown,{subject:'UPS report'});
+          return {automatic,reason,manual,unknown:unknown.mode};
+        });
+        assert.equal(modes.automatic,'INSTALLATION');assert.match(modes.reason,/completed installation/);
+        assert.equal(modes.manual,'DAMAGED');assert.equal(modes.unknown,'');
+        console.log('PASS: '+name+' upload mode inference, manual override and ambiguous fallback.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
