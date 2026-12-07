@@ -145,6 +145,28 @@ function pdfReportPictureCategory(region,items,viewport){
 function pdfReportWholePage(region,viewport){
  return (region.right-region.left)>=viewport.width*.85&&(region.bottom-region.top)>=viewport.height*.85;
 }
+// Wide, shallow images at the very top/bottom are legacy report branding and signature strips.
+// Keep normal equipment photographs, even when near a page edge.
+function pdfReportPeripheralImage(region,viewport){
+ const w=region.right-region.left,h=region.bottom-region.top;
+ return (region.top<=viewport.height*.055&&region.bottom<=viewport.height*.13&&w/h>=2.3&&h<=viewport.height*.10)
+ ||(region.top>=viewport.height*.86&&region.bottom>=viewport.height*.94&&w/h>=3.5&&h<=viewport.height*.14);
+}
+// Map legacy PDF headings only. Original DOCX parsing is untouched.
+function pdfReportTextLines(items,regions,viewport){
+ const filtered=items.filter(item=>{
+  if(!item.str?.trim()||!item.transform)return true;
+  const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]),w=Math.abs(item.width||0);
+  // Text over the lower third of a photograph is an evidence caption, not a report field.
+  return !regions.some(r=>y>=r.top+(r.bottom-r.top)*.66&&y<=r.bottom+3&&x>=r.left-2&&x+w<=r.right+2);
+ });
+ const headings=[
+  [/^problem\s*\/\s*findings\s*[:：]?$/i,'Causes:'],
+  [/^troubleshooting\s*\/\s*testing conducted\s*[:：]?$/i,'Action Taken:'],
+  [/^assessment\s*[:：]?$/i,'Remarks:']
+ ];
+ return pdfWordLines(filtered).map(line=>headings.find(([pattern])=>pattern.test(line))?.[1]||line);
+}
 async function pdfReportImageCanvas(page,region){
  let source=region.source;
  if(typeof source==='string'){
@@ -190,11 +212,15 @@ async function pdfWordBuild(f,{reportUpload=false}={}){
    notice('Preparing Word document · page '+i+' / '+doc.numPages+'…');
    const page=await doc.getPage(i);
    try{
-    const content=await page.getTextContent(),lines=pdfWordLines(content.items),characters=lines.join('').trim().length;
+    const content=await page.getTextContent();
+    const base=reportUpload?page.getViewport({scale:1}):null,allRegions=reportUpload?pdfReportImageRegions(lib.OPS,await page.getOperatorList(),base):[];
+    if(reportUpload)skippedPageImages+=allRegions.filter(r=>pdfReportWholePage(r,base)).length;
+    const regions=reportUpload?allRegions.filter(r=>!pdfReportWholePage(r,base)&&!pdfReportPeripheralImage(r,base)).map(r=>({...r,category:pdfReportPictureCategory(r,content.items,base)})).filter(r=>r.category!=='signature'):[];
+    const lines=reportUpload?pdfReportTextLines(content.items,regions,base):pdfWordLines(content.items),characters=lines.join('').trim().length;
     if(i>1)body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
     if(characters>0){charCount+=characters;if(charCount>1000000)throw Error('PDF text exceeds the conversion limit.');body.push(...lines.map(p));textPages++;}
      if(reportUpload){
-      const base=page.getViewport({scale:1}),allRegions=pdfReportImageRegions(lib.OPS,await page.getOperatorList(),base);skippedPageImages+=allRegions.filter(r=>pdfReportWholePage(r,base)).length;const regions=allRegions.filter(r=>!pdfReportWholePage(r,base)).map(r=>({...r,category:pdfReportPictureCategory(r,content.items,base)})).filter(r=>r.category!=='signature');
+
       if(regions.length){
        if(evidenceCount+regions.length>40)throw Error('This PDF contains more than 40 report pictures. Split the file before uploading.');
        for(const region of regions){
