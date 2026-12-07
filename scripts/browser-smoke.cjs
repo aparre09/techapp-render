@@ -35,9 +35,29 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v5.96');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.03');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
+        const pendingLayout=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
+          const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
+          taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,rows,'MCIA',3,'test',()=>false);
+          const list=()=>[...host.querySelectorAll('.ta-p7-item')],visible=el=>getComputedStyle(el).display!=='none';
+          const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
+          list()[1].click();
+          const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
+          if(mobile)host.querySelector('.ta-p7-mobile-nav button').click();
+          const backVisible=visible(host.querySelector('.ta-p7-left'));
+          const filter=host.querySelector('.ta-pending-filter select');filter.value='T2 EXIT';filter.dispatchEvent(new Event('change'));
+          const filtered=list().length,filteredTitle=host.querySelector('.ta-p7-hero h3').textContent;
+          const search=host.querySelector('#taPendingSearch');search.value='no matching item';search.dispatchEvent(new Event('input'));const empty=list().length;
+          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty};
+        });
+        assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);
+        assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
+        assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
+        assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
+        console.log('PASS: '+name+' Pending Issues split view, counts, selection, back, location and search filters.');
         await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
         await page.waitForFunction(async()=>{
           const worker=navigator.serviceWorker.controller;
