@@ -446,4 +446,21 @@ taHomeCommandControls();
  },true);
 })();
 </script>
-<link rel="stylesheet" href="/css/ordered-15-v570.css?v=588"></body></html>
+<link rel="stylesheet" href="/css/ordered-15-v570.css?v=588"><script id="techapp-android-interface-zoom">
+(function(){
+ const android=/Android/i.test(navigator.userAgent);
+ const installed=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||/^android-app:\/\/com\.techapp\.launcher(?:\/|$)/i.test(document.referrer);
+ if(!android||!installed)return;
+ const style=document.createElement('style');
+ style.textContent='html.ta-android-zoom-lock,html.ta-android-zoom-lock body,html.ta-android-zoom-lock body *{touch-action:pan-x pan-y!important}';
+ document.head.appendChild(style);
+ const root=document.documentElement;
+ const preview=()=>{const saved=document.getElementById('savedPreview'),editor=document.getElementById('wordEditor'),pane=document.getElementById('editorPreviewPane');return !!(saved?.open||(editor?.open&&pane&&!pane.hidden&&pane.getClientRects().length));};
+ const update=()=>root.classList.toggle('ta-android-zoom-lock',!preview());
+ const observer=new MutationObserver(update);
+ for(const id of ['savedPreview','wordEditor','editorPreviewPane']){const el=document.getElementById(id);if(el)observer.observe(el,{attributes:true,attributeFilter:['open','hidden','class','style']});}
+ document.addEventListener('touchstart',update,{capture:true,passive:true});
+ update();
+})();
+</script>
+</body></html>
