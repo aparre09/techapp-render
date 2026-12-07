@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.27');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.28');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -103,6 +103,22 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(technicalIncident.order,['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks']);
         assert.ok(technicalIncident.combined&&technicalIncident.separatePictures&&technicalIncident.subjectFirst&&technicalIncident.unique&&technicalIncident.causesHidden&&technicalIncident.causesVisible,'Unified incident fields, conditional Causes and separate pictures');
         console.log('PASS: '+name+' technical incident layout, location placement and unchanged Daily location.');
+        const modeValidation=await page.evaluate(()=>{
+          const type=$('nrType'),mode=$('nrMode'),group=$('nrMobileModes'),oldType=type.value,oldMode=mode.value,oldMessage=$('nrMessage').textContent;
+          try{
+            type.value='TECHNICAL-REPORT';mode.value='';mode.setAttribute('aria-invalid','false');nrModeIndicator();
+            const quiet=mode.getAttribute('aria-invalid')==='false'&&group.getAttribute('aria-invalid')==='false'&&!$('nrModeRequired');
+            const blocked=nrRequireMode()===false;
+            const single=mode.getAttribute('aria-invalid')==='true'&&group.getAttribute('aria-invalid')==='true'&&$('nrMessage').textContent===''&&[...document.querySelectorAll('.tech-toast')].filter(n=>n.dataset.message==='Select a report mode.').length===1;
+            nrRequireMode();const dedup=[...document.querySelectorAll('.tech-toast')].filter(n=>n.dataset.message==='Select a report mode.').length===1;
+            mode.value='INSTALLATION';nrModeIndicator();
+            const cleared=mode.getAttribute('aria-invalid')==='false'&&group.getAttribute('aria-invalid')==='false'&&![...document.querySelectorAll('.tech-toast')].some(n=>n.dataset.message==='Select a report mode.')&&nrRequireMode();
+            mode.value='DAMAGED';nrModeIndicator();const troubleshoot=nrRequireMode();
+            return {quiet,blocked,single,dedup,cleared,troubleshoot};
+          }finally{type.value=oldType;mode.value=oldMode;nrModeIndicator();$('nrMessage').textContent=oldMessage;}
+        });
+        assert.deepEqual(modeValidation,{quiet:true,blocked:true,single:true,dedup:true,cleared:true,troubleshoot:true});
+        console.log('PASS: '+name+' mode validation is quiet before action, blocks missing mode and clears a single notification.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
