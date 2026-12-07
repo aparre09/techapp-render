@@ -9,15 +9,10 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 execFileSync(process.execPath, ['scripts/build-app.cjs', '--check'], {cwd:root,stdio:'inherit'});
 const html = read('public/index.html');
 const baseline = 'bace6a9491b8dc1c26a6eea8f9754d21ffd037cb';
-try {
-  execFileSync('git',['cat-file','-e',baseline+':public/cloud.js'],{cwd:root,stdio:'ignore'});
-  execFileSync('git',['cat-file','-e',baseline+':public/index.html'],{cwd:root,stdio:'ignore'});
-} catch {
-  execFileSync('git',['fetch','--no-tags','--depth=1','origin','refs/heads/backup/v5.69-pre-modularization'],{cwd:root,stdio:'inherit'});
-}
-const old = p => execFileSync('git',['show',baseline+':'+p],{cwd:root,encoding:'utf8',maxBuffer:10*1024*1024});
-assert.equal(read('public/cloud.js'),old('public/cloud.js'),'Cloud runtime changed');
-const originalStyles = [...old('public/index.html').matchAll(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi)];
+const reference = JSON.parse(read('scripts/regression-baseline-v569.json'));
+assert.equal(reference.baseline,baseline,'Baseline identity');
+assert.equal(read('public/cloud.js'),reference.cloud,'Cloud runtime changed');
+const originalStyles = reference.styles.map(style => [null,null,style]);
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {
