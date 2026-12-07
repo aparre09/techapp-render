@@ -59,10 +59,10 @@ async function ntExtract(f){
  return ntNormalize(p);
 }
 function ntFormValues(){const mode=$('nrMode').value;return ntNormalize({mode,subject:$('nrSubject').value,causes:mode==='INSTALLATION'?'':$('nrCauses').value,action:$('nrAction').value,recommendation:$('nrRecommendation').value,status:$('nrStatus').value,remarks:$('nrRemarks').value});}
-async function ntApply(p){
+async function ntApply(p,fromSuggestion=false){
  if(nrFormBlocked()||$('nrType').value!=='TECHNICAL-REPORT'||$('nrSite').value!==ntSite)return;
  const selectedMode=$('nrMode').value,presetMode=ntPresetMode(p);if(!nrModeValid()){nrMessage('Select Installation or Troubleshoot before applying a premade.',true);return false;}if(presetMode&&presetMode!==selectedMode){techToast('This preset belongs to '+ntModeLabel(presetMode)+'. Select that mode first.','error');return false;}
- const site=ntSite,current=ntFormValues(),conflict=!!$('nrStatus').value||NT_FIELDS.some(k=>current[k]&&current[k]!==p[k]);
+ const site=ntSite,current=ntFormValues(),conflict=!!$('nrStatus').value||NT_FIELDS.some(k=>(!fromSuggestion||k!=='subject')&&current[k]&&current[k]!==p[k]);
  if(conflict&&!await techConfirm({title:'Apply premade subject?',message:'Replace the current subject and report details with this saved preset? Status will remain unselected. Review the action before creating a new report.',accept:'Apply',tone:'warning'}))return;
  if(site!==$('nrSite').value||$('nrType').value!=='TECHNICAL-REPORT'||$('nrMode').value!==selectedMode)return;
  $('nrSubject').value=p.subject;$('nrCauses').value=selectedMode==='INSTALLATION'?'':p.causes;$('nrAction').value=p.action;$('nrRecommendation').value=p.recommendation;$('nrRemarks').value=p.remarks;ndSetStatus($('nrStatus'),'');ntRememberApplied(p);
