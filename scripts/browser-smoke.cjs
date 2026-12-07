@@ -105,12 +105,8 @@ const server=http.createServer((req,res)=>{
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const menu=$('taPendingHeaderMenu'),footer=host.querySelector('.ta-p7-commands');
-          assert.equal(menu.nextElementSibling,$('taWorkspaceClose'));
-          assert.equal(visible(menu),true);
-          assert.equal(footer.querySelector('.ta-p7-report-button').textContent,'View report');
-          assert.ok(![...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'));
-          assert.ok(footer.contains(host.querySelector('.ta-p7-mobile-nav')));
-          menu.click();assert.deepEqual([...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent),['Edit Status','Edit Word']);closeActionMenu();
+          const menuLayout={besideClose:menu.nextElementSibling===$('taWorkspaceClose'),visible:visible(menu),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,hasEdit:[...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'),containsNav:footer.contains(host.querySelector('.ta-p7-mobile-nav'))};
+          menu.click();menuLayout.items=[...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent);closeActionMenu();
 
 
           if(mobile)host.querySelector('.ta-p7-mobile-nav button').click();
@@ -121,8 +117,9 @@ const server=http.createServer((req,res)=>{
           const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),overview=title.querySelector('button.ta-wc-overview-button');
           const header=title.textContent,siteHidden=subtitle.textContent==='',duplicateHeading=!!host.querySelector('.ta-p7-heading');
           overview.click();const reset=list().length;
-          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset};
+          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
+        assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'View report',hasEdit:false,containsNav:true,items:['Edit Status','Edit Word']});
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
