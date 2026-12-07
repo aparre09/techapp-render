@@ -123,3 +123,28 @@ function upNormalizeServiceDate(raw){
  if(dt.getUTCFullYear()!==+y||dt.getUTCMonth()!==+m-1||dt.getUTCDate()!==+d)return '';
  return String(m).padStart(2,'0')+'/'+String(d).padStart(2,'0')+'/'+y;
 }
+
+
+/* Infer report mode from labeled report text, never from the filename alone. */
+function upDetectMode(values={},stored='',duplicates=[]){
+ const explicit=upMode(stored)||(!duplicates.includes('mode')?upMode(values.mode):'');
+ if(explicit)return {mode:explicit,basis:'Mode recorded in the uploaded document.'};
+ if(duplicates.includes('mode'))return {mode:'',basis:'Conflicting mode fields. Select the correct mode manually.'};
+ const clauses=value=>String(value||'').normalize('NFKC').toLowerCase().split(/[\n;.!?]+/).map(x=>x.trim()).filter(Boolean);
+ const planned=/\b(?:not yet|not been|not installed|not replaced|never|unable to|failed to|could not|cannot|did not|was not|were not|is not|are not|pending|awaiting|scheduled|planned|proposed|recommend(?:ed|ation)?|request(?:ed)?|required|requires?|need(?:s|ed)? to|to be|will|shall|should|would|must|for (?:installation|replacement))\b/i;
+ const completed=/\b(?:installed|replaced|commissioned|installation (?:was |is |has been )?(?:completed|successful)|replacement (?:was |is |has been )?(?:completed|successful)|completed (?:the )?(?:installation|replacement)|newly installed)\b/i;
+ const diagnostic=/\b(?:troubleshoot(?:ing|ed)?|diagnos(?:ed|is|tic)|investigat(?:ed|ion)|repaired|rectified|restored|reset|rebooted|resolved|adjusted|cleaned|reconnected|loose|faulty|defective|malfunction(?:ing)?|damaged|failure|failed|offline|unresponsive|not (?:responding|working|printing|scanning|detecting|operating|functioning)|no (?:power|response|connection)|intermittent|error|jammed|stuck)\b/i;
+ const replacementPlanned=/\b(?:install(?:ation|ed|ing)?|replac(?:e|ement|ed|ing)|commission(?:ing|ed)?)\b/i;
+ const fields=['action','remarks','subject','causes','recommendation'];
+ const safe=key=>duplicates.includes(key)?[]:clauses(values[key]);
+ for(const key of ['action','remarks']){
+  if(safe(key).some(x=>completed.test(x)&&!planned.test(x)))return {mode:'INSTALLATION',basis:(key==='action'?'Action Taken':'Remarks')+': completed installation or replacement detected.'};
+ }
+ if(safe('subject').some(x=>completed.test(x)&&!planned.test(x)))return {mode:'INSTALLATION',basis:'Subject describes a completed installation or replacement.'};
+ for(const key of ['action','causes','subject','remarks']){
+  if(safe(key).some(x=>diagnostic.test(x)||planned.test(x)&&replacementPlanned.test(x)))return {mode:'DAMAGED',basis:({action:'Action Taken',causes:'Causes',subject:'Subject',remarks:'Remarks'})[key]+': troubleshooting or incomplete replacement detected.'};
+ }
+ if(safe('recommendation').some(x=>replacementPlanned.test(x))&&safe('causes').some(x=>!/^[-–—\s]*$|^(?:n\/?a|none|nil|not applicable|unknown)$/i.test(x)))return {mode:'DAMAGED',basis:'Causes and replacement recommendation detected; no completed installation found.'};
+ if(safe('subject').some(x=>/\b(?:installation|commissioning|replacement)\b/i.test(x)&&!planned.test(x))&&safe('action').some(x=>/\b(?:tested|configured|verified|activated|operational)\b/i.test(x)&&!planned.test(x)))return {mode:'INSTALLATION',basis:'Installation subject and completed verification action detected.'};
+ return {mode:'',basis:fields.some(k=>safe(k).length)?'Mode could not be confidently determined. Select it manually.':'No readable report details for mode detection. Select it manually.'};
+}
