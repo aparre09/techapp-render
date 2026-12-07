@@ -172,15 +172,15 @@ async function taWorkspaceWarranty(){
  function renderRecovery(){
   const menu=$('taAnalyticsMenu'),back=$('taAnalyticsBack');menu.hidden=true;menu.open=false;back.hidden=false;
   $('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();menu.parentElement.querySelector('.ta-wc-header-tabs')?.remove();
-  back.onclick=()=>{if(valid()&&!working){recoveryOpen=false;render();}};
+  const returnToWarranty=()=>{if(valid()&&!working&&!busy){recoveryOpen=false;render();}};back.onclick=returnToWarranty;
   const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only saved Technical Reports matching enabled Warranty Category List installation or replacement triggers appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
-  const intro=element('div',undefined,'ta-warranty-recovery-intro'),help=element('details',undefined,'ta-warranty-recovery-help'),helpLabel=element('summary','ⓘ');helpLabel.setAttribute('aria-label','Warranty eligibility information');help.append(helpLabel,description);intro.append(title,help);section.append(intro);
+  section.taCanReturn=()=>!working&&!busy;const intro=element('div',undefined,'ta-warranty-recovery-intro'),help=element('details',undefined,'ta-warranty-recovery-help'),helpLabel=element('summary','ⓘ');helpLabel.setAttribute('aria-label','Warranty eligibility information');help.append(helpLabel,description);intro.append(title,help);section.append(intro);
   const toolbar=element('div',undefined,'ta-wc-toolbar'),search=element('input'),filter=element('select'),list=element('div',undefined,'ta-warranty-list');
   search.type='search';search.placeholder='Search report, equipment or location';search.setAttribute('aria-label','Search eligible warranty files');search.value=recoverySearch;
   for(const [value,label] of [['rejected','Rejected files'],['all','All eligible files']])filter.add(new Option(label,value));
   filter.value=recoveryFilter;filter.setAttribute('aria-label','Warranty file filter');
   const refresh=button('Rescan',()=>void scan());refresh.disabled=scanning||working;
-  const searchWrap=element('div',undefined,'ta-warranty-recovery-search');const searchIcon=element('span','⌕');searchIcon.setAttribute('aria-hidden','true');searchWrap.append(searchIcon,search);toolbar.append(searchWrap,filter,refresh);section.append(toolbar,list);const footer=element('footer',undefined,'ta-warranty-recovery-footer'),backButton=button('← Back',()=>back.click()),closeButton=button('Close',()=>$('taWorkspaceClose').click(),'primary');footer.append(backButton,closeButton);host.append(section,footer);
+  const searchWrap=element('div',undefined,'ta-warranty-recovery-search');const searchIcon=element('span',undefined,'ta-warranty-search-icon');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';searchWrap.append(searchIcon,search);toolbar.append(searchWrap,filter,refresh);section.append(toolbar,list);const footer=element('footer',undefined,'ta-warranty-recovery-footer'),backButton=button('← Back',returnToWarranty),closeButton=button('Close',returnToWarranty,'primary');footer.append(backButton,closeButton);host.append(section,footer);
   function draw(){
    list.replaceChildren();
    if(scanning){const status=element('p','Scanning eligible Technical Reports…','ta-warranty-muted');status.id='taWarrantyScanStatus';status.setAttribute('role','status');list.append(status);return;}
@@ -195,8 +195,8 @@ async function taWorkspaceWarranty(){
      const yearFolder=element('details',undefined,'ta-warranty-recovery-year'),yearHead=element('summary',year.year+' ('+year.entries.length+')');yearFolder.open=!!q||group.years.length===1;yearFolder.append(yearHead);
      for(const c of year.entries){
       const card=element('article',undefined,'ta-warranty-card'),left=element('div',undefined,'ta-warranty-info'),actions=element('div',undefined,'ta-warranty-actions');
-      card.title=c.source.name;left.append(element('strong',c.subject),element('span',[c.equipment,c.start&&formatDate(c.start),c.triggers.join(' / ')].filter(Boolean).join(' · '),'ta-warranty-trigger-label'),element('span',c.recoveryRejected?'Previously rejected':'Already pending',c.recoveryRejected?'ta-warranty-recovery-rejected':'ta-warranty-muted'));
-      const locate=button('Locate file',()=>taWarrantyLocate(site,c.source),'ta-warranty-reference');
+      card.title=c.source.name;card.classList.add('ta-warranty-recovery-report');left.append(element('strong',c.subject),element('span',[c.equipment,c.start&&formatDate(c.start),c.triggers.join(' / ')].filter(Boolean).join(' · '),'ta-warranty-trigger-label'),element('span',c.recoveryRejected?'Previously rejected':'Already pending',c.recoveryRejected?'ta-warranty-recovery-rejected':'ta-warranty-muted'));
+      const view=button('View Report',()=>{if(valid()&&recoveryOpen)taWarrantyViewReport(site,c.source);},'ta-warranty-recovery-view');
       const add=button(c.recoveryRejected?'Add to Pending':'Pending',async()=>{
        if(!valid()||locked()||scanning||!c.recoveryRejected)return;
        if(!await techConfirm({title:'Return file to warranty?',message:'Return '+c.subject+' · '+c.equipment+' to Pending warranty review? The original report remains unchanged.',accept:'Add to Pending'})||!valid()||locked()||scanning)return;
@@ -211,7 +211,7 @@ async function taWorkspaceWarranty(){
         if(valid()){recoveryOpen=false;tab='pending';searchQuery='';showAll=false;render();techToast('File returned to Pending warranty review.','ok');void scan();}
        }catch(e){showError(e);}
       },'primary');
-      add.disabled=locked()||!c.recoveryRejected;actions.append(locate,add);card.append(left,actions);yearFolder.append(card);
+      add.disabled=locked()||!c.recoveryRejected;actions.append(view,add);card.append(left,actions);yearFolder.append(card);
      }folder.append(yearFolder);
     }list.append(folder);
    }
