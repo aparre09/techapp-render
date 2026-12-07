@@ -26,7 +26,7 @@ $('ndIssue').addEventListener('input',()=>{if($('ndIssue').value.trim()){if(nrUn
 $('ndPresetIssue').addEventListener('input',()=>{if($('ndPresetIssue').value.trim())return;$('ndPresetEquipmentCategory').value='';const fields=Object.fromEntries(Object.entries(ndPresetFields).map(([k,ids])=>[k,$(ids[1])]));if(ndClearIssueDetails(fields))ndPresetMessage('Issue cleared. Action Taken, Remarks and Recommendation cleared.');});
 // Search the active site's saved presets as the report author types.
 // Stable, session-scoped autocomplete; one cloud read per open panel.
-function ndStableSuggestions({input,list,context,active,applied,use,headingText='Premade Issues',fieldName='issue',dialogId='ndPresetDialog',load=async now=>ndPresetRead(await now.storage.getDirectoryHandle(now.site)),eligible=()=>true,score=taSmartScore,headingFor=()=>headingText,preview=p=>p.action,focusRefresh=false}){
+function ndStableSuggestions({input,list,context,active,applied,use,headingText='Premade Issues',fieldName='issue',dialogId='ndPresetDialog',load=async now=>ndPresetRead(await now.storage.getDirectoryHandle(now.site)),eligible=()=>true,score=(query,issue)=>taSmartScore(query,issue),headingFor=()=>headingText,preview=p=>p.action,focusRefresh=false}){
  let epoch=0,timer=null,rows=null,matches=[],index=-1,opened=false,selecting=false,loading=false,failed=false,scope=null;
  const heading=element('div',undefined,'nd-suggest-title'),title=element('span',headingText),count=element('span',''),body=element('div',undefined,'nd-suggest-scroll'),footer=element('div','Select a suggestion to populate report details.','nd-suggest-footer');
  heading.append(title,count);list.replaceChildren(heading,body,footer);list.classList.add('nd-stable-suggest');list.hidden=true;

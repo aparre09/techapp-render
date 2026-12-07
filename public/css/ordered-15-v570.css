@@ -400,7 +400,7 @@ html select.ta-status-color-dropdown[aria-invalid="true"]{border-color:#b42318}
 
 /* Original stylesheet 174: techapp-warranty-review-v563 */
 
-#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:10px}
+#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:10px}
 #taWorkspaceBody .ta-warranty-review-tabs button{font-size:12px;min-width:0;padding:9px 5px;white-space:normal}
 #taWorkspaceBody .ta-warranty-review-tabs button[aria-pressed=true]{background:#20344f;color:white;border-color:#20344f}
 #taWorkspaceBody .ta-warranty-scan-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}

@@ -12,7 +12,7 @@ const baseline = 'bace6a9491b8dc1c26a6eea8f9754d21ffd037cb';
 const reference = JSON.parse(read('scripts/regression-baseline-v569.json'));
 assert.equal(reference.baseline,baseline,'Baseline identity');
 assert.equal(read('public/cloud.js'),reference.cloud,'Cloud runtime changed');
-const originalStyles = reference.styles.map(style => [null,null,style]);
+const originalStyles = reference.styles.map(style => [null,null,style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,')]);
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {
