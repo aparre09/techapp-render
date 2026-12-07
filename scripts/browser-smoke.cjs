@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.10');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.11');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -139,6 +139,30 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(previewReturn,{bothOpen:true,retained:true});
         console.log('PASS: '+name+' pending report preview closes back to selected issue.');
+        const analyticsReturn=await page.evaluate(async()=>{
+          const parent=$('taWorkspaceDialog'),preview=$('savedPreview'),oldLibrary=library,oldOwner=taOwner;
+          const report={path:'__analytics_preview_test__.docx',name:'analytics-preview.docx',handle:{id:'analytics-test',getFile:()=>Promise.reject(new Error('Test fixture'))}};
+          try{
+            library=[report];taOwner=()=> 'analytics-test';
+            const host=taWorkspaceOpen('Equipment Analytics','MCIA');
+            const item={r:report,type:'TECHNICAL-REPORT',issue:'UPS defect',location:'T2',date:'2026-12-07',equipment:'UNCLASSIFIED',status:'Pending',verified:false};
+            const results=[];
+            for(const [review,status] of [[false,''],[true,''],[false,'Pending']]){
+              taOpenUnclassifiedTrace([item],'MCIA','2026','12',review,status);
+              const trace=$('taUnclassifiedTraceDialog'),search=trace.querySelector('input');
+              search.value='UPS';search.dispatchEvent(new Event('input'));
+              [...trace.querySelectorAll('button')].find(b=>b.textContent==='View report').click();
+              const allOpen=parent.open&&trace.open&&preview.open;
+              $('savedPreviewClose').click();
+              results.push(allOpen&&parent.open&&trace.open&&!preview.open&&search.value==='UPS');
+              await new Promise(resolve=>{trace.addEventListener('close',resolve,{once:true});trace.close();});
+            }
+            return results;
+          }finally{if(preview.open)closeSavedPreview();const t=$('taUnclassifiedTraceDialog');if(t?.open)t.close();if(parent.open)parent.close();library=oldLibrary;taOwner=oldOwner;}
+        });
+        assert.deepEqual(analyticsReturn,[true,true,true]);
+        console.log('PASS: '+name+' analytics unclassified, review and status previews preserve report trace.');
+
         const analyticsHeader=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
           taRenderAnalytics(host,[],'MCIA');
