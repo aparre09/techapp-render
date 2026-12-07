@@ -21,7 +21,18 @@ const originalStyles = reference.styles.map(style => [null,null,style.replace('#
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {
-  const source = read('public'+link[1].split('?')[0]).split('\n/* Warranty Center overrides */')[0];
+  const cssPath=link[1].split('?')[0];
+  let source=read('public'+cssPath).split('\n/* Warranty Center overrides */')[0];
+  if(cssPath==='/css/ordered-14-v570.css'){
+    // The approved report library refresh is appended after original stylesheet 158.
+    // Verify the entire reviewed file before isolating its historical fragment.
+    const css=read('public'+cssPath);
+    const blob=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(css)+'\0').update(css).digest('hex');
+    assert.equal(blob,'ab4fe657c0f748eb323b54d57cddf12827385dc3','Report library CSS changed since reviewed refresh');
+    const marker='\n\n\n/* Approved report library visual refresh: presentation only. */';
+    assert.ok(source.includes(marker),'Expected reviewed CSS appendix');
+    source=source.split(marker)[0];
+  }
   const fragments = [...source.matchAll(/\/\* Original stylesheet (\d+)(?:: [^*]*)? \*\/\n([\s\S]*?)(?=\n\n\/\* Original stylesheet \d+|$)/g)];
   for (const fragment of fragments) {
     assert.equal(Number(fragment[1]),++number,'CSS order');
