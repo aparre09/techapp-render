@@ -36,12 +36,22 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.32');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.33');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
+        const indexed=await page.evaluate(async()=>{
+          const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
+          try{taOwner=()=>owner;const file=await nrBuild({type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'UPS defective',action:'',status:'Pending',remarks:'',recommendation:'Check UPS'}, {},null,null);
+          const r={path:'MCIA/2026/12/DAILY-REPORT/smoke-'+Date.now()+'.docx',name:'smoke.docx',modified:1,handle:{id:'smoke',getFile:async()=>{reads++;return file;}}};
+          const a=await Promise.all([taReadAnalyticsReport(r,owner),taReadAnalyticsReport(r,owner,true)]);taAnalyticsReadCache.clear();const b=await taReadAnalyticsReport(r,owner);const reused=reads;
+          await taReadAnalyticsReport({...r,modified:2},owner);return {reused,reads,status:b.fields.Status,warranty:!!a[1].rawFields};
+          }finally{taOwner=oldOwner;taAnalyticsReadCache.clear();}
+        });
+        assert.deepEqual(indexed,{reused:1,reads:2,status:'Pending',warranty:true});
+        console.log('PASS: '+name+' persistent revision-aware report index.');
         const home=await page.evaluate(()=>{
           const host=$('categoryCards'),overview=$('taHomeOverview'),badge=$('taHomeSelectedBadge'),info=$('siteInfo');
           const old=info.hidden, oldOverview=overview.hidden, oldCards=[...host.children];
