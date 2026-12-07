@@ -22,6 +22,18 @@ function upParseLines(lines){
  if(distinct.length===1){values.date=distinct[0];found.add('date');duplicates.delete('date');}
  else if(distinct.length>1){duplicates.add('date');}
  else if(values.date){const normalized=upNormalizeServiceDate(values.date);if(normalized)values.date=normalized;}
+ // PDF text layers sometimes omit punctuation or split a label across lines.
+ const pdfLocations=[];
+ for(let i=0;i<lines.length;i++){
+  const line=String(lines[i]).normalize('NFKC').trim();
+  const match=line.match(/^(?:site\s+location(?:\s+name)?|location(?:\s+name|\s+of\s+(?:service|incident))?)\b\s*[:：=–—-]?\s*(.*)$/i);
+  if(!match)continue;
+  const candidate=(match[1].trim()||String(lines[i+1]||'').trim()).split(/\s+(?=(?:subject|date of service|issue|action taken|status|remarks|recommendation|company|branch)\s*[:：])/i)[0].trim();
+  if(candidate&&!labels.some(([,re])=>re.test(candidate)))pdfLocations.push(candidate);
+ }
+ const distinctLocations=[...new Map(pdfLocations.map(v=>[upLocationKey(upLocationTokens(v)),v])).values()];
+ if(distinctLocations.length===1){values.location=distinctLocations[0];found.add('location');duplicates.delete('location');}
+ else if(distinctLocations.length>1){duplicates.add('location');locationValues.push(...distinctLocations);}
  if(values.location)locationValues.unshift(values.location);
  for(const key of duplicates){delete values[key];found.delete(key);}
  return {values,found:[...found],duplicates:[...duplicates],locationValues:[...new Set(locationValues)]};
