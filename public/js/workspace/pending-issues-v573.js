@@ -36,11 +36,14 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unread reports',skipped,'unread']]){
  const card=element('div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));stats.append(card);}
  overview.append(stats);host.append(overview);
+ const ages=element('section',undefined,'ta-eq-panel ta-age-panel'),ageGrid=element('div',undefined,'ta-age-grid');ages.append(element('h3','Pending issue aging'),ageGrid);host.append(ages);
+ let ageFilter='';
  const filter=element('div',undefined,'ta-pending-filter ta-pending-v504-filter'),search=element('input',undefined,'ta-pending-search');
  search.type='search';search.id='taPendingSearch';search.placeholder='Search pending issues…';search.setAttribute('aria-label','Search pending issues');search.autocomplete='off';
  const searchBox=element('div',undefined,'ta-pending-searchbox'),searchIcon=element('span',undefined,'ta-pending-search-icon');searchIcon.setAttribute('aria-hidden','true');searchIcon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';searchBox.append(searchIcon,search);
  const locationFilter=element('select');locationFilter.setAttribute('aria-label','Filter pending issues by location');locationFilter.append(new Option('All locations',''));for(const loc of [...new Set(pending.map(x=>x.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})))locationFilter.append(new Option(loc,loc));
  filter.append(searchBox,locationFilter);host.append(filter);
+ for(const [value,label] of [['','All ages'],...TA_AGE_BUCKETS]){const n=value?pending.filter(x=>taAgeBucket(x.date)===value).length:pending.length;const b=taWorkspaceButton(label+' · '+n,()=>{ageFilter=value;mobileDetail=false;render();});b.dataset.age=value;b.setAttribute('aria-pressed',String(value===''));ageGrid.append(b);}
  const count=element('div',undefined,'ta-pending-v504-count');count.setAttribute('role','status');host.append(count);
  const currentReport=x=>{if(!valid()||owner!==taOwner()||busy||editSession)return null;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current)techToast('Report changed. Reopen Pending Issues and try again.','error');return current||null;};
  const openReport=(x,edit)=>{const current=currentReport(x);if(!current)return;closeActionMenu();if(edit){if(!$('wordEditor').open)void editLibraryWord(current);}else if(!$('savedPreview').open)void showSavedPreview(current);};
@@ -55,7 +58,8 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
  const render=(focusDetail=false)=>{
   if(actionAnchor?.closest('.ta-pending-v504')||actionAnchor?.id==='taPendingHeaderMenu')closeActionMenu();$('taPendingHeaderMenu')?.remove();
-  const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value));
+  const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value)&&(!ageFilter||taAgeBucket(x.date)===ageFilter));
+  for(const b of ageGrid.children)b.setAttribute('aria-pressed',String(b.dataset.age===ageFilter));
   if(!visible.includes(selected)){selected=visible[0]||null;mobileDetail=false;}
   split.classList.toggle('ta-p7-mobile-detail',mobileDetail&&!!selected);
   count.textContent=visible.length+' pending issue'+(visible.length===1?'':'s')+(visible.length!==pending.length?' of '+pending.length:'');
@@ -65,19 +69,19 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
   for(const x of visible){
    const item=button('',()=>{selected=x;mobileDetail=true;render(true);},'ta-p7-item');item.setAttribute('aria-pressed',String(x===selected));
    const top=element('div',undefined,'ta-p7-item-top'),copy=element('div');copy.append(element('strong',x.issue||'—','ta-pending-v504-issue'),element('small',x.location||'—','ta-pending-v504-location'));top.append(copy,element('span','›','ta-p7-chevron'));
-   const bottom=element('div',undefined,'ta-p7-item-bottom');bottom.append(element('small',x.date||'—'),status());item.append(top,bottom);list.append(item);
+   const bottom=element('div',undefined,'ta-p7-item-bottom');bottom.append(element('small',(x.date||'—')+' · '+taAgeLabel(x.date)),status());item.append(top,bottom);list.append(item);
   }
   const head=element('div',undefined,'ta-p7-detail-head');const title=element('h3','Issue details');title.tabIndex=-1;head.append(title);detail.append(head);
   if(!selected){detail.append(element('p','Select a pending issue.','ta-p7-empty'));return;}
   const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)}]));menu.id='taPendingHeaderMenu';menu.classList.add('ta-pending-v504-more');$('taWorkspaceClose').before(menu);
   const hero=element('div',undefined,'ta-p7-hero');hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),status());detail.append(hero);
-  const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
+  const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site],['Age since service',taAgeLabel(x.date)]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
   const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view ta-p7-report-button'));
   detail.append(commands);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
- overviewButton.onclick=()=>{search.value='';locationFilter.value='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
+ overviewButton.onclick=()=>{search.value='';locationFilter.value='';ageFilter='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
  search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
 
