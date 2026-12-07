@@ -36,14 +36,14 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.09');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.10');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
           const host=$('categoryCards'),overview=$('taHomeOverview'),badge=$('taHomeSelectedBadge'),info=$('siteInfo');
-          const old=info.hidden, oldOverview=overview.hidden;
+          const old=info.hidden, oldOverview=overview.hidden, oldCards=[...host.children];
           try{
-            info.hidden=false;overview.hidden=false;
+            info.hidden=false;overview.hidden=false;host.replaceChildren();
             for(const key of Object.keys(reportTypes)){
               const shell=element('div',undefined,'category-shell');shell.dataset.reportType=key;
               const card=element('button',undefined,'category-card');card.append(reportTypeFolderIcon(key),element('strong',reportTypes[key]),element('span','0 reports'));
@@ -51,7 +51,7 @@ const server=http.createServer((req,res)=>{
             }
             const order=[...host.children].sort((a,b)=>Number(getComputedStyle(a).order)-Number(getComputedStyle(b).order)).map(x=>x.dataset.reportType);
             return {order,labels:[...overview.querySelectorAll('small')].map(x=>x.textContent),badge:badge.textContent,style:!!$('taHomeDesign607').sheet,columns:getComputedStyle(host).gridTemplateColumns};
-          }finally{host.replaceChildren();info.hidden=old;overview.hidden=oldOverview;}
+          }finally{host.replaceChildren(...oldCards);info.hidden=old;overview.hidden=oldOverview;}
         });
         assert.deepEqual(home.order,['DAILY-REPORT','PMS','TECHNICAL-REPORT','WEEKLY-MONITORING']);
         assert.deepEqual(home.labels,['Total Reports','Needs Review','Pending']);
@@ -104,6 +104,7 @@ const server=http.createServer((req,res)=>{
           const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
+
           if(mobile)host.querySelector('.ta-p7-mobile-nav button').click();
           const backVisible=visible(host.querySelector('.ta-p7-left'));
           const filter=host.querySelector('.ta-pending-filter select');filter.value='T2 EXIT';filter.dispatchEvent(new Event('change'));
@@ -119,6 +120,25 @@ const server=http.createServer((req,res)=>{
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
         assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
+        const previewReturn=await page.evaluate(()=>{
+          const dialog=$('taWorkspaceDialog'),preview=$('savedPreview');
+          const oldLibrary=library,oldOwner=taOwner;
+          const report={path:'__pending_preview_test__.docx',name:'preview-test.docx',handle:{id:'preview-test',getFile:()=>Promise.reject(new Error('Test fixture'))}};
+          try{
+            library=[report];taOwner=()=> 'preview-test';
+            const host=taWorkspaceOpen('Pending Issues','MCIA');
+            taRenderPendingSplit(host,[{issue:'Selected pending report',location:'T2',date:'2026-12-07',recommendation:'Test',status:'Pending',r:report}],'MCIA',0,'preview-test',()=>dialog.open);
+            host.querySelector('.ta-p7-item').click();
+            const before=host.querySelector('.ta-p7-hero h3').textContent;
+            host.querySelector('.ta-p7-commands .ta-p7-view').click();
+            const bothOpen=dialog.open&&preview.open;
+            $('savedPreviewClose').click();
+            const retained=dialog.open&&!preview.open&&host.querySelector('.ta-p7-hero h3').textContent===before&&host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail');
+            return {bothOpen,retained};
+          }finally{if(preview.open)closeSavedPreview();if(dialog.open)dialog.close();library=oldLibrary;taOwner=oldOwner;}
+        });
+        assert.deepEqual(previewReturn,{bothOpen:true,retained:true});
+        console.log('PASS: '+name+' pending report preview closes back to selected issue.');
         const analyticsHeader=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
           taRenderAnalytics(host,[],'MCIA');
