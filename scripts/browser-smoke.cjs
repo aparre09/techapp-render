@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.04');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.05');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const installed=name==='Android installed app';
@@ -49,6 +49,21 @@ const server=http.createServer((req,res)=>{
           await page.evaluate(()=>document.getElementById('savedPreview').removeAttribute('open'));
           await page.waitForFunction(()=>document.documentElement.classList.contains('ta-android-zoom-lock'));
           console.log('PASS: Android installed app zoom policy, signature exception and document preview unlock.');
+          const layout=await page.evaluate(()=>{
+            const root=document.documentElement,main=document.getElementById('main'),shell=document.querySelector('.layout'),pages=[...main.querySelectorAll(':scope > .page')],states=pages.map(p=>p.hidden),oldInert=shell.inert;
+            const w=pages.find(p=>p.dataset.page==='workspace');
+            try{
+              shell.inert=false;pages.forEach(p=>p.hidden=p!==w);
+              const result={rootX:getComputedStyle(root).overflowX,rootWidth:root.clientWidth,scrollWidth:root.scrollWidth,mainX:getComputedStyle(main).overflowX,mainY:getComputedStyle(main).overflowY,mainHeight:main.clientHeight,mainScroll:main.scrollHeight,cards:[...w.querySelectorAll('[data-workspace]')].length};
+              return result;
+            }finally{pages.forEach((p,i)=>p.hidden=states[i]);shell.inert=oldInert;}
+          });
+          assert.equal(layout.rootX,'hidden');assert.equal(layout.mainX,'hidden');assert.equal(layout.mainY,'auto');
+          assert.ok(layout.scrollWidth<=layout.rootWidth+1,'APK root must not overflow horizontally');
+          assert.equal(layout.cards,6);assert.ok(layout.mainHeight>0,'Workspace needs a visible viewport');
+          assert.ok(layout.mainScroll<=layout.mainHeight+2,'Workspace must not scroll when all cards fit');
+          console.log('PASS: APK Workspace fits normal phone viewport without blank scrolling; horizontal root overflow locked.');
+
         }
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
