@@ -55,7 +55,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  const status=()=>{const s=element('span',undefined,'ta-pending-v504-status'),dot=element('span',undefined,'ta-pending-v504-dot');dot.setAttribute('aria-hidden','true');s.append(dot,element('span','Pending'));return s;};
  const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
  const render=(focusDetail=false)=>{
-  if(actionAnchor?.closest('.ta-pending-v504'))closeActionMenu();
+  if(actionAnchor?.closest('.ta-pending-v504')||actionAnchor?.id==='taPendingHeaderMenu')closeActionMenu();$('taPendingHeaderMenu')?.remove();
   const visible=pending.filter(x=>taPendingSearchMatch(x,search.value)&&(!locationFilter.value||x.location===locationFilter.value));
   if(!visible.includes(selected)){selected=visible[0]||null;mobileDetail=false;}
   split.classList.toggle('ta-p7-mobile-detail',mobileDetail&&!!selected);
@@ -70,17 +70,17 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
   }
   const head=element('div',undefined,'ta-p7-detail-head');const title=element('h3','Issue details');title.tabIndex=-1;head.append(title);detail.append(head);
   if(!selected){detail.append(element('p','Select a pending issue.','ta-p7-empty'));return;}
-  const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)},{label:'View report',run:()=>openReport(x,false)}]));menu.classList.add('ta-pending-v504-more');head.append(menu);
+  const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)},{label:'View report',run:()=>openReport(x,false)}]));menu.id='taPendingHeaderMenu';menu.classList.add('ta-pending-v504-more');$('taWorkspaceClose').before(menu);
   const hero=element('div',undefined,'ta-p7-hero');hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),status());detail.append(hero);
   const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
-  const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view'),button('Edit status',()=>editStatus(x),'ta-p7-edit'));detail.append(commands);
-  const nav=element('div',undefined,'ta-p7-mobile-nav');nav.append(button('Back',()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus();},'ta-p7-edit'),button('Close',()=>{if(valid())$('taWorkspaceDialog').close();},'ta-p7-view'));detail.append(nav);
+  const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view ta-p7-report-button'));
+  const nav=element('div',undefined,'ta-p7-mobile-nav');nav.append(button('Back',()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus();},'ta-p7-edit'),button('Close',()=>{if(valid())$('taWorkspaceDialog').close();},'ta-p7-view'));commands.append(nav);detail.append(commands);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
  overviewButton.onclick=()=>{search.value='';locationFilter.value='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
  search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
 
-$('taWorkspaceClose').onclick=()=>$('taWorkspaceDialog').close();$('taWorkspaceDialog').addEventListener('close',()=>{if(actionAnchor?.closest('#taWorkspaceDialog'))closeActionMenu();taWorkspaceEpoch++;$('taAnalyticsMenu').open=false;$('taAnalyticsMenu').hidden=true;$('taAnalyticsBack').hidden=true;$('taAnalyticsBack').onclick=null;$('taAnalyticsCategoryList').onclick=null;});
+$('taWorkspaceClose').onclick=()=>$('taWorkspaceDialog').close();$('taWorkspaceDialog').addEventListener('close',()=>{if(actionAnchor?.closest('#taWorkspaceDialog'))closeActionMenu();taWorkspaceEpoch++;$('taPendingHeaderMenu')?.remove();$('taAnalyticsMenu').open=false;$('taAnalyticsMenu').hidden=true;$('taAnalyticsBack').hidden=true;$('taAnalyticsBack').onclick=null;$('taAnalyticsCategoryList').onclick=null;});
 $('taWorkspaceDialog').addEventListener('cancel',e=>{if(actionAnchor?.closest('#taWorkspaceDialog')){e.preventDefault();closeActionMenu(true);return;}if(busy)e.preventDefault();});
