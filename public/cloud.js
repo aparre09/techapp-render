@@ -349,13 +349,13 @@ async function checkMobileRelease(){
  if(!latest||!/^\d+(?:\.\d+)+$/.test(current))throw Error('Could not verify the current release.');
  if(techReleaseNewer(current,latest))throw Error('Server is currently serving v'+latest+'; keeping v'+current+'.');return techReleaseNewer(latest,current)?latest:'';
 }
-async function pullRefreshLibrary(progress=()=>{}){
+async function pullRefreshLibrary(progress=()=>{},verifiedRelease){
  if(!pullRefreshReady())throw Error('Refresh is unavailable while editing or saving.');
  reading=true;setBusy(true);
  try{
   progress('Checking for updates…');
   let latest='',checkFailed=false;
-  try{latest=await checkMobileRelease();}catch(e){checkFailed=true;versionState(e.message);}
+  try{latest=verifiedRelease===undefined?await checkMobileRelease():verifiedRelease;}catch(e){checkFailed=true;versionState(e.message);}
   if(!signedIn||!connected())throw Error('Reconnect Google to refresh.');
   // Draft persistence is disabled; never reload or refresh form data while Create Report is open.
   if(document.querySelector('.page[data-page="new-report"]:not([hidden])')){
@@ -440,18 +440,33 @@ async function checkVersionAndOffer(force=false){
  if(versionChecking||!navigator.onLine||document.hidden||(!force&&Date.now()-lastVersionCheck<180000))return;
  if(!force&&!pullRefreshReady())return;
  versionChecking=true;lastVersionCheck=Date.now();if(versionButton)versionButton.disabled=true;versionState('Checking deployed version…');
- try{const latest=await checkMobileRelease();if(!latest){versionState('You are on the latest deployed version.');if(versionButton)versionButton.textContent='Check for updates';return;}
+ try{const latest=await checkMobileRelease();if(!latest){versionState('You are on the latest deployed version.');if(versionButton)versionButton.textContent='Refresh / Check updates';return;}
  versionState('Update v'+latest+' is available.');if(versionButton)versionButton.textContent='Update to v'+latest;
  }catch(e){versionState(e.message||'Update check unavailable.');}finally{versionChecking=false;if(versionButton)versionButton.disabled=false;}
 }
 if(versionButton)versionButton.onclick=async()=>{
- const current=versionButton.textContent;if(!navigator.onLine){versionState('Offline. Connect to check for updates.');return;}
- if(!current.startsWith('Update to v')){await checkVersionAndOffer(true);return;}
- const menu=el('techAccountMenu');if(menu)menu.open=false;
- if(!pullRefreshReady()||queue.length){versionState('Finish editing or saving, then pull again.');if(menu)menu.open=true;return;}
- versionButton.disabled=true;
- try{const result=await pullRefreshLibrary(versionState);if(!result.updating){versionButton.textContent='Check for updates';versionState(result.message||(result.checkFailed?'Reports refreshed; version check unavailable.':'You are on the latest deployed version.'));if(menu)menu.open=true;}}
- catch(e){versionState(e.message);if(menu)menu.open=true;}finally{versionButton.disabled=false;}
+ if(versionChecking)return;
+ if(!navigator.onLine){versionState('Offline. Connect to refresh TechApp.');return;}
+ const menu=el('techAccountMenu');
+ versionChecking=true;versionButton.disabled=true;lastVersionCheck=Date.now();
+ versionState('Checking deployed version…');
+ let navigating=false,latest='';
+ try{
+  latest=await checkMobileRelease();
+  if(menu)menu.open=false;
+  if(!pullRefreshReady()||queue.length){
+   versionButton.textContent=latest?'Update to v'+latest:'Refresh / Check updates';
+   versionState(latest?'Update v'+latest+' available. Finish editing or saving and retry.':'App is up to date. Finish current activity before refreshing reports.');
+   return;
+  }
+  const result=await pullRefreshLibrary(versionState,latest);
+  navigating=result.updating;
+  if(!navigating){
+   versionButton.textContent=latest?'Update to v'+latest:'Refresh / Check updates';
+   versionState(result.message||'Reports refreshed · latest version verified.');
+  }
+ }catch(e){versionState(e.message||'Refresh failed. Please retry.');}
+ finally{versionChecking=false;versionButton.disabled=false;if(!navigating&&menu)menu.open=true;}
 };
 try{const expected=sessionStorage.getItem('techapp.expected.release'),current=(document.querySelector('.techapp-version')?.textContent||'').trim().replace(/^v/,'');if(expected){sessionStorage.removeItem('techapp.expected.release');versionState(techReleaseNewer(expected,current)?'Update not loaded yet. Check for updates again.':'App updated to v'+current+'.');}}catch{}
 window.addEventListener('focus',()=>void checkVersionAndOffer());
