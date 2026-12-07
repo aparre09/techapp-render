@@ -243,6 +243,8 @@ html body [data-page="new-report"] #nrTech>.nr-incident-details>.nr-incident-fie
 .ta-eq-group summary{cursor:pointer;display:flex;flex-direction:column;gap:4px;list-style:none}.ta-eq-group summary::after{content:'Show history';font-size:11px;color:#315c96}.ta-eq-group[open] summary::after{content:'Hide history'}
 .ta-eq-history-row{display:grid;gap:5px;padding:9px 0;border-top:1px solid #d5e1ee}.ta-eq-history-row button{justify-self:start}
 .ta-age-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px}.ta-age-grid button{font-size:11px;min-height:34px;padding:5px;border-radius:8px}.ta-age-grid button[aria-pressed="true"]{outline:2px solid #315c96;outline-offset:-2px}
+[data-home-workspace="notifications"],[data-workspace="notifications"]{position:relative}
+.ta-smart-count{position:absolute;right:7px;top:7px;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:10px;background:#b42318;color:#fff;font-size:10px;font-weight:700;line-height:1;box-sizing:border-box}
 .ta-smart-alert{border-left:3px solid #b7791f!important}.ta-smart-high{border-left-color:#b42318!important}
 @media(max-width:700px){.ta-eq-panel{padding:10px}.ta-age-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ta-age-grid button{white-space:normal}.ta-age-panel{margin:5px 0}}
 </style></head><body class="ta-locked" data-ta-auth-view="loading"><div id="taPullRefresh" role="status" aria-live="polite" hidden><span class="ta-pull-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5"/></svg></span><span id="taPullRefreshLabel">Pull down to refresh</span></div><section id="taLogin" aria-label="Google account access"><div class="ta-card"><div class="ta-mark"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v6h5"/><path d="m9 14 2.5 2.5 4.5-5" stroke="#a1e7db" stroke-width="2"/></svg></div><h1>TechApp</h1><p>Technical report workspace</p><h2>Welcome back</h2><p>Continue with your Google account to access your reports, Google Drive and Gmail.</p><button id="taSignIn" type="button"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 20.5H24v8h11.2c-1.1 5-5.4 8-11.2 8a12.5 12.5 0 1 1 0-25c3.1 0 5.8 1.1 8 3l6-6A20.5 20.5 0 1 0 24 44.5c11.8 0 20.5-8.2 20.5-20.5 0-1.2-.3-2.5-.9-3.5Z"/><path fill="#34A853" d="m6 35 7-5.2A12.5 12.5 0 0 0 24 36.5c5.8 0 10-3 11.2-8l6.5 5.1C38.2 40.5 31.6 44.5 24 44.5A20.5 20.5 0 0 1 6 35Z"/><path fill="#FBBC05" d="M6 35a20.5 20.5 0 0 1 0-22l7 5.2a12.5 12.5 0 0 0 0 11.6Z"/><path fill="#EA4335" d="M6 13A20.5 20.5 0 0 1 24 3.5c5.6 0 10.4 2 14 5l-6 6a12.5 12.5 0 0 0-19 3.7Z"/></svg>Continue with Google</button><p id="taLoginStatus" role="status" aria-live="polite">Select your authorized Google account.</p><a class="ta-apk-link" href="/downloads/TechApp.apk" download="TechApp.apk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download Android APK</a><a class="ta-apk-link" href="/install.html" id="taInstallIOS">Install for iOS</a><script>(function(){var ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);var apk=document.querySelector('a[href="/downloads/TechApp.apk"]');var link=document.getElementById("taInstallIOS");if(ios&&apk)apk.hidden=true;if(ios&&apk)apk.style.display="none";if(/Android/i.test(navigator.userAgent)&&link)link.style.display="none";if((navigator.standalone||matchMedia("(display-mode: standalone)").matches)&&link)link.style.display="none";})();</script><p class="ta-foot">TechApp <span id="taLoginRelease">v6.34</span> · Google account access</p></div></section>
@@ -677,12 +679,12 @@ html body .page[data-page="saved"] #siteInfo #categoryCards .category-shell>.mor
    const background=url?'url('+JSON.stringify(url)+')':'';
    if(photo.style.backgroundImage!==background)photo.style.backgroundImage=background;
    photo.classList.toggle('ta-home-card-photo',!!url);
-   if(!validSite){generation++;lastKey='';cached=null;write(total,'—');write(review,'—');write(pending,'—');return;}
+   if(!validSite){generation++;lastKey='';cached=null;taSmartBadge(0,'','');write(total,'—');write(review,'—');write(pending,'—');return;}
    const all=selectedRows().filter(r=>fileFormat(r.name)!=='Other'&&Object.hasOwn(reportTypes,savedReportType(r)));
    write(total,countLogicalReports(all));
    const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
    const key=JSON.stringify([owner,site,rows.map(r=>[r.path,r.handle?.id,r.modified]).sort()]);
-   if(key!==lastKey){generation++;lastKey=key;cached=null;write(review,'—');write(pending,'—');}
+   if(key!==lastKey){generation++;lastKey=key;cached=null;taSmartBadge(0,'','');write(review,'—');write(pending,'—');}
    if(!active)return;
    if(cached){write(review,cached.review);write(pending,cached.pending);return;}
    if(overview.dataset.scan===String(generation))return;
@@ -692,7 +694,7 @@ html body .page[data-page="saved"] #siteInfo #categoryCards .category-shell>.mor
     if(!valid())return;
     const issues=items.filter(x=>!taAnalyticsInNoIssueGroup(x));
     cached={review:issues.filter(x=>!x.verified).length,pending:issues.filter(x=>x.verified&&/^pending$/i.test(String(x.status||'').trim())).length};
-    write(review,cached.review);write(pending,cached.pending);
+    write(review,cached.review);write(pending,cached.pending);void taSmartRefreshBadge(items,site,owner,valid);
    }).catch(()=>{if(valid()){write(review,'—');write(pending,'—');}}).finally(()=>{if(overview.dataset.scan===String(epoch))delete overview.dataset.scan;});
   }catch{write(review,'—');write(pending,'—');}
  }
