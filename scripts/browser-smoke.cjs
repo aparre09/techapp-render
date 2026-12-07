@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.26');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.27');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -79,17 +79,29 @@ const server=http.createServer((req,res)=>{
             const sameField=location.parentElement===$('nrDateField')&&date.nextElementSibling===location;
             const visible=getComputedStyle(location).display!=='none';
             const headingText=heading.textContent;
+            const card=tech.querySelector('.nr-incident-details'),fields=card.querySelector('.nr-incident-fields');
+            const ids=['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks'];
+            const combined=ids.every(id=>card.contains($(id)))&&tech.querySelectorAll(':scope > .nr-section').length===2;
+            const order=[...fields.children].map(el=>el.querySelector('select,textarea')?.id);
+            const separatePictures=tech.querySelector('.nr-photo-grid').closest('.nr-section')!==card;
+            const subjectFirst=!!($('nrSubject').compareDocumentPosition($('nrEquipmentCategory'))&Node.DOCUMENT_POSITION_FOLLOWING);
+            const unique=ids.every(id=>document.querySelectorAll('#'+id).length===1);
+            const causes=$('nrCausesField'),wasHidden=causes.hidden;
+            causes.hidden=true;const causesHidden=getComputedStyle(causes).display==='none';
+            causes.hidden=false;const causesVisible=getComputedStyle(causes).display!=='none';causes.hidden=wasHidden;
             const actions=['nrSubject','nrAction','nrSubjectGemini','nrSubjectGroq','ntPremadeOpen','ntPremadeSave','nrUploadExisting'].every(id=>tech.contains($(id)));
             const gap=parseFloat(getComputedStyle(tech.querySelector('.nr-incident-details')).gap);
             tech.hidden=true;daily.hidden=false;
             const otherHidden=getComputedStyle(location).display==='none';
             const dailyLocation=daily.contains($('ndLocationHost'));
-            return {sameField,visible,headingText,actions,gap,otherHidden,dailyLocation};
+            return {sameField,visible,headingText,actions,gap,otherHidden,dailyLocation,combined,order,separatePictures,subjectFirst,unique,causesHidden,causesVisible};
           }finally{page.hidden=saved.page;tech.hidden=saved.tech;daily.hidden=saved.daily;shell.inert=saved.inert;}
         });
         assert.equal(technicalIncident.headingText,'Incident Details');
         assert.ok(technicalIncident.sameField&&technicalIncident.visible&&technicalIncident.actions&&technicalIncident.otherHidden&&technicalIncident.dailyLocation);
         assert.ok(technicalIncident.gap<=10,'Incident Details spacing must be compact');
+        assert.deepEqual(technicalIncident.order,['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks']);
+        assert.ok(technicalIncident.combined&&technicalIncident.separatePictures&&technicalIncident.subjectFirst&&technicalIncident.unique&&technicalIncident.causesHidden&&technicalIncident.causesVisible,'Unified incident fields, conditional Causes and separate pictures');
         console.log('PASS: '+name+' technical incident layout, location placement and unchanged Daily location.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
