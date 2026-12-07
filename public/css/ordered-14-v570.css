@@ -219,3 +219,27 @@ html.ta-mobile-installed #reportDialog #taExplorerContent{width:100%;flex:1;min-
  .ta-trash-explorer-foot{padding:9px 10px;font-size:10px}
 }
 
+
+
+/* Approved report library visual refresh: presentation only. */
+#reportDialog #reportFolderHead{background:linear-gradient(120deg,#fff 15%,#e4f1ff 65%,#c9e2ff);border-bottom:1px solid #bfd5ee}
+#reportDialog #reportFileTitle{color:#142b49;font-weight:750}
+#reportDialog #reportFolders{background:#f3f7fd}
+#reportDialog #folderNavCount{background:#e0ebfc;color:#234b83;border-radius:20px;padding:5px 12px}
+#reportDialog #folderNavGrid{gap:8px}
+#reportDialog #folderNavGrid .folder-nav-tile{background:linear-gradient(120deg,#fff,#f7faff);border:1px solid #d5e1ef;border-radius:12px;box-shadow:0 2px 5px #183a6010;min-height:58px}
+#reportDialog #folderNavGrid .folder-nav-tile:hover{background:#e8f2ff;border-color:#a9c9ed}
+#reportDialog #folderNavGrid .folder-nav-copy strong{color:#142b49;font-weight:700}
+#reportDialog #folderNavGrid .folder-nav-copy small{color:#52657d}
+#reportDialog #folderNavGrid .daily-folder-card>.more-action{border:1px solid #d5e1ef;border-radius:10px;background:#fff;top:50%;transform:translateY(-50%)}
+#reportDialog #dailyGlobalQuery{color:#142b49}
+#reportDialog .ta-daily-search-field{border-radius:14px;border-color:#c8d8eb;background:#fff}
+#reportDialog .report-modal-footer #reportCloseBottom{background:linear-gradient(135deg,#0876d7,#06439a);color:white;border-color:#0755af;border-radius:12px}
+@media(max-width:700px){
+#reportDialog #folderNavGrid .folder-nav-tile{min-height:64px;padding:8px 48px 8px 12px!important;gap:12px}
+#reportDialog #folderNavGrid .folder-nav-glyph{width:36px;height:34px;flex:none}
+#reportDialog #folderNavGrid .folder-nav-copy{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+#reportDialog #folderNavGrid .folder-nav-copy strong{font-size:14px;overflow-wrap:anywhere}
+#reportDialog #folderNavGrid .folder-nav-copy small{font-size:12px}
+#reportDialog #folderNavGrid .daily-folder-card>.more-action{right:9px;min-width:36px;min-height:36px}
+}
