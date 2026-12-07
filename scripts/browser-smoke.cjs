@@ -103,11 +103,11 @@ const server=http.createServer((req,res)=>{
             taSyncWorkspaceSites();
             const followsHome=workspace.value==='TEST-B',hidden=getComputedStyle(workspace.closest('.ta-workspace-site')).display==='none';
             home.value='TEST-A';taSyncWorkspaceSites(true);
-            return {followsHome,hidden,changed:workspace.value==='TEST-A'};
+            return {followsHome,hidden,homeHidden:getComputedStyle(home.closest('.site-switcher')).display==='none',changed:workspace.value==='TEST-A'};
           }finally{sites=oldSites;home.replaceChildren(...oldOptions);home.value=oldValue;workspace.replaceChildren(...oldWorkspaceOptions);workspace.value=oldWorkspaceValue;taFolderNoticePaint();}
         });
-        assert.deepEqual(workspaceSite,{followsHome:true,hidden:true,changed:true});
-        console.log('PASS: '+name+' Workspace site selector hidden and tools follow Home site.');
+        assert.deepEqual(workspaceSite,{followsHome:true,hidden:true,homeHidden:true,changed:true});
+        console.log('PASS: '+name+' Home and Workspace site selectors hidden; tools follow the active registered site.');
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
