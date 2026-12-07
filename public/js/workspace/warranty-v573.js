@@ -182,13 +182,13 @@ async function taWorkspaceWarranty(){
    if(scanInfo.unread)list.append(element('p',scanInfo.unread+' unreadable report(s) were excluded.','ta-warranty-muted'));
    if(!entries.length){list.append(element('p',recoveryFilter==='rejected'?'No previously rejected files match the current warranty categories.':'No unaccepted files match the current warranty categories.','ta-warranty-muted'));return;}
    list.append(element('p',entries.length+' eligible '+(entries.length===1?'file':'files')+' · '+taSiteDisplayName(site),'ta-warranty-muted ta-warranty-recovery-count'));
-   for(const group of taWarrantyRecoveryGroups(entries)){
-    const folder=element('details',undefined,'ta-warranty-card ta-warranty-recovery-folder'),summary=element('summary'),label=element('strong',group.location),count=group.years.reduce((n,y)=>n+y.entries.length,0),copy=element('span',undefined,'ta-warranty-recovery-copy');copy.append(label,element('small',count+(count===1?' report':' reports')));summary.append(taDailySearchFolderIcon(),copy);folder.append(summary);folder.open=!!q||taWarrantyRecoveryGroups(entries).length===1;
+   const groups=taWarrantyRecoveryGroups(entries);list.append(element('p','SITE LOCATIONS','ta-warranty-recovery-location-label'));for(const group of groups){
+    const folder=element('details',undefined,'ta-warranty-card ta-warranty-recovery-folder'),summary=element('summary'),label=element('strong',group.location),count=group.years.reduce((n,y)=>n+y.entries.length,0),copy=element('span',undefined,'ta-warranty-recovery-copy');copy.append(label,element('small',count+(count===1?' report':' reports')));summary.append(taDailySearchFolderIcon(),copy);folder.append(summary);folder.open=groups.length===1;summary.addEventListener('click',()=>{if(!folder.open)for(const other of list.querySelectorAll('.ta-warranty-recovery-folder[open]'))if(other!==folder)other.open=false;});
     for(const year of group.years){
-     const yearFolder=element('details'),yearHead=element('summary',year.year+' ('+year.entries.length+')');yearFolder.open=!!q||group.years.length===1;yearFolder.append(yearHead);
+     const yearFolder=element('details',undefined,'ta-warranty-recovery-year'),yearHead=element('summary',year.year+' ('+year.entries.length+')');yearFolder.open=!!q||group.years.length===1;yearFolder.append(yearHead);
      for(const c of year.entries){
       const card=element('article',undefined,'ta-warranty-card'),left=element('div',undefined,'ta-warranty-info'),actions=element('div',undefined,'ta-warranty-actions');
-      left.append(element('strong',c.subject),element('span',c.source.name,'ta-warranty-muted'),element('span',[c.equipment,c.start&&formatDate(c.start),c.triggers.join(' / ')].filter(Boolean).join(' · '),'ta-warranty-trigger-label'),element('span',c.recoveryRejected?'Previously rejected':'Already pending','ta-warranty-muted'));
+      card.title=c.source.name;left.append(element('strong',c.subject),element('span',[c.equipment,c.start&&formatDate(c.start),c.triggers.join(' / ')].filter(Boolean).join(' · '),'ta-warranty-trigger-label'),element('span',c.recoveryRejected?'Previously rejected':'Already pending',c.recoveryRejected?'ta-warranty-recovery-rejected':'ta-warranty-muted'));
       const locate=button('Locate file',()=>taWarrantyLocate(site,c.source),'ta-warranty-reference');
       const add=button(c.recoveryRejected?'Add to Pending':'Pending',async()=>{
        if(!valid()||locked()||scanning||!c.recoveryRejected)return;
