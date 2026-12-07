@@ -29,13 +29,13 @@ const server=http.createServer((req,res)=>{
         await page.waitForFunction(()=>document.body.dataset.taAuthView==='login'&&!document.getElementById('taSignIn').disabled,{},{timeout:20000});
         const result=await page.evaluate(()=>({
           locked:document.body.classList.contains('ta-locked')&&document.querySelector('.layout').inert,
-          version:document.querySelector('.techapp-version').textContent,
+          version:document.querySelector('.techapp-version').textContent,loginVersion:document.getElementById('taLoginRelease').textContent,
           css:[...document.querySelectorAll('link[rel="stylesheet"]')].every(l=>!!l.sheet),
           report:typeof nrCreate,cloud:typeof window.techCloudTransaction,warranty:typeof taWorkspaceWarranty,
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v5.75');assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v5.94');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});

@@ -22,7 +22,9 @@ jobs:
         run: node scripts/regression-check.cjs
       - name: Install browser smoke-test tools
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0 pdfjs-dist@5.4.624
           npx playwright install --with-deps chromium
+      - name: PDF upload and Word transformation regression
+        run: node scripts/pdf-upload-regression.cjs
       - name: Desktop and Android-emulated smoke test
         run: node scripts/browser-smoke.cjs
