@@ -16,7 +16,7 @@ const originalStyles = reference.styles.map(style => [null,null,style.replace('#
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {
-  const source = read('public'+link[1]).split('\n/* Warranty Center overrides */')[0];
+  const source = read('public'+link[1].split('?')[0]).split('\n/* Warranty Center overrides */')[0];
   const fragments = [...source.matchAll(/\/\* Original stylesheet (\d+)(?:: [^*]*)? \*\/\n([\s\S]*?)(?=\n\n\/\* Original stylesheet \d+|$)/g)];
   for (const fragment of fragments) {
     assert.equal(Number(fragment[1]),++number,'CSS order');
@@ -29,7 +29,7 @@ assert.equal(links.length,16);
 const utilities = [...html.matchAll(/<script src="(\/js\/utils\/[^"]+)"><\/script>/g)].map(m=>m[1]);
 const context=vm.createContext({});
 vm.runInContext("const reportTypes={'DAILY-REPORT':'Daily Report','PMS':'PMS','TECHNICAL-REPORT':'Technical Report','WEEKLY-MONITORING':'Weekly Monitoring'}; const ND_STATUS_OPTIONS=['Resolved','Defective','Pending'];",context);
-for (const p of utilities) vm.runInContext(read('public'+p),context,{filename:p});
+for (const p of utilities) vm.runInContext(read('public'+p.split('?')[0]),context,{filename:p});
 const cases=[
 ['Daily filename',"reportBase({type:'DAILY-REPORT',site:'MCIA',date:'2026-12-07'})",'TR-2026-12-07-MCIA-DAILY-REPORT'],
 ['Technical filename',"reportBase({type:'TECHNICAL-REPORT',site:'MCIA',date:'2026-12-07',location:'T2',subjectNaming:true,subject:'Scanner not working'})",'TR-2026-12-07-MCIA-T2-SCANNER-NOT-WORKING'],
@@ -84,7 +84,9 @@ const imageRegions=vm.runInContext('pdfReportImageRegions',context);
 const ops={save:1,restore:2,transform:3,paintImageXObject:4,paintInlineImageXObject:5,paintFormXObjectBegin:6,paintFormXObjectEnd:7,paintImageXObjectRepeat:8,paintInlineImageXObjectGroup:9};
 const vp={width:600,height:800,convertToViewportPoint:(x,y)=>[x,800-y]};
 const result=imageRegions(ops,{fnArray:[1,3,4,2,1,3,5,2],argsArray:[[],[100,0,0,80,20,600],['photo1'],[],[],[120,0,0,90,180,590],[{}],[]]},vp);
-assert.deepEqual(JSON.parse(JSON.stringify(result)),[{left:20,top:120,right:120,bottom:200},{left:180,top:120,right:300,bottom:210}],'Mixed text PDF: both image positions survive');
+assert.deepEqual(JSON.parse(JSON.stringify(result.map(({source,rect,...bounds})=>bounds))),[{left:20,top:120,right:120,bottom:200},{left:180,top:120,right:300,bottom:210}],'Mixed text PDF: both image positions survive');
 assert.equal(imageRegions(ops,{fnArray:[],argsArray:[]},vp).length,0,'Text-only PDF: no images');
+assert.equal(vm.runInContext('pdfReportWholePage',context)({left:0,top:0,right:600,bottom:800},vp),true,'Full-page scan must be excluded');
+assert.equal(vm.runInContext('pdfReportWholePage',context)(result[0],vp),false,'Individual evidence photo must remain');
 console.log('PASS: PDF evidence image-region regression');
 console.log('PASS: '+cases.length+' utility cases, '+number+' ordered CSS blocks, '+assets.length+' required offline assets, unchanged cloud runtime, bundle consistency and JavaScript syntax.');
