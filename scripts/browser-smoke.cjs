@@ -36,9 +36,28 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.06');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.07');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
+        const home=await page.evaluate(()=>{
+          const host=$('categoryCards'),overview=$('taHomeOverview'),badge=$('taHomeSelectedBadge'),info=$('siteInfo');
+          const old=info.hidden, oldOverview=overview.hidden;
+          try{
+            info.hidden=false;overview.hidden=false;
+            for(const key of Object.keys(reportTypes)){
+              const shell=element('div',undefined,'category-shell');shell.dataset.reportType=key;
+              const card=element('button',undefined,'category-card');card.append(reportTypeFolderIcon(key),element('strong',reportTypes[key]),element('span','0 reports'));
+              shell.append(card);host.append(shell);
+            }
+            const order=[...host.children].sort((a,b)=>Number(getComputedStyle(a).order)-Number(getComputedStyle(b).order)).map(x=>x.dataset.reportType);
+            return {order,labels:[...overview.querySelectorAll('small')].map(x=>x.textContent),badge:badge.textContent,style:!!$('taHomeDesign607').sheet,columns:getComputedStyle(host).gridTemplateColumns};
+          }finally{host.replaceChildren();info.hidden=old;overview.hidden=oldOverview;}
+        });
+        assert.deepEqual(home.order,['DAILY-REPORT','PMS','TECHNICAL-REPORT','WEEKLY-MONITORING']);
+        assert.deepEqual(home.labels,['Total Reports','Needs Review','Pending']);
+        assert.equal(home.badge,'Active');assert.equal(home.style,true);
+        assert.equal(home.columns.trim().split(/\s+/).length,2);
+        console.log('PASS: '+name+' Design 4 overview, folder order and responsive card grid.');
         const installed=name==='Android installed app';
         assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ta-android-zoom-lock')),installed);
         if(installed){
