@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.20');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.21');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -193,16 +193,16 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(analyticsHeader,{title:'Overview',subtitle:'',year:'All',month:'All',menu:true});
         const categoryReturn=await page.evaluate(()=>{
           const result=[];
-          for(const kind of ['Warranty','Equipment Analytics']){
-            const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen(kind,'MCIA'),back=$('taAnalyticsBack');
-            const panel=element('section',undefined,'ta-category-list');let working=true,returns=0;
+          for(const kind of ['Warranty','Equipment Analytics','Add Warranty File']){
+            const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen(kind==='Add Warranty File'?'Warranty':kind,'MCIA'),back=$('taAnalyticsBack');
+            const panel=element('section',undefined,kind==='Add Warranty File'?'ta-warranty-recovery':'ta-category-list');let working=true,returns=0;
             panel.taCanReturn=()=>!working;host.append(panel);back.hidden=false;back.onclick=()=>{returns++;panel.remove();back.hidden=true;host.append(element('p','Dashboard'));};
             $('taWorkspaceClose').click();const protectedDuringSave=dialog.open&&panel.isConnected&&returns===0;
             working=false;$('taWorkspaceClose').click();const returned=dialog.open&&!panel.isConnected&&returns===1;
             result.push(protectedDuringSave&&returned);dialog.close();
           }return result;
         });
-        assert.deepEqual(categoryReturn,[true,true]);
+        assert.deepEqual(categoryReturn,[true,true,true]);
         const warrantyReport=await page.evaluate(()=>{
           const oldLibrary=library,oldBlocked=cloudBrowseBlocked,oldPreview=showSavedPreview;
           const parent=$('taWorkspaceDialog'),preview=$('savedPreview');
