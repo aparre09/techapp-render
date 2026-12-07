@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.38');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.39');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -52,6 +52,19 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(features,{ages:['0-3','4-7','8-14','15+','unknown'],groups:2,recurring:[3],alerts:['pending','recurring','warranty']});
         console.log('PASS: '+name+' equipment grouping, aging, recurring detection and smart alerts.');
+        const inbox=await page.evaluate(()=>{
+          const host=element('div'),today='2026-12-08',make=(date,issue)=>({date,issue,verified:true,noIssue:false,status:'Pending',location:'T2',equipmentCategory:'GP60'});
+          const alerts=taSmartAlerts([make('2026-11-20','Newer fault'),make('2026-10-01','Older fault')],[{equipment:'UPS',location:'T1',expiry:'2026-12-15'}],today);
+          taRenderNotificationInbox(host,alerts,'MCIA','test',()=>false);
+          const getTitles=()=>[...host.querySelectorAll('.ta-notify-title')].map(x=>x.textContent);
+          const initial=getTitles(),filters=[...host.querySelectorAll('.ta-notify-filter')].map(x=>x.textContent);
+          const row=host.querySelector('.ta-notify-row'),clickable=row.tagName==='BUTTON'&&typeof row.onclick==='function'&&!row.querySelector('button');
+          host.querySelector('[data-kind="warranty"].ta-notify-filter').click();const warranty=getTitles();
+          host.querySelector('[data-kind="recurring"].ta-notify-filter').click();const empty=!!host.querySelector('.ta-notify-empty');
+          return {initial,filters,clickable,warranty,empty};
+        });
+        assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0'],clickable:true,warranty:['UPS'],empty:true});
+        console.log('PASS: '+name+' compact notification inbox, live category filters and oldest pending first.');
         const indexed=await page.evaluate(async()=>{
           const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
           try{taOwner=()=>owner;const file=await nrBuild({type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'UPS defective',action:'',status:'Pending',remarks:'',recommendation:'Check UPS'}, {},null,null);
