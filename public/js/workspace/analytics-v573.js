@@ -197,11 +197,10 @@ async function taEquipmentWarrantyRows(site){
  return (await taWarrantyReadRecord(record)).rows;
 }
 function taSmartBadge(count,site,owner){
- for(const b of document.querySelectorAll('[data-home-workspace="notifications"],[data-workspace="notifications"]')){
-  const selected=b.hasAttribute('data-home-workspace')?taCommandSite():$('taWorkspaceSite').value;
-  const n=owner&&owner===taOwner()&&selected===site&&Number.isSafeInteger(count)?count:0;
-  let badge=b.querySelector('.ta-smart-count');if(n>0){if(!badge){badge=element('span',undefined,'ta-smart-count');b.append(badge);}badge.textContent=String(n);b.setAttribute('aria-label','Smart Notifications, '+n+' current alerts');}else{badge?.remove();b.removeAttribute('aria-label');}
- }
+ const b=$('taSmartBell');if(!b)return;
+ const n=owner&&owner===taOwner()&&$('filter').value===site&&Number.isSafeInteger(count)&&count>0?count:0;
+ let badge=b.querySelector('.ta-smart-count');
+ if(n){if(!badge){badge=element('span',undefined,'ta-smart-count');badge.setAttribute('aria-hidden','true');b.append(badge);}badge.textContent=n>99?'99+':String(n);b.setAttribute('aria-label','Smart Notifications, '+n+' current alerts');}else{badge?.remove();b.setAttribute('aria-label','Smart Notifications');}
 }
 async function taSmartRefreshBadge(items,site,owner,valid){
  let warranties=[];try{warranties=await taEquipmentWarrantyRows(site);}catch{}
