@@ -252,7 +252,35 @@ function download(blob,name){const url=URL.createObjectURL(blob),a=element('a');
 let wordConfirmPending=null;
 function techConfirm(options){return confirmWordAction({subtitle:'',...options});}
 window.techConfirm=techConfirm;
-function confirmWordAction({title,subtitle,name='',type='Word document',message,notes=[],accept='Save changes',tone='info'}){const d=$('wordConfirmDialog');if(d.open||wordConfirmPending)return Promise.resolve(false);d.dataset.tone=tone;$('wordConfirmTitle').textContent=title;$('wordConfirmSubtitle').textContent=subtitle||'';$('wordConfirmSubtitle').hidden=!subtitle;$('wordConfirmSummary').hidden=!name;$('wordConfirmName').textContent=name;$('wordConfirmType').textContent=type;$('wordConfirmMessage').textContent=message;$('wordConfirmAccept').textContent=accept;const symbol=d.querySelector('.delete-symbol');symbol.innerHTML=tone==='danger'?'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6m4-6v6"/></svg>':tone==='warning'?'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3zM12 9v4m0 3v.5"/></svg>':'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.5"/></svg>';const host=$('wordConfirmNotes');host.replaceChildren();host.hidden=!notes.length;for(const note of notes){const row=element('div',undefined,'word-confirm-note');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('aria-hidden','true');const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('cx','12');circle.setAttribute('cy','12');circle.setAttribute('r','9');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M12 11v5m0-9v.5');svg.append(circle,path);row.append(svg,element('span',note));host.append(row);}return new Promise(resolve=>{wordConfirmPending=resolve;try{d.showModal();$('wordConfirmCancel').focus();}catch(e){wordConfirmPending=null;resolve(false);}});}
+function taConfirmVariant({title='',accept='',tone='info',variant=''}={}){
+ if(tone==='danger'||variant==='danger')return 'danger';
+ if(['new','update','ai','info'].includes(variant))return variant;
+ const action=String(title)+' '+String(accept);
+ if(/\b(?:generate with|generate suggestions|replace suggestions with|offline suggestions|AI review)\b/i.test(action))return 'ai';
+ if(tone==='warning'||/\b(?:update|overwrite|replace|save changes|apply edits|already exists)\b/i.test(action))return 'update';
+ if(/\b(?:save|create|add|restore|copy|register)\b/i.test(action))return 'new';
+ return 'info';
+}
+const taConfirmIcons={
+ new:'<path d="M6 3h12v18l-6-4-6 4V3ZM12 7v6m-3-3h6"/>',
+ update:'<path d="M20 7a9 9 0 0 0-15-2L3 8m0-5v5h5m-4 9a9 9 0 0 0 15 2l2-3m0 5v-5h-5"/>',
+ danger:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6m4-6v6"/>',
+ ai:'<path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.5"/>'
+};
+function confirmWordAction({title,subtitle,name='',type='Word document',message,notes=[],accept='Save changes',tone='info',variant=''}) {
+ const d=$('wordConfirmDialog');if(d.open||wordConfirmPending)return Promise.resolve(false);
+ const style=taConfirmVariant({title,accept,tone,variant});d.dataset.variant=style;d.dataset.tone=tone;
+ $('wordConfirmTitle').textContent=title;$('wordConfirmSubtitle').textContent=subtitle||'';$('wordConfirmSubtitle').hidden=!subtitle||!!name&&subtitle===type;
+ $('wordConfirmSummary').hidden=!name;$('wordConfirmName').textContent=name;$('wordConfirmType').textContent=type;
+ $('wordConfirmMessage').textContent=message;$('wordConfirmAccept').textContent=accept;
+ d.querySelector('.delete-symbol').innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+taConfirmIcons[style]+'</svg>';
+ const host=$('wordConfirmNotes');host.replaceChildren();
+ const unique=[...new Set(notes.map(note=>String(note).trim()).filter(Boolean))];
+ host.hidden=!unique.length;
+ for(const note of unique){const row=element('div',undefined,'word-confirm-note');row.append(element('span',note));host.append(row);}
+ return new Promise(resolve=>{wordConfirmPending=resolve;try{d.showModal();$('wordConfirmCancel').focus();}catch(e){wordConfirmPending=null;resolve(false);}});
+}
 function finishWordConfirm(ok){const resolve=wordConfirmPending;wordConfirmPending=null;if($('wordConfirmDialog').open)$('wordConfirmDialog').close();resolve?.(ok);}
 $('wordConfirmAccept').onclick=()=>finishWordConfirm(true);$('wordConfirmCancel').onclick=$('wordConfirmClose').onclick=()=>finishWordConfirm(false);$('wordConfirmDialog').addEventListener('cancel',e=>{e.preventDefault();finishWordConfirm(false);});$('wordConfirmDialog').addEventListener('close',()=>{if(!$('wordConfirmDialog').open&&wordConfirmPending)finishWordConfirm(false);});
 
