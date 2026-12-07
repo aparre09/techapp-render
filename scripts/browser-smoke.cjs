@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.16');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.17');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -193,7 +193,7 @@ const server=http.createServer((req,res)=>{
         const warrantyReport=await page.evaluate(()=>{
           const oldLibrary=library,oldBlocked=cloudBrowseBlocked,oldPreview=showSavedPreview;
           const parent=$('taWorkspaceDialog'),preview=$('savedPreview');
-          const report={path:'MCIA/TECHNICAL-REPORT/fixture.docx',name:'fixture.docx',site:'MCIA',type:'TECHNICAL-REPORT',handle:{id:'warranty-test'}};
+          const report={path:'MCIA/TECHNICAL-REPORT/fixture.docx',name:'fixture.docx',site:'MCIA',category:'TECHNICAL-REPORT',handle:{id:'warranty-test'}};
           const source={fileId:'warranty-test',path:report.path},row={subject:'UPS installation',source};
           try{
             library=[report];cloudBrowseBlocked=()=>false;
@@ -207,6 +207,27 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyReport,{info:[['Subject','UPS installation'],['Type of Report','Technical Report']],opened:true,bothOpen:true,returned:true,unknown:[['Subject','—'],['Type of Report','—']]});
         console.log('PASS: '+name+' warranty report metadata and nested report preview.');
+        const warrantyMenu=await page.evaluate(()=>{
+          const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dialog.dataset.view='warranty';
+          let edit=0,deleted=0,locked=false;
+          const button=taWarrantyActionButton('UPS',()=>locked,()=>edit++,()=>deleted++);host.append(button);
+          button.click();
+          const menu=dialog.querySelector('.action-menu'),items=[...menu.querySelectorAll('[role="menuitem"]')];
+          const labels=items.map(b=>b.textContent),danger=items[1].classList.contains('danger'),shared=button.classList.contains('more-action'),alignment=items.map(b=>getComputedStyle(b).justifyContent),height=items.map(b=>Math.round(b.getBoundingClientRect().height));
+          items[0].click();const editClosed=!dialog.querySelector('.action-menu');
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[1].click();
+          const deleteClosed=!dialog.querySelector('.action-menu');
+          button.click();button.click();const toggleClosed=!dialog.querySelector('.action-menu');
+          locked=true;button.click();const blocked=[...dialog.querySelectorAll('.action-menu [role="menuitem"]')].every(b=>b.disabled);closeActionMenu();
+          dialog.close();return {labels,danger,shared,alignment,height,edit,deleted,editClosed,deleteClosed,toggleClosed,blocked};
+        });
+        assert.deepEqual(warrantyMenu.labels,['Edit','Delete']);
+        assert.deepEqual(warrantyMenu.alignment,['flex-start','flex-start']);
+        assert.ok(warrantyMenu.height.every(h=>h>0&&h<=56),'Compact warranty menu rows');
+        assert.ok(warrantyMenu.danger&&warrantyMenu.shared&&warrantyMenu.editClosed&&warrantyMenu.deleteClosed&&warrantyMenu.toggleClosed&&warrantyMenu.blocked);
+        assert.equal(warrantyMenu.edit,1);assert.equal(warrantyMenu.deleted,1);
+        console.log('PASS: '+name+' warranty standard compact action menu and guarded callbacks.');
+
 
         console.log('PASS: '+name+' warranty and equipment category X return to dashboard and protect saving.');
 
