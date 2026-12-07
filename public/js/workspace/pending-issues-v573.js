@@ -51,6 +51,7 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
  listHead.append(element('strong','Pending reports'));left.append(listHead,list);split.append(left,detail);host.append(split);
  const footer=element('p',undefined,'muted ta-p7-footer');host.append(footer);
  let selected=null,mobileDetail=false;
+ split.taCanReturn=()=>!busy;split.taReturn=()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});};
  const button=(label,run,cls)=>{const b=element('button',label,cls);b.type='button';b.onclick=run;return b;};
  const status=()=>{const s=element('span',undefined,'ta-pending-v504-status'),dot=element('span',undefined,'ta-pending-v504-dot');dot.setAttribute('aria-hidden','true');s.append(dot,element('span','Pending'));return s;};
  const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
@@ -75,13 +76,13 @@ function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
   const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
   const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view ta-p7-report-button'));
-  const nav=element('div',undefined,'ta-p7-mobile-nav');nav.append(button('Back',()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus();},'ta-p7-edit'),button('Close',()=>{if(valid())$('taWorkspaceDialog').close();},'ta-p7-view'));commands.append(nav);detail.append(commands);
+  detail.append(commands);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
  overviewButton.onclick=()=>{search.value='';locationFilter.value='';selected=null;mobileDetail=false;render();host.scrollTop=0;};
  search.addEventListener('input',()=>{mobileDetail=false;render();});locationFilter.addEventListener('change',()=>{mobileDetail=false;render();});render();
 }
 
-function taReturnFromCategoryList(){const host=$('taWorkspaceBody'),panel=host.querySelector('.ta-category-list,.ta-warranty-recovery,.ta-warranty-form'),back=$('taAnalyticsBack');if(!panel)return false;if(typeof panel.taReturn==='function'){if(!busy&&panel.taCanReturn?.()!==false)panel.taReturn();return true;}if(back.hidden||typeof back.onclick!=='function')return false;if(!busy&&panel.taCanReturn?.()!==false)back.click();return true;}
+function taReturnFromCategoryList(){const host=$('taWorkspaceBody'),pending=host.querySelector('.ta-p7-split.ta-p7-mobile-detail');if(pending&&matchMedia('(max-width:700px)').matches&&typeof pending.taReturn==='function'){if(!busy&&pending.taCanReturn?.()!==false)pending.taReturn();return true;}const panel=host.querySelector('.ta-category-list,.ta-warranty-recovery,.ta-warranty-form'),back=$('taAnalyticsBack');if(!panel)return false;if(typeof panel.taReturn==='function'){if(!busy&&panel.taCanReturn?.()!==false)panel.taReturn();return true;}if(back.hidden||typeof back.onclick!=='function')return false;if(!busy&&panel.taCanReturn?.()!==false)back.click();return true;}
 $('taWorkspaceClose').onclick=()=>{if(!taReturnFromCategoryList())$('taWorkspaceDialog').close();};$('taWorkspaceDialog').addEventListener('close',()=>{if(actionAnchor?.closest('#taWorkspaceDialog'))closeActionMenu();taWorkspaceEpoch++;$('taPendingHeaderMenu')?.remove();$('taAnalyticsMenu').open=false;$('taAnalyticsMenu').hidden=true;$('taAnalyticsBack').hidden=true;$('taAnalyticsBack').onclick=null;$('taAnalyticsCategoryList').onclick=null;});
 $('taWorkspaceDialog').addEventListener('cancel',e=>{if(actionAnchor?.closest('#taWorkspaceDialog')){e.preventDefault();closeActionMenu(true);return;}if(taReturnFromCategoryList()||busy)e.preventDefault();});
