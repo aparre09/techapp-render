@@ -412,27 +412,27 @@ html select.ta-status-color-dropdown[aria-invalid="true"]{border-color:#b42318}
 
 
 /* Warranty Center overrides */
-#taWorkspaceBody .ta-warranty-dashboard{background:#123c39;color:#fff;border:0;padding:20px;border-radius:16px}
-#taWorkspaceBody .ta-warranty-dashboard-head h3{color:#fff;font-size:22px}
-#taWorkspaceBody .ta-warranty-dashboard-head .ta-warranty-muted{color:#c0dcd6}
-#taWorkspaceBody .ta-warranty-dashboard-icon{background:#315b57}
-#taWorkspaceBody .ta-wc-totals{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid #52736e}
+#taWorkspaceBody .ta-warranty-dashboard{background:#e4e8ec;color:#263747;border:1px solid #cbd3db;padding:20px;border-radius:16px}
+#taWorkspaceBody .ta-warranty-dashboard-head h3{color:#263747;font-size:22px}
+#taWorkspaceBody .ta-warranty-dashboard-head .ta-warranty-muted{color:#52677a}
+#taWorkspaceBody .ta-warranty-dashboard-icon{background:#62788d}
+#taWorkspaceBody .ta-wc-totals{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid #c3cdd6}
 #taWorkspaceBody .ta-wc-totals div{display:grid;gap:3px}
-#taWorkspaceBody .ta-wc-totals strong{font-size:24px;color:white}
-#taWorkspaceBody .ta-wc-totals span{font-size:12px;color:#c0dcd6}
+#taWorkspaceBody .ta-wc-totals strong{font-size:24px;color:#263747}
+#taWorkspaceBody .ta-wc-totals span{font-size:12px;color:#52677a}
 #taWorkspaceBody .ta-warranty-review-tabs.ta-wc-tabs{grid-template-columns:repeat(3,minmax(0,1fr));background:#edf2f4;padding:4px;border-radius:12px}
 #taWorkspaceBody .ta-wc-tabs button{border-radius:9px;min-height:44px}
-#taWorkspaceBody .ta-wc-tabs button[aria-pressed=true]{background:#123c39;border-color:#123c39}
+#taWorkspaceBody .ta-wc-tabs button[aria-pressed=true]{background:#62788d;border-color:#62788d}
 #taWorkspaceBody .ta-wc-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #taWorkspaceBody .ta-wc-panel{background:white;border:1px solid #dfe7ef;border-radius:14px;padding:16px;min-width:0;color:#20344f}
 #taWorkspaceBody .ta-wc-panel h3{margin:0 0 12px;font-size:15px}
 #taWorkspaceBody .ta-wc-line{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:8px 0;font-size:12px;overflow-wrap:anywhere}
 #taWorkspaceBody .ta-wc-line small{display:block;color:#64748b;margin-top:4px}
 #taWorkspaceBody .ta-wc-track{height:7px;background:#edf1f4;border-radius:8px;overflow:hidden;margin-bottom:8px}
-#taWorkspaceBody .ta-wc-track div{height:100%;background:#16865d;border-radius:8px}
+#taWorkspaceBody .ta-wc-track div{height:100%;background:#62788d;border-radius:8px}
 #taWorkspaceBody .ta-wc-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto);gap:8px}
 #taWorkspaceBody .ta-wc-toolbar input,#taWorkspaceBody .ta-wc-toolbar select{min-width:0;width:100%;min-height:42px}
 #taWorkspaceBody .ta-wc-details{grid-column:1/-1;border-top:1px solid #e8edf3;padding-top:10px}
-#taWorkspaceBody .ta-wc-details summary{cursor:pointer;font-weight:600;font-size:12px;color:#123c39}
+#taWorkspaceBody .ta-wc-details summary{cursor:pointer;font-weight:600;font-size:12px;color:#263747}
 #taWorkspaceBody .ta-warranty-card[data-wc-search][hidden]{display:none!important}
 @media(max-width:760px){#taWorkspaceBody .ta-wc-overview{grid-template-columns:1fr}#taWorkspaceBody .ta-warranty-dashboard{padding:12px}#taWorkspaceBody .ta-warranty-dashboard-head h3{font-size:18px}#taWorkspaceBody .ta-wc-panel{padding:12px}}
