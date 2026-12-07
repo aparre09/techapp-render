@@ -11,7 +11,12 @@ const html = read('public/index.html');
 const baseline = 'bace6a9491b8dc1c26a6eea8f9754d21ffd037cb';
 const reference = JSON.parse(read('scripts/regression-baseline-v569.json'));
 assert.equal(reference.baseline,baseline,'Baseline identity');
-assert.equal(read('public/cloud.js'),reference.cloud,'Cloud runtime changed');
+// The v5.69 cloud snapshot remains historical. The reviewed refresh-only changes
+// were already present in commit 1a6c46849bb2f43dbdee98615caa9006f795c0d4.
+// Pin the entire approved runtime, not just the changed lines.
+const cloud=read('public/cloud.js');
+const cloudBlob=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(cloud)+'\0').update(cloud).digest('hex');
+assert.equal(cloudBlob,'44b33fa55535121e6b5f7336f9bef8c5111415fd','Cloud runtime changed since reviewed refresh update');
 const originalStyles = reference.styles.map(style => [null,null,style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,')]);
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
