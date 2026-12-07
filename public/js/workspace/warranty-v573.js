@@ -269,13 +269,14 @@ async function taWorkspaceWarranty(){
   if(!valid()||locked())return;
   $('taAnalyticsMenu').open=false;$('taAnalyticsMenu').hidden=true;$('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();$('taAnalyticsMenu').parentElement.querySelector('.ta-wc-header-tabs')?.remove();host.replaceChildren();
   const form=element('form',undefined,'ta-warranty-form'),fields=element('div',undefined,'ta-warranty-fields'),inputs={};
+  form.taCanReturn=()=>!working&&!busy;form.taReturn=()=>{if(valid()&&form.taCanReturn())render();};
   form.append(element('h3',candidate?'Confirm warranty':row?'Edit warranty':'Add warranty'));if(candidate)form.append(element('p',candidate.subject+' · '+candidate.location,'ta-warranty-muted'));
   for(const [key,label,type,max,required] of [['equipment','Equipment','text',120,true],['location','Location','text',120,false],['start','Warranty start','date',0,false],['expiry','Warranty expiry','date',0,true],['remarks','Remarks','textarea',500,false]]){
    const wrap=element('label',undefined,'ta-warranty-field'),input=element(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;else input.rows=3;if(max)input.maxLength=max;if(type==='date'){input.min='1000-01-01';input.max='9999-12-31';}input.required=required;input.value=row?.[key]||candidate?.[key]||'';if(candidate&&['equipment','location'].includes(key))input.readOnly=true;wrap.append(element('span',label+(required?' *':'')),input);fields.append(wrap);inputs[key]=input;
   }
   if(candidate){const wrap=element('label',undefined,'ta-warranty-field'),period=element('select');period.append(new Option('Enter actual expiry date',''),...([3,6,12,24,36].map(m=>new Option(m+' months',String(m)))));wrap.append(element('span','Warranty period (optional)'),period);fields.append(wrap);const update=()=>{if(period.value)inputs.expiry.value=taWarrantyExpiry(inputs.start.value,Number(period.value));};period.onchange=update;inputs.start.onchange=update;}
   const msg=element('p',undefined,'ta-warranty-error');msg.setAttribute('role','status');
-  const actions=element('div',undefined,'ta-warranty-form-actions'),cancel=button('Cancel',render),save=element('button',candidate?'Confirm Warranty':'Save warranty','primary');save.type='submit';actions.append(cancel,save);form.append(fields,msg,actions);host.append(form);
+  const actions=element('div',undefined,'ta-warranty-form-actions'),cancel=button('Cancel',()=>form.taReturn()),save=element('button',candidate?'Confirm Warranty':'Save warranty','primary');save.type='submit';actions.append(cancel,save);form.append(fields,msg,actions);host.append(form);
   form.onsubmit=async e=>{
    e.preventDefault();if(locked()||!valid())return;
    const data={serial:row?.serial||'',supplier:row?.supplier||'',...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]))};
