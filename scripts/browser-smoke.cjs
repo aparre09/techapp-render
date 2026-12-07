@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.05');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.06');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const installed=name==='Android installed app';
@@ -78,13 +78,27 @@ const server=http.createServer((req,res)=>{
           const filter=host.querySelector('.ta-pending-filter select');filter.value='T2 EXIT';filter.dispatchEvent(new Event('change'));
           const filtered=list().length,filteredTitle=host.querySelector('.ta-p7-hero h3').textContent;
           const search=host.querySelector('#taPendingSearch');search.value='no matching item';search.dispatchEvent(new Event('input'));const empty=list().length;
-          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty};
+          const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),overview=title.querySelector('button.ta-wc-overview-button');
+          const header=title.textContent,siteHidden=subtitle.textContent==='',duplicateHeading=!!host.querySelector('.ta-p7-heading');
+          overview.click();const reset=list().length;
+          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset};
         });
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
-        console.log('PASS: '+name+' Pending Issues split view, counts, selection, back, location and search filters.');
+        assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
+        const analyticsHeader=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
+          taRenderAnalytics(host,[],'MCIA');
+          const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),year=$('taAnalyticsYear'),month=$('taAnalyticsMonth');
+          month.value='01';month.dispatchEvent(new Event('change'));
+          title.querySelector('button.ta-wc-overview-button').click();
+          const result={title:title.textContent,subtitle:subtitle.textContent,year:year.value,month:month.value,menu:!$('taAnalyticsMenu').hidden};
+          dlg.close();return result;
+        });
+        assert.deepEqual(analyticsHeader,{title:'Overview',subtitle:'',year:'All',month:'All',menu:true});
+        console.log('PASS: '+name+' Pending Issues and Equipment Analytics Overview headers and filter reset.');
         await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
         await page.waitForFunction(async()=>{
           const worker=navigator.serviceWorker.controller;
