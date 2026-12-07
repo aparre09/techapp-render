@@ -1445,7 +1445,7 @@ async function taFolderNoticeCheckPending(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s||taFolderNoticeScan||!navigator.onLine)return;taFolderNoticeScan=true;
  try{const candidates=library.filter(r=>s.files['f:'+r.handle?.id]?.scan);
  for(const r of candidates){if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const id='f:'+r.handle.id,before=s.files[id];if(!before?.scan)continue;
-  let pending;try{const {fields}=await taReadReportFields(r);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!String(fields.Issue||fields.Subject||'').trim();}catch{continue;}
+  let pending;try{const {fields,naming}=await taReadAnalyticsReport(r,owner);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));}catch{continue;}
   if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const current=s.files[id];if(!current||current.modified!==before.modified)continue;
   if(pending&&current.pending!==true)taFolderNoticeAdd(s,r.site,'pending',id);
   current.pending=pending;current.scan=false;
