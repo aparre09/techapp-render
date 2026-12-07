@@ -462,3 +462,8 @@ html.ta-mobile-installed #taWorkspaceDialog .ta-wc-header-tabs button{width:100%
 html.ta-mobile-installed #taWorkspaceDialog .ta-wc-overview-button{min-height:32px;padding:5px 8px;font-size:11px}
 html.ta-mobile-installed #taWorkspaceBody .ta-wc-unified{grid-template-columns:minmax(0,1fr)}
 html.ta-mobile-installed #taWorkspaceBody .ta-wc-unified>.ta-wc-management{order:-1}
+
+/* Installed Android Warranty compact header; retain accessible heading text. */
+html.ta-mobile-installed #taWorkspaceDialog .ta-w-head:has(.ta-wc-header-tabs) #taWorkspaceSubtitle{display:none}
+html.ta-mobile-installed #taWorkspaceDialog #taWorkspaceTitle:has(.ta-wc-overview-button){font-size:0;gap:0;justify-content:flex-start;flex-wrap:nowrap}
+html.ta-mobile-installed #taWorkspaceDialog #taWorkspaceTitle .ta-wc-overview-button{font-size:12px;min-height:40px;padding:6px 12px}
