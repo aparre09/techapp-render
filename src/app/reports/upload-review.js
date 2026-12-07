@@ -147,7 +147,17 @@ function upPictureLabel(text){
  if(/^(?:after(?:\s+(?:picture|photo|image|repair|replacement|installation|service|maintenance|action|work|condition|rectification|additional photo))?|completed (?:repair|replacement|installation|service))$/i.test(t))return 'after';
  return '';
 }
+function upPdfEvidenceCategory(node){
+ for(let el=node;el;el=el.parentNode){
+  if(el.localName==='inline'||el.localName==='anchor'){
+   const info=[...el.getElementsByTagName('*')].find(n=>n.localName==='docPr'),name=info?.getAttribute('name')||'',m=/^PDF evidence (before|after|unlabeled)$/.exec(name);
+   return m?m[1]:null;
+  }
+ }
+ return null;
+}
 function upPictureCategory(node,body,cells){
+ const pdf=upPdfEvidenceCategory(node);if(pdf!==null)return pdf==='unlabeled'?'':pdf;
  if(cells?.[0]?.contains(node))return 'before';if(cells?.[1]?.contains(node))return 'after';
  const cell=nearestWord(node,'tc'),row=cell&&nearestWord(cell,'tr');
  if(cell&&row){
@@ -165,6 +175,7 @@ function upSignatureLabel(text){
  return /^(?:prepared|noted|approved|checked|verified|reviewed|received|acknowledged|certified|submitted|signed)\s+by(?:\s*[:：]|\s*$)/i.test(t)||/^(?:(?:electronic |digital |handwritten )?signature|signatory|e-signature)(?:\s*[:：]|\s*$)/i.test(t);
 }
 function upIsSignaturePicture(node,body){
+ if(upPdfEvidenceCategory(node)!==null)return false;
  // Names assigned by Word or TechApp are useful only when explicitly identifying a signature.
  for(let el=node;el&&el!==body;el=el.parentNode){
   if(['drawing','pict','shape','pic','inline','anchor'].includes(el.localName)){
@@ -455,7 +466,7 @@ const saveAs=element('div',undefined,'save-as-panel');const saveHint=element('p'
 if(q.excelFile){const view=element('button','Preview Excel','small');view.type='button';view.onclick=()=>showSavedPreview({name:q.excelFile.name,handle:{getFile:async()=>q.excelFile}});attachments.append(view);}const tools=element('div',undefined,'row tools'),ai=element('button','AI suggestion','small'),remove=element('button','Remove report','small remove');ai.dataset.ai='1';ai.disabled=aiState==='unavailable'||busy;ai.hidden=!!q.existingTechnical;ai.onclick=()=>useAI(q);remove.onclick=()=>{queue=queue.filter(x=>x!==q);renderQueue();};tools.append(ai,remove);fields.classList.add('ta-upload-review-fields');technicalFields.classList.add('ta-upload-review-fields');attachments.classList.add('ta-upload-review-fields');prev.classList.add('ta-upload-review-fields');tools.classList.add('ta-upload-review-fields');saveAs.classList.add('ta-upload-save-fields');card.append(fields,technicalFields,upReportFields(q,updatePreview),saveAs,warning);if(!upSupported(q)&&!q.existingTechnical){tools.classList.add('up-legacy-tools');card.append(tools);}updatePreview();host.append(card);}buttons();if(busy)setBusy(true);}
 /* Utility extracted: formatSize */
 async function addFiles(files,selectedSite='',forcedType='',replaceQueue=null){if(busy||!files.length)return;if(replaceQueue!==null&&queue!==replaceQueue)return;if(queue.length&&replaceQueue===null){notice('One report at a time. Save or remove the current report before uploading another.','error');return;}if(files.length!==1){notice('Select only one Word, PDF or Excel file per review. You can still save a Word file as both Word and PDF.','error');return;}setBusy(true);notice('Preparing report suggestions…');try{const f=files[0],format=fileFormat(f.name);if(format==='Other'||(format==='PDF'&&!(await isPDF(f))))throw Error('Choose a valid Word, PDF or Excel (.xlsx) file.');if(format==='Excel')await validateExcel(f);const data=await extract(f),q={file:f,wordFile:format==='Word'?f:null,pdfFile:format==='PDF'?f:null,excelFile:format==='Excel'?f:null,match:stem(f.name).toLowerCase(),text:data.text,source:data.source,site:sites.includes(selectedSite)?selectedSite:'',...detectFields(f,data.text)};q.type=format==='Excel'?'WEEKLY-MONITORING':'DAILY-REPORT';if(q.type==='DAILY-REPORT')q.date=filenameReportDate(f.name);applyNamingSuggestions(q,data.text);if(format==='PDF'){const parsed=upParseLines(data.text.split(/\r?\n/)),values=parsed.values;const detected=detectFields(f,data.text).type;q.type=forcedType||(values.subject&&!values.issue?'TECHNICAL-REPORT':(['DAILY-REPORT','TECHNICAL-REPORT','PMS'].includes(detected)?detected:'DAILY-REPORT'));q.date=serviceDateISO(values.date||'')||filenameReportDate(f.name)||upCompactDate(f.name)||'';q.subject=String(values.subject||'').toUpperCase().slice(0,120);q.documentLocation=String(values.location||'');q.pdfValues=values;if(q.type==='TECHNICAL-REPORT'){q.existingTechnical=!!forcedType;q.subjectNaming=true;if(sites.includes(q.site)&&!presetValues(q.site,'locations').length)await upLoadLocationPresets(q,q.site);upResolveRegisteredLocation(q,values,parsed.duplicates,parsed.locationValues);}q.saveAs='pdf';}else if(forcedType==='TECHNICAL-REPORT'){if(!/\.docx$/i.test(f.name))throw Error('Choose a Word DOCX report.');const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml');if(!part)throw Error('Invalid Word report.');const xml=xmlDoc(await part.async('string'));const lines=[...xml.getElementsByTagNameNS(WORD_NS,'p')].map(p=>nrWordText(p).trim());const read=label=>{const prefix=new RegExp('^'+label+'\\s*[:：]\\s*','i');const values=lines.filter(line=>prefix.test(line)).map(line=>line.replace(prefix,'').trim()).filter(Boolean);return new Set(values).size===1?values[0]:'';};q.type=forcedType;q.existingTechnical=true;q.subjectNaming=true;q.subject=read('Subject').toUpperCase().slice(0,120);q.date=serviceDateISO(read('Date of Service'))||filenameReportDate(f.name)||'';q.documentLocation=read('Location');q.location=presetValues(q.site,'locations').find(v=>nameToken(v,60)===nameToken(q.documentLocation,60)&&nameToken(q.documentLocation,60))||'';q.locationManual=true;q.saveAs='both';}if(format==='PDF'&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(q.type)){
- const converted=await pdfWordBuild(f);
+ const converted=await pdfWordBuild(f,{reportUpload:true});
  q.wordFile=new File([converted.blob],stem(f.name)+'.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
  await upInit(q,q.type);
  if(q.up){q.up.source=f;q.up.base={...upValues(q)};}

@@ -77,4 +77,14 @@ for(const u of assets) {
   assert.throws(()=>vm.runInContext('shellAssets',worker)(missing),undefined,u.pathname);
 }
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) if(m[2].trim()) new vm.Script(m[2]);
+const pdfSource=read('src/app/reports/file-actions.js');
+const imageHelper=pdfSource.slice(pdfSource.indexOf('function pdfReportImageRegions'),pdfSource.indexOf('async function pdfWordBuild'));
+vm.runInContext(imageHelper,context);
+const imageRegions=vm.runInContext('pdfReportImageRegions',context);
+const ops={save:1,restore:2,transform:3,paintImageXObject:4,paintInlineImageXObject:5,paintFormXObjectBegin:6,paintFormXObjectEnd:7,paintImageXObjectRepeat:8,paintInlineImageXObjectGroup:9};
+const vp={width:600,height:800,convertToViewportPoint:(x,y)=>[x,800-y]};
+const result=imageRegions(ops,{fnArray:[1,3,4,2,1,3,5,2],argsArray:[[],[100,0,0,80,20,600],['photo1'],[],[],[120,0,0,90,180,590],[{}],[]]},vp);
+assert.deepEqual(JSON.parse(JSON.stringify(result)),[{left:20,top:120,right:120,bottom:200},{left:180,top:120,right:300,bottom:210}],'Mixed text PDF: both image positions survive');
+assert.equal(imageRegions(ops,{fnArray:[],argsArray:[]},vp).length,0,'Text-only PDF: no images');
+console.log('PASS: PDF evidence image-region regression');
 console.log('PASS: '+cases.length+' utility cases, '+number+' ordered CSS blocks, '+assets.length+' required offline assets, unchanged cloud runtime, bundle consistency and JavaScript syntax.');

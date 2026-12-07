@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'migration/phase-7-regression'
+      - main
   workflow_dispatch:
 permissions:
   contents: read

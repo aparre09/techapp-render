@@ -416,7 +416,17 @@ function upPictureLabel(text){
  if(/^(?:after(?:\s+(?:picture|photo|image|repair|replacement|installation|service|maintenance|action|work|condition|rectification|additional photo))?|completed (?:repair|replacement|installation|service))$/i.test(t))return 'after';
  return '';
 }
+function upPdfEvidenceCategory(node){
+ for(let el=node;el;el=el.parentNode){
+  if(el.localName==='inline'||el.localName==='anchor'){
+   const info=[...el.getElementsByTagName('*')].find(n=>n.localName==='docPr'),name=info?.getAttribute('name')||'',m=/^PDF evidence (before|after|unlabeled)$/.exec(name);
+   return m?m[1]:null;
+  }
+ }
+ return null;
+}
 function upPictureCategory(node,body,cells){
+ const pdf=upPdfEvidenceCategory(node);if(pdf!==null)return pdf==='unlabeled'?'':pdf;
  if(cells?.[0]?.contains(node))return 'before';if(cells?.[1]?.contains(node))return 'after';
  const cell=nearestWord(node,'tc'),row=cell&&nearestWord(cell,'tr');
  if(cell&&row){
@@ -434,6 +444,7 @@ function upSignatureLabel(text){
  return /^(?:prepared|noted|approved|checked|verified|reviewed|received|acknowledged|certified|submitted|signed)\s+by(?:\s*[:：]|\s*$)/i.test(t)||/^(?:(?:electronic |digital |handwritten )?signature|signatory|e-signature)(?:\s*[:：]|\s*$)/i.test(t);
 }
 function upIsSignaturePicture(node,body){
+ if(upPdfEvidenceCategory(node)!==null)return false;
  // Names assigned by Word or TechApp are useful only when explicitly identifying a signature.
  for(let el=node;el&&el!==body;el=el.parentNode){
   if(['drawing','pict','shape','pic','inline','anchor'].includes(el.localName)){
@@ -724,7 +735,7 @@ const saveAs=element('div',undefined,'save-as-panel');const saveHint=element('p'
 if(q.excelFile){const view=element('button','Preview Excel','small');view.type='button';view.onclick=()=>showSavedPreview({name:q.excelFile.name,handle:{getFile:async()=>q.excelFile}});attachments.append(view);}const tools=element('div',undefined,'row tools'),ai=element('button','AI suggestion','small'),remove=element('button','Remove report','small remove');ai.dataset.ai='1';ai.disabled=aiState==='unavailable'||busy;ai.hidden=!!q.existingTechnical;ai.onclick=()=>useAI(q);remove.onclick=()=>{queue=queue.filter(x=>x!==q);renderQueue();};tools.append(ai,remove);fields.classList.add('ta-upload-review-fields');technicalFields.classList.add('ta-upload-review-fields');attachments.classList.add('ta-upload-review-fields');prev.classList.add('ta-upload-review-fields');tools.classList.add('ta-upload-review-fields');saveAs.classList.add('ta-upload-save-fields');card.append(fields,technicalFields,upReportFields(q,updatePreview),saveAs,warning);if(!upSupported(q)&&!q.existingTechnical){tools.classList.add('up-legacy-tools');card.append(tools);}updatePreview();host.append(card);}buttons();if(busy)setBusy(true);}
 /* Utility extracted: formatSize */
 async function addFiles(files,selectedSite='',forcedType='',replaceQueue=null){if(busy||!files.length)return;if(replaceQueue!==null&&queue!==replaceQueue)return;if(queue.length&&replaceQueue===null){notice('One report at a time. Save or remove the current report before uploading another.','error');return;}if(files.length!==1){notice('Select only one Word, PDF or Excel file per review. You can still save a Word file as both Word and PDF.','error');return;}setBusy(true);notice('Preparing report suggestions…');try{const f=files[0],format=fileFormat(f.name);if(format==='Other'||(format==='PDF'&&!(await isPDF(f))))throw Error('Choose a valid Word, PDF or Excel (.xlsx) file.');if(format==='Excel')await validateExcel(f);const data=await extract(f),q={file:f,wordFile:format==='Word'?f:null,pdfFile:format==='PDF'?f:null,excelFile:format==='Excel'?f:null,match:stem(f.name).toLowerCase(),text:data.text,source:data.source,site:sites.includes(selectedSite)?selectedSite:'',...detectFields(f,data.text)};q.type=format==='Excel'?'WEEKLY-MONITORING':'DAILY-REPORT';if(q.type==='DAILY-REPORT')q.date=filenameReportDate(f.name);applyNamingSuggestions(q,data.text);if(format==='PDF'){const parsed=upParseLines(data.text.split(/\r?\n/)),values=parsed.values;const detected=detectFields(f,data.text).type;q.type=forcedType||(values.subject&&!values.issue?'TECHNICAL-REPORT':(['DAILY-REPORT','TECHNICAL-REPORT','PMS'].includes(detected)?detected:'DAILY-REPORT'));q.date=serviceDateISO(values.date||'')||filenameReportDate(f.name)||upCompactDate(f.name)||'';q.subject=String(values.subject||'').toUpperCase().slice(0,120);q.documentLocation=String(values.location||'');q.pdfValues=values;if(q.type==='TECHNICAL-REPORT'){q.existingTechnical=!!forcedType;q.subjectNaming=true;if(sites.includes(q.site)&&!presetValues(q.site,'locations').length)await upLoadLocationPresets(q,q.site);upResolveRegisteredLocation(q,values,parsed.duplicates,parsed.locationValues);}q.saveAs='pdf';}else if(forcedType==='TECHNICAL-REPORT'){if(!/\.docx$/i.test(f.name))throw Error('Choose a Word DOCX report.');const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml');if(!part)throw Error('Invalid Word report.');const xml=xmlDoc(await part.async('string'));const lines=[...xml.getElementsByTagNameNS(WORD_NS,'p')].map(p=>nrWordText(p).trim());const read=label=>{const prefix=new RegExp('^'+label+'\\s*[:：]\\s*','i');const values=lines.filter(line=>prefix.test(line)).map(line=>line.replace(prefix,'').trim()).filter(Boolean);return new Set(values).size===1?values[0]:'';};q.type=forcedType;q.existingTechnical=true;q.subjectNaming=true;q.subject=read('Subject').toUpperCase().slice(0,120);q.date=serviceDateISO(read('Date of Service'))||filenameReportDate(f.name)||'';q.documentLocation=read('Location');q.location=presetValues(q.site,'locations').find(v=>nameToken(v,60)===nameToken(q.documentLocation,60)&&nameToken(q.documentLocation,60))||'';q.locationManual=true;q.saveAs='both';}if(format==='PDF'&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(q.type)){
- const converted=await pdfWordBuild(f);
+ const converted=await pdfWordBuild(f,{reportUpload:true});
  q.wordFile=new File([converted.blob],stem(f.name)+'.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
  await upInit(q,q.type);
  if(q.up){q.up.source=f;q.up.base={...upValues(q)};}
@@ -1875,13 +1886,55 @@ function pdfWordLines(items){
   if(Number.isFinite(y))lastY=y;if(Number.isFinite(x))lastEnd=x+(Number(item.width)||0);if(item.hasEOL)flush();
  }flush();return lines;
 }
-async function pdfWordBuild(f){
+// Capture image paint rectangles in PDF display coordinates, including nested forms.
+function pdfReportImageRegions(ops,list,viewport){
+ const multiply=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+ let matrix=[1,0,0,1,0,0];const stack=[],regions=[];
+ const add=m=>{
+  const pts=[[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>viewport.convertToViewportPoint(m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]));
+  const left=Math.max(0,Math.min(...pts.map(p=>p[0]))),top=Math.max(0,Math.min(...pts.map(p=>p[1]))),right=Math.min(viewport.width,Math.max(...pts.map(p=>p[0]))),bottom=Math.min(viewport.height,Math.max(...pts.map(p=>p[1])));
+  if(right-left<1||bottom-top<1)return;
+  if(!regions.some(r=>Math.abs(r.left-left)<.5&&Math.abs(r.top-top)<.5&&Math.abs(r.right-right)<.5&&Math.abs(r.bottom-bottom)<.5))regions.push({left,top,right,bottom});
+ };
+ for(let i=0;i<list.fnArray.length;i++){
+  const op=list.fnArray[i],a=list.argsArray[i]||[];
+  if(op===ops.save)stack.push(matrix.slice());
+  else if(op===ops.restore)matrix=stack.pop()||[1,0,0,1,0,0];
+  else if(op===ops.transform)matrix=multiply(matrix,a);
+  else if(op===ops.paintFormXObjectBegin){stack.push(matrix.slice());if(a[0]?.length===6)matrix=multiply(matrix,a[0]);}
+  else if(op===ops.paintFormXObjectEnd)matrix=stack.pop()||[1,0,0,1,0,0];
+  else if(op===ops.paintImageXObject||op===ops.paintInlineImageXObject)add(matrix);
+  else if(op===ops.paintImageXObjectRepeat){const [id,sx,sy,positions]=a;for(let j=0;j<(positions?.length||0);j+=2)add(multiply(matrix,[sx,0,0,sy,positions[j],positions[j+1]]));}
+  else if(op===ops.paintInlineImageXObjectGroup){for(const item of a[1]||[])if(item.transform?.length===6)add(multiply(matrix,item.transform));}
+ }
+ return regions.sort((a,b)=>a.top-b.top||a.left-b.left);
+}
+function pdfReportPictureCategory(region,items,viewport){
+ const candidates=[];
+ for(const item of items){
+  const label=upPictureLabel(item.str)|| (upSignatureLabel(item.str)?'signature':'');
+  if(!label||!item.transform)continue;
+  const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+  const w=Math.abs(item.width||0),h=Math.abs(item.height||10);
+  if(x+w<region.left-12||x>region.right+12)continue;
+  const above=region.top-y,below=y-h-region.bottom;
+  const distance=above>=-4?Math.max(0,above):below>=-4?Math.max(0,below):Infinity;
+  if(distance>(label==='signature'?28:45))continue;
+  candidates.push({label,distance,center:Math.abs(x+w/2-(region.left+region.right)/2)});
+ }
+ candidates.sort((a,b)=>a.distance-b.distance||a.center-b.center);
+ if(!candidates.length)return '';
+ const first=candidates[0],other=candidates.find(c=>c.label!==first.label);
+ if(other&&Math.abs(other.distance-first.distance)<8&&Math.abs(other.center-first.center)<12)return '';
+ return first.label;
+}
+async function pdfWordBuild(f,{reportUpload=false}={}){
  if(!await isPDF(f))throw Error('This is not a valid PDF.');
  if(f.size>30*1024*1024)throw Error('PDF-only conversion supports files up to 30 MB.');
  const lib=await getPdfPreviewLibrary(),task=lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false,enableXfa:false,cMapUrl:pdfPreviewBase+'cmaps/',cMapPacked:true,standardFontDataUrl:pdfPreviewBase+'standard_fonts/',wasmUrl:pdfPreviewBase+'wasm/'});
  const zip=new JSZip(),prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',w='http://schemas.openxmlformats.org/wordprocessingml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
  const p=text=>'<w:p><w:r><w:t xml:space="preserve">'+pdfWordEscape(text)+'</w:t></w:r></w:p>';
- const body=[],relationships=[];let imagePages=0,textPages=0,imageBytes=0,charCount=0;
+ const body=[],relationships=[];let imagePages=0,textPages=0,imageBytes=0,charCount=0,evidenceCount=0;
  try{
   const doc=await task.promise;if(doc.numPages>100)throw Error('PDF-only conversion supports up to 100 pages.');
   for(let i=1;i<=doc.numPages;i++){
@@ -1890,7 +1943,32 @@ async function pdfWordBuild(f){
    try{
     const content=await page.getTextContent(),lines=pdfWordLines(content.items),characters=lines.join('').trim().length;
     if(i>1)body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-    if(characters>0){charCount+=characters;if(charCount>1000000)throw Error('PDF text exceeds the conversion limit.');body.push(...lines.map(p));textPages++;}
+    if(characters>0){charCount+=characters;if(charCount>1000000)throw Error('PDF text exceeds the conversion limit.');body.push(...lines.map(p));textPages++;
+     if(reportUpload){
+      const base=page.getViewport({scale:1}),regions=pdfReportImageRegions(lib.OPS,await page.getOperatorList(),base).map(r=>({...r,category:pdfReportPictureCategory(r,content.items,base)})).filter(r=>r.category!=='signature');
+      if(regions.length){
+       if(evidenceCount+regions.length>40)throw Error('This PDF contains more than 40 report pictures. Split the file before uploading.');
+       const scale=Math.min(2,2400/base.width,2400/base.height,Math.sqrt(4000000/(base.width*base.height))),vp=page.getViewport({scale}),canvas=document.createElement('canvas');
+       canvas.width=Math.max(1,Math.ceil(vp.width));canvas.height=Math.max(1,Math.ceil(vp.height));
+       try{
+        await page.render({canvasContext:canvas.getContext('2d'),viewport:vp,background:'#ffffff'}).promise;
+        for(const region of regions){
+         const x=Math.max(0,Math.floor(region.left*scale)),y=Math.max(0,Math.floor(region.top*scale)),right=Math.min(canvas.width,Math.ceil(region.right*scale)),bottom=Math.min(canvas.height,Math.ceil(region.bottom*scale));
+         const crop=document.createElement('canvas');crop.width=Math.max(1,right-x);crop.height=Math.max(1,bottom-y);
+         try{
+          crop.getContext('2d').drawImage(canvas,x,y,crop.width,crop.height,0,0,crop.width,crop.height);
+          const blob=await new Promise((resolve,reject)=>crop.toBlob(b=>b?resolve(b):reject(Error('Could not encode PDF evidence picture.')),'image/jpeg',.9));
+          imageBytes+=blob.size;if(imageBytes>40*1024*1024)throw Error('Converted pictures exceed 40 MB.');
+          const id='rIdEvidence'+(++evidenceCount),filename='evidence'+evidenceCount+'.jpg',name='PDF evidence '+(region.category||'unlabeled'),drawingId=1000+evidenceCount;
+          zip.file('word/media/'+filename,await blob.arrayBuffer());relationships.push('<Relationship Id="'+id+'" Type="'+rel+'/image" Target="media/'+filename+'"/>');
+          const width=(region.right-region.left)*12700,height=(region.bottom-region.top)*12700,factor=Math.min(1,6.9*914400/width,9.4*914400/height),cx=Math.max(1,Math.round(width*factor)),cy=Math.max(1,Math.round(height*factor));
+          body.push('<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+drawingId+'" name="'+name+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+drawingId+'" name="'+filename+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>');
+         }finally{crop.width=0;crop.height=0;}
+        }
+       }finally{canvas.width=0;canvas.height=0;}
+      }
+     }
+    }
     else{
      // Scanned/image-only pages retain their visual content as page images, not editable OCR text.
      const base=page.getViewport({scale:1}),scale=Math.min(2,2400/base.width,2400/base.height,Math.sqrt(4000000/(base.width*base.height))),vp=page.getViewport({scale});
