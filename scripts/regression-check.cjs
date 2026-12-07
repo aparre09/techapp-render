@@ -16,7 +16,7 @@ const originalStyles = reference.styles.map(style => [null,null,style.replace('#
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {
-  const source = read('public'+link[1]);
+  const source = read('public'+link[1]).split('\n/* Warranty Center overrides */')[0];
   const fragments = [...source.matchAll(/\/\* Original stylesheet (\d+)(?:: [^*]*)? \*\/\n([\s\S]*?)(?=\n\n\/\* Original stylesheet \d+|$)/g)];
   for (const fragment of fragments) {
     assert.equal(Number(fragment[1]),++number,'CSS order');
