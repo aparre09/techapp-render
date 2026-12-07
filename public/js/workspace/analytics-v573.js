@@ -196,6 +196,17 @@ async function taEquipmentWarrantyRows(site){
  const record=await browserTransaction('readonly',store=>idbResult(store.get(browserPath(site,TA_WARRANTY_FILE))));
  return (await taWarrantyReadRecord(record)).rows;
 }
+function taSmartBadge(count,site,owner){
+ for(const b of document.querySelectorAll('[data-home-workspace="notifications"],[data-workspace="notifications"]')){
+  const selected=b.hasAttribute('data-home-workspace')?taCommandSite():$('taWorkspaceSite').value;
+  const n=owner&&owner===taOwner()&&selected===site&&Number.isSafeInteger(count)?count:0;
+  let badge=b.querySelector('.ta-smart-count');if(n>0){if(!badge){badge=element('span',undefined,'ta-smart-count');b.append(badge);}badge.textContent=String(n);b.setAttribute('aria-label','Smart Notifications, '+n+' current alerts');}else{badge?.remove();b.removeAttribute('aria-label');}
+ }
+}
+async function taSmartRefreshBadge(items,site,owner,valid){
+ let warranties=[];try{warranties=await taEquipmentWarrantyRows(site);}catch{}
+ if(valid()&&owner===taOwner())taSmartBadge(taSmartAlerts(items,warranties).length,site,owner);
+}
 function taEquipmentReportButton(x,owner,valid){
  return taWorkspaceButton('View report',()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen the workspace.','error');return;}if(!$('savedPreview').open)void showSavedPreview(current);});
 }
@@ -212,7 +223,7 @@ async function taWorkspaceEquipment(mode='equipment'){
  const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
  try{
  const items=await taAnalyticsCollect(rows,owner,valid,progress);if(!valid())return;let warranties=[],warrantyError=false;try{warranties=await taEquipmentWarrantyRows(site);}catch{warrantyError=true;}if(!valid())return;
- host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
+ taSmartBadge(taSmartAlerts(items,warranties).length,site,owner);host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
  if(mode==='notifications'){
  const alerts=taSmartAlerts(items,warranties),panel=taEquipmentPanel('Action center','Current in-app alerts for this site. Pending: 7+ days; recurring: 3 distinct dates in 30 days; warranty: due in 30 days.');
  if(!alerts.length)panel.append(element('p','No current alerts.','muted'));
