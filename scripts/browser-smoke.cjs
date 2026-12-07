@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.17');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.18');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const home=await page.evaluate(()=>{
@@ -96,6 +96,18 @@ const server=http.createServer((req,res)=>{
           console.log('PASS: APK Workspace fits normal phone viewport without blank scrolling; horizontal root overflow locked.');
 
         }
+        const workspaceSite=await page.evaluate(()=>{
+          const oldSites=sites,home=$('filter'),workspace=$('taWorkspaceSite'),oldOptions=[...home.children],oldValue=home.value,oldWorkspaceOptions=[...workspace.children],oldWorkspaceValue=workspace.value;
+          try{
+            sites=['TEST-A','TEST-B'];home.replaceChildren(new Option('TEST-A','TEST-A'),new Option('TEST-B','TEST-B'));home.value='TEST-B';workspace.replaceChildren(new Option('TEST-A','TEST-A'));workspace.value='TEST-A';
+            taSyncWorkspaceSites();
+            const followsHome=workspace.value==='TEST-B',hidden=getComputedStyle(workspace.closest('.ta-workspace-site')).display==='none';
+            home.value='TEST-A';taSyncWorkspaceSites(true);
+            return {followsHome,hidden,homeHidden:getComputedStyle(home.closest('.site-switcher')).display==='none',changed:workspace.value==='TEST-A'};
+          }finally{sites=oldSites;home.replaceChildren(...oldOptions);home.value=oldValue;workspace.replaceChildren(...oldWorkspaceOptions);workspace.value=oldWorkspaceValue;taFolderNoticePaint();}
+        });
+        assert.deepEqual(workspaceSite,{followsHome:true,hidden:true,homeHidden:true,changed:true});
+        console.log('PASS: '+name+' Home and Workspace site selectors hidden; tools follow the active registered site.');
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
