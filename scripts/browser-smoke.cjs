@@ -36,10 +36,21 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.33');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.34');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
+
+        const uploadPictures=await page.evaluate(async()=>{
+          const w=WORD_NS,a='http://schemas.openxmlformats.org/drawingml/2006/main',p='http://schemas.openxmlformats.org/drawingml/2006/picture',r=NR_OFFREL,wp='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+          const picture=(name,id)=>'<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="'+name+'"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="'+id+'"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+          const xml='<w:document xmlns:w="'+w+'" xmlns:a="'+a+'" xmlns:pic="'+p+'" xmlns:r="'+r+'" xmlns:wp="'+wp+'"><w:body><w:p><w:r><w:t>Report text</w:t></w:r></w:p>'+picture('Evidence 1','rId1')+picture('Evidence 2','rId1')+picture('Signature','rId2')+'</w:body></w:document>';
+          const zip=new JSZip();zip.file('word/document.xml',xml);zip.file('word/media/photo.png','original bytes');const original=new File([await zip.generateAsync({type:'blob'})],'picture-test.docx');
+          const initial=await upPictureDraft(original,new Set()),draft=await upPictureDraft(original,new Set([0])),out=await JSZip.loadAsync(await draft.file.arrayBuffer()),modified=xmlDoc(await out.file('word/document.xml').async('string')),unchanged=await JSZip.loadAsync(await original.arrayBuffer());
+          return {targets:initial.targets.length,remaining:upPictureTargets(modified).length,drawings:modified.getElementsByTagNameNS(w,'drawing').length,text:nrWordText(modified),media:await out.file('word/media/photo.png').async('string'),original:await unchanged.file('word/document.xml').async('string')===xml};
+        });
+        assert.deepEqual(uploadPictures,{targets:2,remaining:1,drawings:2,text:'Report text',media:'original bytes',original:true});
+        console.log('PASS: '+name+' upload picture removal targets one drawing, preserves shared media, text, signatures and the source DOCX.');
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
