@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.31');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.32');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -129,7 +129,7 @@ const server=http.createServer((req,res)=>{
             return {install,reset,trouble,retained,resetAgain,noOther,legacy,legacyFlag,daily,otherEligible,master:master.map(x=>x.name),installLabel,troubleLabel,dailyLabel};
           }finally{taCategoryRead=oldRead;taReadInstallationCategories=oldRules;}
         });
-        assert.deepEqual(modeCategories,{install:['','GP60','PRINTER HEAD','OTHER / NON-WARRANTY EQUIPMENT'],reset:'',trouble:['','GP60','PRINTER HEAD','GP20'],retained:'GP60',resetAgain:'',noOther:'',legacy:'LEGACY',legacyFlag:'1',daily:['','GP60','PRINTER HEAD','GP20'],otherEligible:null,master:['GP60','PRINTER HEAD','GP20'],installLabel:'List of Warranty',troubleLabel:'Select category',dailyLabel:'Select category'});
+        assert.deepEqual(modeCategories,{install:['','GP60','PRINTER HEAD','OTHER / NON-WARRANTY EQUIPMENT'],reset:'',trouble:['','GP60','PRINTER HEAD','GP20'],retained:'GP60',resetAgain:'',noOther:'',legacy:'LEGACY',legacyFlag:'1',daily:['','GP60','PRINTER HEAD','GP20'],otherEligible:null,master:['GP60','PRINTER HEAD','GP20'],installLabel:'List of Warranty',troubleLabel:'List of Equipment',dailyLabel:'List of Equipment'});
         console.log('PASS: '+name+' mode-specific category options, selection reset, non-warranty installations and legacy preservation.');
         const presetModeFilter=await page.evaluate(()=>{
           const oldRows=ntRows,oldReady=ntReady,oldExpanded=ntExpanded,search=$('ntSearch'),filter=$('ntModeFilter'),oldSearch=search.value,oldFilter=filter.value;
