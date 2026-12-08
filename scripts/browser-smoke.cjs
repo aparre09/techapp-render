@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.43');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.44');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -53,17 +53,22 @@ const server=http.createServer((req,res)=>{
             taReviewDashboardInit(run);dialog.showModal();
             const title=()=>panel.querySelector('h3').textContent,button=direction=>panel.querySelector('[data-direction="'+direction+'"]');
             const swipe=(dx,dy)=>{const target=panel.querySelector('.ta-review-improved'),a={identifier:1,clientX:120,clientY:120},b={identifier:1,clientX:120+dx,clientY:120+dy};for(const [type,touches,changedTouches] of [['touchstart',[a],[a]],['touchend',[],[b]]]){const e=new Event(type,{bubbles:true});Object.defineProperties(e,{touches:{value:touches},changedTouches:{value:changedTouches}});target.dispatchEvent(e);}};
-            const first=title()==='Issue'&&button('previous').disabled;
+            const shell=()=>panel.querySelector('.ta-review-reveal-shell'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const first=title()==='Issue'&&button('previous').disabled&&!shell().dataset.reveal;
             suggestions[0].check.checked=false;suggestions[0].check.dispatchEvent(new Event('change'));
+            const checkboxStable=!shell().dataset.reveal;
             swipe(-90,5);const next=title()==='Action Taken'&&panel.querySelector('.ta-review-improved').textContent==='Improved Action Taken';
+            const forward=shell().dataset.reveal==='forward'&&getComputedStyle(shell()).animationName===(reduced?'none':'taReviewRevealForward');
             swipe(8,95);const vertical=title()==='Action Taken';
             button('next').click();const last=title()==='Recommendation'&&button('next').disabled;
             swipe(-90,0);const bounded=title()==='Recommendation';
             swipe(90,0);button('previous').click();const retained=title()==='Issue'&&!suggestions[0].check.checked&&$('taReviewSelectionCount').textContent==='2 selected';
-            return {first,next,vertical,last,bounded,retained,privacyRemoved:!dialog.querySelector('.ta-review-privacy')};
+            const backward=shell().dataset.reveal==='backward'&&getComputedStyle(shell()).animationName===(reduced?'none':'taReviewRevealBackward');
+            panel.querySelector('h3');taReviewDashboard(run);const noRepeat=!shell().dataset.reveal;
+            return {first,next,vertical,last,bounded,retained,forward,backward,checkboxStable,noRepeat,privacyRemoved:!dialog.querySelector('.ta-review-privacy')};
           }finally{dialog.close();taReviewRun=previous;}
         });
-        assert.deepEqual(reviewSwipe,{first:true,next:true,vertical:true,last:true,bounded:true,retained:true,privacyRemoved:true});
+        assert.deepEqual(reviewSwipe,{first:true,next:true,vertical:true,last:true,bounded:true,retained:true,forward:true,backward:true,checkboxStable:true,noRepeat:true,privacyRemoved:true});
         console.log('PASS: '+name+' AI Review swipe, navigation and retained selections.');
         const features=await page.evaluate(()=>{
           const make=(date,extra={})=>({date,verified:true,noIssue:false,equipmentCategory:'GP60',location:'T2 ENTRY',issue:'Communication failure',status:'Pending',...extra});

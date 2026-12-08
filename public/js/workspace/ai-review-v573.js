@@ -63,17 +63,21 @@ function taReviewDashboard(run){
   btn.onclick=()=>{run.activeField=f;taReviewDashboard(run);[...nav.children].find(b=>b.getAttribute('aria-current')==='true')?.focus();};nav.append(btn);
  }
  const f=run.activeField;if(!f){panel.append(element('p','No supported nonempty text fields to review.','ta-review-empty'));return;}
+ const previousIndex=run.fields.indexOf(run.renderedField),currentIndex=run.fields.indexOf(f),shell=element('div',undefined,'ta-review-reveal-shell');
+ if(previousIndex>=0&&previousIndex!==currentIndex)shell.dataset.reveal=currentIndex>previousIndex?'forward':'backward';
+ run.renderedField=f;
  const title=element('h3',f.label),original=element('div',f.raw,'ta-review-original'),suggestion=run.suggestions.find(s=>s.input===f.input),state=run.fieldStates.get(f.input);
  if(run.fields.length>1)panel.append(taReviewCarouselNav(run));
- panel.append(title,element('small','Original text','ta-review-field-label'),original,element('small','Improved text','ta-review-field-label'));
+ panel.append(shell);
+ shell.append(title,element('small','Original text','ta-review-field-label'),original,element('small','Improved text','ta-review-field-label'));
  if(suggestion){
-  const box=element('div',suggestion.corrected,'ta-review-improved'),choice=element('label',undefined,'ta-review-choice');choice.append(suggestion.check,element('span','Apply this suggestion'));suggestion.check.onchange=()=>taReviewDashboard(run);panel.append(box,choice);
+  const box=element('div',suggestion.corrected,'ta-review-improved'),choice=element('label',undefined,'ta-review-choice');choice.append(suggestion.check,element('span','Apply this suggestion'));suggestion.check.onchange=()=>taReviewDashboard(run);shell.append(box,choice);
  }else{
   const message=f.raw.trim().length>1000?'This field exceeds the 1,000-character review limit.':state?.kind==='same'?'No changes suggested. Your original text is retained.':state?.kind==='error'?state.message:state?.kind==='working'?'Reviewing this section…':run.running?'Waiting for review…':'Choose Gemini AI or Groq AI to review this section.';
-  panel.append(element('div',message,'ta-review-empty'));
+  shell.append(element('div',message,'ta-review-empty'));
  }
 }
-function taReviewDashboardInit(run){$('taReviewDialog').classList.toggle('ta-upload-review-clean',!!run.upload);run.activeField=run.fields[0]||null;run.fieldStates=new Map();run.provider='';taReviewBindSwipe(run);$('taReviewCheckPanel').open=!!$('taReviewChecks').querySelector('p:not(:last-child)')||$('taReviewChecks').textContent.includes('needs')||$('taReviewChecks').textContent.includes('Select a valid');taReviewDashboard(run);}
+function taReviewDashboardInit(run){$('taReviewDialog').classList.toggle('ta-upload-review-clean',!!run.upload);run.activeField=run.fields[0]||null;run.renderedField=null;run.fieldStates=new Map();run.provider='';taReviewBindSwipe(run);$('taReviewCheckPanel').open=!!$('taReviewChecks').querySelector('p:not(:last-child)')||$('taReviewChecks').textContent.includes('needs')||$('taReviewChecks').textContent.includes('Select a valid');taReviewDashboard(run);}
 async function taReviewGenerate(provider){
  const run=taReviewRun;if(!run||run.running||!taReviewCurrent(run))return;const fields=run.fields.filter(f=>f.raw.trim().length<=1000);if(!fields.length){$('taReviewStatus').textContent='Enter text (1–1,000 characters per field) before reviewing.';return;}
  if(!await techConfirm({title:'Review '+fields.length+' report fields?',message:'Send these text fields to '+(provider==='groq'?'Groq':'Gemini')+' for automatic grammar correction, sentence improvement and professional technical wording. This uses up to '+fields.length+' existing AI requests.',notes:['Do not submit confidential information. Review the suggestions before applying.'],accept:'Review text',tone:'info'})||run.running||!taReviewCurrent(run))return;
