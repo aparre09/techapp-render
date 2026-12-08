@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.24');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.25');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1192,6 +1192,11 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(scopeTrace,{total:5,included:2,excluded:3,groups:[1,1,1,1,1],stats:3,rendered:true});
         console.log('PASS: '+name+' date-scoped technical report breakdown accounts for every report and traces automatic suggested-mode inclusion without changes.');
+        const analyticsRecovery=await page.evaluate(async()=>{
+          const normal=await taAnalyticsDeadline(Promise.resolve('ready'),50,'Report');let timedOut=false;try{await taAnalyticsDeadline(new Promise(()=>{}),10,'Report');}catch(e){timedOut=e.message==='Report timed out';}
+          const valid=taAnalyticsAvailableWarrantyCount([{expiry:'not a date'},{expiry:localDate()}]);
+          return {normal,timedOut,valid};
+        });assert.deepEqual(analyticsRecovery,{normal:'ready',timedOut:true,valid:1});
         const installationAnalytics=await page.evaluate(()=>{
           const owner='installation-analytics-test',site='MCIA',oldOwner=taOwner,d=$('taWorkspaceDialog'),make=(id,mode,suggestedMode,equipmentCategory,date='2026-12-08')=>({r:{name:id+'.docx',path:site+'/'+id+'.docx',handle:{id}},type:'TECHNICAL-REPORT',date,mode,suggestedMode,equipmentCategory,issue:id,location:'T2',status:'Resolved',verified:true});
           const rows=[make('a','INSTALLATION','','GP60'),make('b','','INSTALLATION','UPS'),make('c','INSTALLATION','','GP60'),make('fault','DAMAGED','INSTALLATION','GP60'),make('unknown','','','GP60'),make('old','INSTALLATION','','UPS','2025-12-08')];

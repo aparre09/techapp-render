@@ -26,10 +26,13 @@ function taTechnicalScopeTrace(items,year,month){
  }
  const included=groups.troubleshoot.length+groups.suggestedTroubleshoot.length;return {groups,total:rows.length,included,excluded:rows.length-included};
 }
+// Bound stalled storage operations without treating a timeout as a successful read.
+function taAnalyticsDeadline(promise,ms,label){let timer;return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' timed out')),ms);})]).finally(()=>clearTimeout(timer));}
+function taAnalyticsWarrantyActive(row,today){return !!row&&validDate(row.expiry)&&['active','soon'].includes(taWarrantyHealth(row,today).state);}
 function taInstallationAnalytics(items,year,month,warranties,today=localDate()){
  const reports=items.filter(x=>x.type==='TECHNICAL-REPORT'&&taAnalyticsPeriodMatch(x,year,month)&&taAnalyticsEffectiveMode(x)==='INSTALLATION');
  const withWarranty=[],withoutWarranty=[],unknownCoverage=[],equipment=new Map();
- const active=Array.isArray(warranties)?warranties.filter(w=>['active','soon'].includes(taWarrantyHealth(w,today).state)):null;
+ const active=Array.isArray(warranties)?warranties.filter(w=>taAnalyticsWarrantyActive(w,today)):null;
  for(const x of reports){
   const category=String(x.equipmentCategory||'').trim().toUpperCase()||'UNCLASSIFIED';const group=equipment.get(category)||[];group.push(x);equipment.set(category,group);
   // Only a verified report identity can establish coverage; never infer it from category/location.
@@ -95,7 +98,7 @@ function taOpenUnclassifiedTrace(items,site,year,month,review=false,statusLabel=
  search.oninput=render;render();dialog.append(header,body);document.body.append(dialog);
  const closeWithParent=()=>{if(dialog.open)dialog.close();};parent.addEventListener('close',closeWithParent,{once:true});dialog.addEventListener('close',()=>{parent.removeEventListener('close',closeWithParent);dialog.remove();},{once:true});dialog.showModal();
 }
-function taAnalyticsAvailableWarrantyCount(rows,today=localDate()){return Array.isArray(rows)?rows.filter(row=>{const state=taWarrantyHealth(row,today).state;return state==='active'||state==='soon';}).length:null;}
+function taAnalyticsAvailableWarrantyCount(rows,today=localDate()){return Array.isArray(rows)?rows.filter(row=>taAnalyticsWarrantyActive(row,today)).length:null;}
 function taRenderAnalytics(host,items,site,warranties=null){
  const title=$('taWorkspaceTitle'),overview=element('button','Overview','ta-wc-overview-button');overview.type='button';overview.setAttribute('aria-label','Equipment analytics overview');title.replaceChildren(overview);$('taWorkspaceSubtitle').textContent='';
  const dated=items.filter(x=>validDate(x.date)),current=localDate().slice(0,4),years=[...new Set([current,...dated.map(x=>x.date.slice(0,4))])].sort().reverse();
@@ -103,6 +106,8 @@ function taRenderAnalytics(host,items,site,warranties=null){
  const menu=$('taAnalyticsMenu'),action=$('taAnalyticsCategoryList'),back=$('taAnalyticsBack');menu.hidden=false;back.hidden=true;action.textContent='Equipment Category List';back.onclick=()=>{if(busy)return;const panel=host.querySelector('.ta-category-list');if(!panel||!panel.taCanReturn?.())return;panel.remove();for(const el of host.children)el.hidden=false;back.hidden=true;menu.hidden=false;title.replaceChildren(overview);};action.onclick=()=>{menu.open=false;if(busy||host.querySelector('.ta-category-list'))return;for(const el of host.children)el.hidden=true;taCategoryListPanel(host,site);menu.hidden=true;back.hidden=false;title.textContent='Equipment Category List';};
  const legacy=items.filter(x=>x.legacyDefective&&/\.docx$/i.test(x.r?.name||''));
  if(legacy.length){const owner=taOwner(),epoch=taWorkspaceEpoch,valid=()=>owner===taOwner()&&epoch===taWorkspaceEpoch&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;const panel=element('section',undefined,'ta-analytics-panel'),message=element('p',legacy.length+' older report(s) already count as Resolved. Update their original Word/PDF files when convenient.','muted');const migrate=taWorkspaceButton('Update legacy reports',async()=>{if(!valid()||busy||editSession||migrate.disabled)return;migrate.disabled=true;try{const result=await taMigrateDefectiveReports(site,owner,valid,text=>{if(valid())message.textContent=text;});if(!valid())return;techToast(result.converted+' report(s) updated.'+(result.skipped?' '+result.skipped+' could not be safely converted; originals preserved.':''),result.skipped?'warning':'ok');await taWorkspaceIncidents('analytics');}catch(e){if(valid())message.textContent='Could not update legacy reports: '+e.message;}finally{migrate.disabled=false;}});panel.append(message,migrate);host.append(panel);}
+ const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available');
+ if(unreadable.length||!Array.isArray(warranties)){const notice=element('section',undefined,'ta-analytics-panel');notice.setAttribute('role','status');if(unreadable.length)notice.append(element('p',unreadable.length+' report(s) could not be read. Their issue or installation classification may be incomplete.','muted'));if(!Array.isArray(warranties))notice.append(element('p','Warranty information is unavailable. Report analytics are still available.','muted'));if(unreadable.length)notice.append(taWorkspaceButton('Review unreadable reports',()=>{const owner=taOwner(),epoch=taWorkspaceEpoch;taOpenUnreadReports(unreadable,site,owner,()=>owner===taOwner()&&epoch===taWorkspaceEpoch&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site,()=>taWorkspaceIncidents('analytics'));}));notice.append(taWorkspaceButton('Retry analytics',()=>{if(!busy&&!editSession&&taOwner()&&$('taWorkspaceSite').value===site)void taWorkspaceIncidents('analytics');}));host.append(notice);}
  const content=element('div',undefined,'ta-analytics-content');host.append(content);
  function draw(){
  const year=yearSelect.value,month=select.value,stats=taAnalyticsStats(items,year,month),scope=taTechnicalScopeTrace(items,year,month),installation=taInstallationAnalytics(items,year,month,warranties),period=items.filter(x=>taAnalyticsPeriodMatch(x,year,month));content.replaceChildren();
@@ -159,7 +164,7 @@ async function taReadAnalyticsReport(r,owner,forWarranty=false){
  let data=taAnalyticsReadCache.get(key);
  if(!data){
   let pending=taReportIndexInflight.get(key);
-  if(!pending){pending=(async()=>{let value=await taReportIndexGet(owner,r,revision);if(!value){value=await taParseIndexedReport(r);if(owner!==taOwner())throw Error('Account changed.');await taReportIndexPut(owner,r,revision,value);}if(owner!==taOwner())throw Error('Account changed.');taReportIndexRemember(key,value);return value;})();taReportIndexInflight.set(key,pending);}
+  if(!pending){pending=taAnalyticsDeadline((async()=>{let value=await taReportIndexGet(owner,r,revision);if(!value){value=await taParseIndexedReport(r);if(owner!==taOwner())throw Error('Account changed.');await taReportIndexPut(owner,r,revision,value);}if(owner!==taOwner())throw Error('Account changed.');taReportIndexRemember(key,value);return value;})(),20000,'Report read');taReportIndexInflight.set(key,pending);}
   try{data=await pending;}finally{if(taReportIndexInflight.get(key)===pending)taReportIndexInflight.delete(key);}
  }
  if(owner!==taOwner())throw Error('Account changed.');
@@ -357,10 +362,10 @@ function taWarrantySummaryKey(owner,site){
 async function taEquipmentWarrantyRows(site){
  const owner=taOwner(),key=owner?taWarrantySummaryKey(owner,site):'';
  const read=async()=>{const record=await browserTransaction('readonly',store=>idbResult(store.get(browserPath(site,TA_WARRANTY_FILE))));const data=await taWarrantyReadRecord(record);if(owner&&owner!==taOwner())throw Error('Account changed.');return data.rows;};
- if(!key)return read();
+ if(!key)return taAnalyticsDeadline(read(),10000,'Warranty read');
  if(taWarrantySummaryOwner!==owner){taWarrantySummaryCache.clear();taWarrantySummaryOwner=owner;}
  const existing=taWarrantySummaryCache.get(key);if(existing){taWarrantySummaryCache.delete(key);taWarrantySummaryCache.set(key,existing);return (await existing).slice();}
- const promise=read();taWarrantySummaryCache.set(key,promise);
+ const promise=taAnalyticsDeadline(read(),10000,'Warranty read');taWarrantySummaryCache.set(key,promise);
  while(taWarrantySummaryCache.size>6)taWarrantySummaryCache.delete(taWarrantySummaryCache.keys().next().value);
  try{const rows=await promise;if(taWarrantySummaryKey(owner,site)!==key&&taWarrantySummaryCache.get(key)===promise)taWarrantySummaryCache.delete(key);return rows.slice();}
  catch(e){if(taWarrantySummaryCache.get(key)===promise)taWarrantySummaryCache.delete(key);throw e;}

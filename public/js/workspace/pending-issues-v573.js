@@ -20,13 +20,13 @@ async function taWorkspaceIncidents(mode){
  const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;
  try{
   const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
-  const [items,warranties]=await Promise.all([taAnalyticsCollect(rows,owner,valid,host.firstElementChild),mode==='analytics'?taEquipmentWarrantyRows(site).catch(()=>null):Promise.resolve(null)]);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
+  const [items,warranties]=await Promise.all([taAnalyticsCollect(rows,owner,valid,host.firstElementChild),mode==='analytics'?taAnalyticsDeadline(Promise.resolve().then(()=>taEquipmentWarrantyRows(site)),10000,'Warranty analytics').catch(()=>null):Promise.resolve(null)]);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
   if(mode==='analytics'){taRenderAnalytics(host,items,site,warranties);return;}
   const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
   const pending=taPendingItems(items);
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));
   taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);void taSmartRefreshBadge(items,site,owner,()=>valid()&&$('taWorkspaceSite').value===site);
- }catch(e){if(valid()){delete $('taWorkspaceDialog').dataset.liveKey;host.replaceChildren(element('p','Could not load reports: '+e.message));}}
+ }catch(e){if(valid()){delete $('taWorkspaceDialog').dataset.liveKey;host.replaceChildren(element('p','Could not load reports: '+e.message));if(mode==='analytics'){host.append(taWorkspaceButton('Retry analytics',()=>{if(valid()&&!busy&&!editSession)void taWorkspaceIncidents('analytics');}));console.warn('Equipment Analytics:',e);}}}
 }
 function taUnreadDisplayName(x,site){
  const full=stem(x.r.name),prefix='TR-'+(x.date||filenameReportDate(x.r.name)||'')+'-'+nameToken(site,60)+'-';
