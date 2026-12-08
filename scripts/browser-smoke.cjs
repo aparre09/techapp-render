@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.40');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.41');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -65,6 +65,19 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0'],clickable:true,warranty:['UPS'],empty:true});
         console.log('PASS: '+name+' compact notification inbox, live category filters and oldest pending first.');
+        const readState=await page.evaluate(()=>{
+          const oldOwner=taOwner,owner='notify-read-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key);
+          try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
+          const make=(i)=>({key:'alert-'+i}),alerts=Array.from({length:8},(_,i)=>make(i)),counts=[taSmartUnreadCount(alerts,owner,site)];
+          for(const alert of alerts){taSmartMarkRead(alert,owner,site);counts.push(taSmartUnreadCount(alerts,owner,site));}
+          taSmartMarkRead(alerts[0],owner,site);const duplicate=taSmartUnreadCount(alerts,owner,site);
+          taSmartReadMemory.delete(key);const persisted=taSmartUnreadCount(alerts,owner,site),newAlert=taSmartUnreadCount([...alerts,make(8)],owner,site),otherSite=taSmartUnreadCount(alerts,owner,'OTHER');
+          taOwner=()=>owner+'-other';const otherAccount=taSmartUnreadCount(alerts,owner+'-other',site);
+          return {counts,duplicate,persisted,newAlert,otherSite,otherAccount};
+          }finally{taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
+        });
+        assert.deepEqual(readState,{counts:[8,7,6,5,4,3,2,1,0],duplicate:0,persisted:0,newAlert:1,otherSite:8,otherAccount:8});
+        console.log('PASS: '+name+' notification unread countdown, persistence and account/site isolation.');
         const indexed=await page.evaluate(async()=>{
           const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
           try{taOwner=()=>owner;const file=await nrBuild({type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'UPS defective',action:'',status:'Pending',remarks:'',recommendation:'Check UPS'}, {},null,null);
