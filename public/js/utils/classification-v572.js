@@ -36,8 +36,12 @@ function taMatchEquipmentCategory(text,categories){
 }
 function taCategoryKey(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim();}
 function taCategoryValidate(rows){if(!Array.isArray(rows)||rows.length>100)throw Error('Use up to 100 categories.');const names=new Set();return rows.map(r=>{const name=String(r?.name||'').trim().toUpperCase(),key=taCategoryKey(name);if(!key||name.length>80||key==='unclassified'||names.has(key))throw Error('Enter unique category names (up to 80 characters). Unclassified is reserved.');names.add(key);return {name,keywords:Array.isArray(r.keywords)?r.keywords.filter(k=>typeof k==='string'):[]};});}
-function taPendingStatus(value){return /^(pending|ongoing|monitoring|observation|defective|for replacement|damaged)$/i.test(String(value||'').trim());}
-function taDoneStatus(value){return /^(resolved|working)$/i.test(String(value||'').trim());}
+const TA_DEFECTIVE_REMARK='Equipment condition previously recorded as Defective.';
+function taLegacyDefective(value){return /^defective$/i.test(String(value||'').trim());}
+function taNormalizeReportStatus(value){return taLegacyDefective(value)?'Resolved':String(value??'');}
+function taDefectiveRemarks(status,remarks){const text=String(remarks??'').trim();return taLegacyDefective(status)&&!text.includes(TA_DEFECTIVE_REMARK)?[text,TA_DEFECTIVE_REMARK].filter(Boolean).join('\n'):text;}
+function taPendingStatus(value){return /^(pending|ongoing|monitoring|observation|for replacement|damaged)$/i.test(String(value||'').trim());}
+function taDoneStatus(value){return /^(resolved|working)$/i.test(taNormalizeReportStatus(value).trim());}
 function taPendingSearchMatch(x,query){const tokens=String(query||'').trim().toLowerCase().split(/\s+/).filter(Boolean);const date=String(x.date||''),formatted=/^\d{4}-\d{2}-\d{2}$/.test(date)?date.slice(5,7)+'/'+date.slice(8,10)+'/'+date.slice(0,4):'';const haystack=[date,formatted,x.location,x.issue,x.status,x.recommendation,x.r?.name].map(v=>String(v||'').toLowerCase()).join(' ');return tokens.every(t=>haystack.includes(t));}
 function taAnalyticsMonths(end,count=6){
  const [year,month]=end.split('-').map(Number);
@@ -47,9 +51,9 @@ function taAnalyticsNoIssue(status){return /^no\s+issues?[.!]?$/i.test(String(st
 function taAnalyticsMeaningful(value){return String(value??'').replace(/^[\s•●○◦▪▫·*–—-]+$/gu,'').trim();}
 function taAnalyticsConfirmedNoIssue(x){return x.noIssue===true||taAnalyticsNoIssue(x.status);}
 function taAnalyticsInNoIssueGroup(x){return taAnalyticsConfirmedNoIssue(x)||taAnalyticsStatusKey(x.status)==='no issue';}
-const TA_ANALYTICS_STATUS_LABELS=['Resolved','For Replacement','Ongoing','Monitoring','Defective','Pending','Working','Observation','Damaged','No Issue'];
+const TA_ANALYTICS_STATUS_LABELS=['Resolved','For Replacement','Ongoing','Monitoring','Pending','Working','Observation','Damaged','No Issue'];
 function taAnalyticsStatusKey(status){
- const key=String(status||'').trim().toLowerCase().replace(/\s+/g,' ');
+ const key=taNormalizeReportStatus(status).trim().toLowerCase().replace(/\s+/g,' ');
  return taAnalyticsNoIssue(key)?'no issue':TA_ANALYTICS_STATUS_LABELS.some(label=>label.toLowerCase()===key)?key:'no issue';
 }
 function taAnalyticsStatusCounts(items){

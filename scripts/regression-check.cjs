@@ -52,7 +52,7 @@ assert.equal(number,174);
 assert.equal(links.length,16);
 const utilities = [...html.matchAll(/<script src="(\/js\/utils\/[^"]+)"><\/script>/g)].map(m=>m[1]);
 const context=vm.createContext({});
-vm.runInContext("const reportTypes={'DAILY-REPORT':'Daily Report','PMS':'PMS','TECHNICAL-REPORT':'Technical Report','WEEKLY-MONITORING':'Weekly Monitoring'}; const ND_STATUS_OPTIONS=['Resolved','Defective','Pending'];",context);
+vm.runInContext("const reportTypes={'DAILY-REPORT':'Daily Report','PMS':'PMS','TECHNICAL-REPORT':'Technical Report','WEEKLY-MONITORING':'Weekly Monitoring'}; const ND_STATUS_OPTIONS=['Resolved','Pending'];",context);
 for (const p of utilities) vm.runInContext(read('public'+p.split('?')[0]),context,{filename:p});
 const cases=[
 ['Daily filename',"reportBase({type:'DAILY-REPORT',site:'MCIA',date:'2026-12-07'})",'TR-2026-12-07-MCIA-DAILY-REPORT'],
@@ -90,7 +90,7 @@ const cases=[
 ['Daily search',"taSmartScore('printer','printer not printing')",85],
 ['Equipment alias',"taMatchEquipmentCategory('boom gate damaged',['BARRIER GATE','TICKET PRINTER'])",'BARRIER GATE'],
 ['Equipment misspelling',"taMatchEquipmentCategory('pritner not printing',['TICKET PRINTER'])",'TICKET PRINTER'],
-['Pending',"taPendingStatus('Defective')",true],['Resolved',"taDoneStatus('Resolved')",true],
+['Legacy Defective is not Pending',"taPendingStatus('Defective')",false],['Resolved',"taDoneStatus('Resolved')",true],
 ['Warranty alias',"taWarrantyMatch('new infrared sensor installed','IR sensor')",true],
 ['Actual installation',"taWarrantyLegacyInstallation('Installed UPS')",true],
 ['Pending installation',"taWarrantyLegacyInstallation('UPS installation pending')",false],
