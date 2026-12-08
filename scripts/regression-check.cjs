@@ -14,10 +14,11 @@ assert.equal(reference.baseline,baseline,'Baseline identity');
 // The v5.69 cloud snapshot remains historical. The reviewed refresh-only changes
 // include the approved v6.06 refresh, v6.45 compact profile, v6.46 route retention,
 // and v6.57 read-only workspace refresh guard (editing dialogs remain protected).
+// v7.33 adds opt-in private Google Docs conversion for preview only.
 // Pin the entire approved runtime, not just the changed lines.
 const cloud=read('public/cloud.js');
 const cloudBlob=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(cloud)+'\0').update(cloud).digest('hex');
-assert.equal(cloudBlob,'24ce7a39814e53ad7b495a43b70af4688d0ec9df','Cloud runtime changed since reviewed refresh update');
+assert.equal(cloudBlob,'282a7fab7045e78ccf18b1b929a1c8de08eea8d5','Cloud runtime changed since reviewed Word preview update');
 const originalStyles = reference.styles.map((style,i) => {
   let approved=style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,');
   if(i===69){ // Approved v6.56 filename wrapping and full-width output rows.
