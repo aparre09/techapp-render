@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.12');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.13');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -765,6 +765,13 @@ const server=http.createServer((req,res)=>{
         assert.equal(modes.automatic,'INSTALLATION');assert.match(modes.reason,/completed installation/);
         assert.equal(modes.manual,'DAMAGED');assert.equal(modes.unknown,'');
         console.log('PASS: '+name+' upload mode inference, manual override and ambiguous fallback.');
+
+        const modeCategoryLabels=await page.evaluate(()=>{
+          const mode=$('nrMode'),type=$('nrType'),oldMode=mode.value,oldType=type.value,label=document.querySelector('label[for="nrEquipmentCategory"]'),daily=document.querySelector('label[for="ndEquipmentCategory"]'),select=$('nrEquipmentCategory'),before=select.value;
+          try{type.value='TECHNICAL-REPORT';mode.value='INSTALLATION';nrModeIndicator();const installation=label.textContent;mode.value='DAMAGED';nrModeIndicator();const troubleshoot=label.textContent;mode.value='';nrModeIndicator();return {installation,troubleshoot,neutral:label.textContent,daily:daily.textContent,unchanged:select.value===before};}finally{mode.value=oldMode;type.value=oldType;nrModeIndicator();}
+        });
+        assert.deepEqual(modeCategoryLabels,{installation:'Equipment Warranty',troubleshoot:'Equipment Issue',neutral:'Equipment Category',daily:'Equipment Category',unchanged:true});
+        console.log('PASS: '+name+' mode-dependent Technical Report labels preserve saved category and Daily Report.');
         const technicalIncident=await page.evaluate(()=>{
           const page=document.querySelector('[data-page="new-report"]'),tech=$('nrTech'),daily=$('nrDaily'),shell=document.querySelector('.layout');
           const saved={page:page.hidden,tech:tech.hidden,daily:daily.hidden,inert:shell.inert};
