@@ -276,7 +276,7 @@ async function taWorkspaceEquipment(mode='equipment',initialFilter='all'){
  const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
  try{
  const items=await taAnalyticsCollect(rows,owner,valid,progress);if(!valid())return;let warranties=[],warrantyError=false;try{warranties=await taEquipmentWarrantyRows(site);}catch{warrantyError=true;}if(!valid())return;
- taSmartBadge(taSmartUnreadCount(taSmartAlerts(items,warranties),owner,site),site,owner);host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
+ taSmartBadge(taSmartUnreadCount(taSmartAlerts(items,warranties),owner,site),site,owner);host.taLiveItems=items;host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
  if(mode==='notifications'){taRenderNotificationInbox(host,taSmartAlerts(items,warranties),site,owner,valid,initialFilter);return;}
 
  const groups=taEquipmentGroups(items,warranties),panel=taEquipmentPanel('Equipment history','Grouped by saved equipment category and location. A group may contain multiple physical units; warranty matches are possible matches, not verified asset links.');

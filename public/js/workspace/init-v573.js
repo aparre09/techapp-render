@@ -6,3 +6,48 @@ $('taWorkspaceSite').addEventListener('change',taFolderNoticePaint);
 new MutationObserver(()=>{if(taFolderNoticeAccount())taFolderNoticeObserve();else taFolderNoticePaint();}).observe(document.body,{attributes:true,attributeFilter:['class']});
 window.addEventListener('online',()=>{void taFolderNoticeCheckPending();});
 
+
+
+// Refresh derived report views after confirmed library changes.
+function taLiveWorkspaceKey(site){
+ const owner=taOwner();if(!owner||!sites.includes(site))return '';
+ const reports=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path)).map(r=>[r.path,taReportIndexRevision(r)]).sort();
+ let warranty=null;try{const r=window.techCloudSnapshot().rows.find(r=>r.path===browserPath(site,TA_WARRANTY_FILE));if(r)warranty=[r.id,r.modified,r.cloudId];}catch{}
+ return JSON.stringify([owner,site,localDate(),reports,warranty]);
+}
+function taLiveWorkspaceCanRefresh(){
+ const d=$('taWorkspaceDialog'),supported=['pending','analytics','notifications','equipment'];
+ if(d.open&&(!supported.includes(d.dataset.view)||$('taWorkspaceBody').querySelector('.ta-category-list')))return false;
+ return ![...document.querySelectorAll('dialog[open]')].some(x=>x.id!=='reportDialog'&&!(d.open&&[d.id,'taUnreadReportsDialog'].includes(x.id)));
+}
+window.taLiveWorkspaceCanRefresh=taLiveWorkspaceCanRefresh;
+let taLiveTimer=0,taLiveRunning=false,taLiveAgain=false;
+function taLiveSchedule(){clearTimeout(taLiveTimer);taLiveTimer=setTimeout(()=>void taLiveRefresh(),120);}
+async function taLiveRefresh(){
+ if(taLiveRunning){taLiveAgain=true;return;}
+ const d=$('taWorkspaceDialog'),host=$('taWorkspaceBody'),view=d.dataset.view,site=$('taWorkspaceSite').value,owner=taOwner();
+ if(!d.open||!['pending','analytics','notifications','equipment'].includes(view)||!owner||busy||editSession||!taLiveWorkspaceCanRefresh())return;
+ const key=taLiveWorkspaceKey(site);if(!key||key===d.dataset.liveKey)return;
+ const inputs=[...host.querySelectorAll('input[type="search"],select')].map(el=>({id:el.id,label:el.getAttribute('aria-label'),value:el.value})).filter(x=>x.id||x.label);
+ const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[];
+ taLiveRunning=true;
+ try{
+  if(unread?.open){unread.close();unread.remove();}
+  if(view==='pending'||view==='analytics')await taWorkspaceIncidents(view);
+  else await taWorkspaceEquipment(view,filter);
+  if(!d.open||d.dataset.view!==view||owner!==taOwner()||site!==$('taWorkspaceSite').value)return;
+  for(const x of inputs){const el=[...host.querySelectorAll('input[type="search"],select')].find(e=>x.id?e.id===x.id:e.getAttribute('aria-label')===x.label);if(!el)continue;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===x.value))continue;el.value=x.value;el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));}
+  host.scrollTop=scroll;
+  if(unread&&Array.isArray(host.taLiveItems)&&!busy&&!$('taUnreadReportsDialog')){
+   const items=host.taLiveItems.filter(x=>(x.reason==='Word details could not be read'||x.reason==='No DOCX copy available')&&(view==='pending'||paths.includes(x.r.path)));
+   const epoch=taWorkspaceEpoch,valid=()=>d.open&&epoch===taWorkspaceEpoch&&owner===taOwner()&&site===$('taWorkspaceSite').value;
+   taOpenUnreadReports(items,site,owner,valid,view==='notifications'?()=>taWorkspaceEquipment(view,filter):null);
+  }
+ }catch(e){console.warn('Live workspace refresh:',e.message);}
+ finally{taLiveRunning=false;if(taLiveAgain){taLiveAgain=false;taLiveSchedule();}}
+}
+window.addEventListener('ta-library-rows-updated',taLiveSchedule);
+window.addEventListener('techapp-workspace-ready',taLiveSchedule);
+window.addEventListener('ta-warranty-updated',taLiveSchedule);
+document.addEventListener('close',taLiveSchedule,true);
+$('taWorkspaceSite').addEventListener('change',taLiveSchedule);

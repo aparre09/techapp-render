@@ -17,9 +17,9 @@ function taOpenPendingStatus(r,x,owner,valid){
 async function taWorkspaceIncidents(mode){
  const owner=taOwner(),site=$('taWorkspaceSite').value;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen(mode==='analytics'?'Equipment Analytics':'Pending Issues',mode==='analytics'?site+' · Daily and Technical Reports':site);host.append(element('p','Reading reports…'));
  const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
- const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open;
+ const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;
  try{
-  const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.replaceChildren();
+  const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
   if(mode==='analytics'){taRenderAnalytics(host,items,site);return;}
   const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
   const pending=items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));
@@ -33,7 +33,7 @@ function taUnreadDisplayName(x,site){
 }
 function taOpenUnreadReports(items,site,owner,valid,onRescan=null){
  if(!valid()||owner!==taOwner()||busy||$('taUnreadReportsDialog'))return;
- const dlg=element('dialog',undefined,'preset-dialog');dlg.id='taUnreadReportsDialog';dlg.setAttribute('aria-label','Unreadable reports');
+ const dlg=element('dialog',undefined,'preset-dialog');dlg.id='taUnreadReportsDialog';dlg.taLivePaths=items.map(x=>x.r.path);dlg.setAttribute('aria-label','Unreadable reports');
  const head=element('div',undefined,'location-header'),close=element('button','×','location-close');close.type='button';close.setAttribute('aria-label','Close unreadable reports');head.append(element('h2','Unreadable reports'),close);
  const body=element('div',undefined,'preset-body'),summary=element('div',undefined,'ta-unread-summary');summary.append(element('span',site+' · '+items.length+' report'+(items.length===1?'':'s')),element('span',items.length&&items.every(x=>x.type&&x.type===items[0].type)?(reportTypes[items[0].type]||'Reports'):'Reports'));body.append(summary);
  if(!items.length)body.append(element('p','All report files were readable.','muted'));
