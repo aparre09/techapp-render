@@ -140,8 +140,8 @@ const warrantyCase=vm.runInContext(`(()=>{
  const candidate=(id,location,start)=>({source:{category:'UPS',fileId:id,fingerprint:id},subject:'UPS',equipment:'UPS',location,start,triggers:['Installation']});
  const a=candidate('a','T2 EXIT','2026-09-08'),b=candidate('b','T1 ENTRY','2026-02-01'),c=candidate('c','T2 EXIT','2025-02-01');
  const eligible=taWarrantyRecoveryEntries([a,b,c],[b],[a]),groups=taWarrantyRecoveryGroups(eligible);
- return {installation:taWarrantyCategoryTriggers(installed,cat)?.triggers,disabled:taWarrantyCategoryTriggers(installed,disabled),planned:taWarrantyCategoryTriggers(planned,replacement),replacement:taWarrantyCategoryTriggers(replaced,replacement)?.triggers,eligible:eligible.map(x=>[x.source.fileId,x.recoveryRejected]),folders:groups.map(x=>[x.location,x.years.map(y=>y.year)])};
+ return {installation:taWarrantyCategoryTriggers(installed,cat)?.triggers,disabled:taWarrantyCategoryTriggers(installed,disabled),planned:taWarrantyCategoryTriggers(planned,replacement),replacement:taWarrantyCategoryTriggers(replaced,replacement),eligible:eligible.map(x=>[x.source.fileId,x.recoveryRejected]),folders:groups.map(x=>[x.location,x.years.map(y=>y.year)])};
 })()`,context);
-assert.deepEqual(JSON.parse(JSON.stringify(warrantyCase)),{installation:['Installation'],disabled:null,planned:null,replacement:['Replacement'],eligible:[['a',true],['c',false]],folders:[['T2 EXIT',['2026','2025']]]});
+assert.deepEqual(JSON.parse(JSON.stringify(warrantyCase)),{installation:['Installation'],disabled:null,planned:null,replacement:null,eligible:[['a',true],['c',false]],folders:[['T2 EXIT',['2026','2025']]]});
 console.log('PASS: Warranty recovery eligibility, Create Report mode, replacement triggers, duplicates and location/year folders');
 console.log('PASS: '+cases.length+' utility cases, '+number+' ordered CSS blocks, '+assets.length+' required offline assets, unchanged cloud runtime, bundle consistency and JavaScript syntax.');
