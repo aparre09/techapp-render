@@ -410,14 +410,24 @@ function taRecurringPanel(items,site,year='All',month='All',scope=taTechnicalIss
  for(const g of groups){const card=element('div',undefined,'ta-w-card');card.append(element('strong',g.category+' · '+g.location),element('small',g.issue),element('small',g.dates.size+' distinct service dates · '+g.reports.length+' reports'),taWorkspaceButton('View related reports',()=>taOpenUnclassifiedTrace(g.reports,site,year,month,false,'Recurring issue')));panel.append(card);}return panel;
 }
 function taNotificationIcon(kind){
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');
- const shapes=kind==='caught-up'?[['path',{d:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h12M10 21h4M16 19l2 2 4-5'}]]:kind==='clear'?[['path',{d:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'}]]:kind==='review'||kind==='unreadable'?[['path',{d:'M6 3h8l4 4v14H6zM14 3v5h4M12 11v4'}],['circle',{cx:12,cy:18,r:.6,fill:'currentColor'}]]:kind==='pending'?[['circle',{cx:12,cy:12,r:8.5}],['path',{d:'M12 7v5l3 2'}]]:kind==='warranty'?[['path',{d:'M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6l8-3zM9 12l2 2 4-4'}]]:[['path',{d:'M20 7H7a4 4 0 0 0-4 4m14-7 3 3-3 3M4 17h13a4 4 0 0 0 4-4M7 14l-3 3 3 3'}]];
- for(const [tag,attrs] of shapes){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));svg.append(node);}return svg;
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox',kind==='caught-up'?'0 0 80 80':'0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.setAttribute('data-notification-glyph',kind);
+ const glyphs={
+ 'caught-up':[['circle',{cx:40,cy:40,r:38,fill:'#eff5f3',stroke:'none'}],['circle',{cx:40,cy:40,r:29,fill:'#e2f0e9',stroke:'none'}],['path',{d:'M25 50h28l-5-7V33a9 9 0 0 0-18 0v10z',fill:'#fff',stroke:'#467c69','stroke-width':2}],['path',{d:'M35 56q4 5 8 0',stroke:'#467c69','stroke-width':2}],['circle',{cx:57,cy:53,r:12,fill:'#28846a',stroke:'#fff','stroke-width':2.5}],['path',{d:'m51 53 4 4 7-8',stroke:'#fff','stroke-width':2.2}]],
+ 'mark':[['path',{d:'m2 12 5 5L18 6M12 17 23 6'}]],
+ 'clear':[['path',{d:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'}]],
+ 'pending':[['rect',{x:5,y:5,width:14,height:16,rx:2}],['rect',{x:9,y:2,width:6,height:5,rx:1,fill:'white'}],['path',{d:'M9 11h6M9 15h6M9 18h4'}]],
+ 'warranty':[['path',{d:'M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6l8-3zM12 8v5'}],['circle',{cx:12,cy:16,r:.65,fill:'currentColor'}]],
+ 'review':[['path',{d:'M13 21H5V3h9l4 4v4M14 3v5h4'}],['circle',{cx:16,cy:15,r:4}],['path',{d:'m19 18 3 3'}]],
+ 'unreadable':[['path',{d:'M6 3h8l4 4v14H6zM14 3v5h4M12 11v4'}],['circle',{cx:12,cy:18,r:.65,fill:'currentColor'}]],
+ 'recurring':[['path',{d:'M20 7H7a4 4 0 0 0-4 4m14-7 3 3-3 3M4 17h13a4 4 0 0 0 4-4M7 14l-3 3 3 3'}]],
+ 'shield':[['path',{d:'M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6l8-3zM9 12l2 2 4-4'}]]
+ };
+ for(const [tag,attrs] of glyphs[kind]||glyphs.recurring){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));svg.append(node);}return svg;
 }
 function taRenderNotificationInbox(host,alerts,site,owner,valid,initialFilter='all'){
  const panel=element('section',undefined,'ta-notify-inbox'),toolbar=element('div',undefined,'ta-notify-toolbar'),filters=element('select',undefined,'ta-notify-filters'),list=element('div',undefined,'ta-notify-list'),clear=element('button','Clear all','ta-notify-clear'),mark=element('button','Mark all read','ta-notify-mark'),actions=element('div',undefined,'ta-notify-actions');
  clear.type='button';clear.setAttribute('aria-label','Clear all notifications for this site');clear.title='Clear all notifications without deleting reports';
- filters.setAttribute('aria-label','Filter notifications');list.setAttribute('aria-live','polite');mark.type='button';mark.title='Mark all notifications read without hiding alerts';clear.textContent='';clear.append(taNotificationIcon('clear'));
+ filters.setAttribute('aria-label','Filter notifications');list.setAttribute('aria-live','polite');mark.type='button';mark.title='Mark all notifications read without hiding alerts';mark.prepend(taNotificationIcon('mark'));clear.textContent='';clear.append(taNotificationIcon('clear'));
  const categories=[['all','All'],['pending','Pending'],['warranty','Warranty'],['recurring','Recurring'],['review','Needs review'],['unreadable','Unreadable']];
  let selected=categories.some(([kind])=>kind===initialFilter)?initialFilter:'all';
  const draw=()=>{const read=taSmartReadKeys(owner,site),remaining=alerts.filter(a=>!read.has(taSmartClearedKey(a.key))),counts=new Map();for(const a of remaining)counts.set(a.kind,(counts.get(a.kind)||0)+1);clear.disabled=remaining.length===0;mark.disabled=!remaining.some(a=>!read.has(a.key));const unread=taSmartUnreadCount(remaining,owner,site);if(host===$('taWorkspaceBody'))$('taWorkspaceSubtitle').textContent=taSiteDisplayName(site)+' · '+unread+' unread';for(const b of filters.children){const count=b.dataset.kind==='all'?remaining.length:counts.get(b.dataset.kind)||0;b.textContent=b.dataset.label+' · '+count;}list.replaceChildren();const visible=remaining.filter(a=>selected==='all'||a.kind===selected);
@@ -429,7 +439,7 @@ function taRenderNotificationInbox(host,alerts,site,owner,valid,initialFilter='a
  };
  for(const [kind,label] of categories){const count=kind==='all'?alerts.length:alerts.filter(a=>a.kind===kind).length;const b=element('option',label+' · '+count,'ta-notify-filter');b.value=kind;b.dataset.kind=kind;b.dataset.label=label;filters.append(b);}
  clear.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartClearAll(alerts,owner,site);taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);selected='all';filters.value=selected;draw();};
- filters.value=selected;filters.onchange=()=>{selected=filters.value;draw();};mark.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartStoreReadKeys(alerts.map(a=>a.key),owner,site);taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);draw();};actions.append(mark,clear);toolbar.append(filters,actions);panel.append(toolbar,list);host.append(panel);draw();
+ filters.value=selected;filters.onchange=()=>{selected=filters.value;draw();};mark.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartStoreReadKeys(alerts.map(a=>a.key),owner,site);taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);draw();};actions.append(mark,clear);toolbar.append(filters,actions);const footer=element('div',undefined,'ta-notify-footer');footer.append(taNotificationIcon('shield'),element('span','TechApp Smart Notifications'));panel.append(toolbar,list,footer);host.append(panel);draw();
 }
 async function taWorkspaceEquipment(mode='equipment',initialFilter='all'){
  const owner=taOwner(),site=$('taWorkspaceSite').value;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}

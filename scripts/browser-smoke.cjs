@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.52');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.55');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -468,10 +468,10 @@ const server=http.createServer((req,res)=>{
           const alerts=taSmartAlerts([make('2026-11-20','Newer fault'),make('2026-10-01','Older fault')],[{equipment:'UPS',location:'T1',expiry:'2026-12-15'}],today);
           taRenderNotificationInbox(host,alerts,'MCIA','test',()=>false);
           const getTitles=()=>[...host.querySelectorAll('.ta-notify-title')].map(x=>x.textContent);
-          const initial=getTitles(),filters=[...host.querySelectorAll('.ta-notify-filter')].map(x=>x.textContent);if(host.querySelector('.ta-notify-filters').tagName!=='SELECT'||!host.querySelector('.ta-notify-mark'))throw Error('Premium notification controls missing');
+          const initial=getTitles(),filters=[...host.querySelectorAll('.ta-notify-filter')].map(x=>x.textContent);if(host.querySelector('.ta-notify-filters').tagName!=='SELECT'||!host.querySelector('.ta-notify-mark svg[data-notification-glyph="mark"]')||!host.querySelector('.ta-notify-clear svg[data-notification-glyph="clear"]')||!host.querySelector('.ta-notify-footer svg[data-notification-glyph="shield"]'))throw Error('Premium notification icons missing');
           const row=host.querySelector('.ta-notify-row'),clickable=row.tagName==='BUTTON'&&typeof row.onclick==='function'&&!row.querySelector('button');
           (host.querySelector('.ta-notify-filters').value='warranty',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));const warranty=getTitles();
-          (host.querySelector('.ta-notify-filters').value='recurring',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));const empty=!!host.querySelector('.ta-notify-empty');
+          (host.querySelector('.ta-notify-filters').value='recurring',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));const empty=!!host.querySelector('.ta-notify-empty svg[data-notification-glyph="caught-up"]');
           return {initial,filters,clickable,warranty,empty};
         });
         assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0','Needs review · 0','Unreadable · 0'],clickable:true,warranty:['UPS'],empty:true});
