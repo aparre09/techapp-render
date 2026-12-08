@@ -5,29 +5,20 @@ function taWarrantyValidateCategories(rows){
  return clean.map((row,i)=>({...row,installation:rows[i].installation!==false,replacement:rows[i].replacement===true}));
 }
 async function taWarrantyReadCategories(record){if(!record)return taWarrantyDefaults();if(record.kind!=='file'||!(record.blob instanceof Blob)||record.blob.size>262144)throw Error('Warranty category settings unavailable.');return taWarrantyValidateCategories(JSON.parse(await record.blob.text()));}
+function taWarrantyMergeMasterCategories(master,configured){const enabled=new Set(configured.filter(x=>x.installation!==false).map(x=>taCategoryKey(x.name)));return master.map(x=>({name:x.name,keywords:[],installation:enabled.has(taCategoryKey(x.name)),replacement:false}));}
+async function taWarrantyRulesFromStore(store,site){const [record,masterRecord]=await Promise.all([idbResult(store.get(browserPath(site,TA_WARRANTY_CATEGORY_FILE))),idbResult(store.get(browserPath(site,TA_CATEGORY_FILE)))]);let master=taCategoryDefaults();if(masterRecord){if(masterRecord.kind!=='file'||!(masterRecord.blob instanceof Blob))throw Error('Equipment category settings unavailable.');master=taCategoryValidate(JSON.parse(await masterRecord.blob.text()));}const configured=await taWarrantyReadCategories(record);return {rows:taWarrantyMergeMasterCategories(master,configured),record:record||null,masterRecord:masterRecord||null};}
 /* Utility extracted: taWarrantyMatch */
 /* Utility extracted: taWarrantyLegacyInstallation */
 /* Utility extracted: taWarrantyLegacyReplacement */
 function taWarrantyCategoryTriggers(report,cat){
- const terms=[cat.name,...cat.keywords].flatMap(t=>[t,...String(t).split(/[,，]/).map(x=>x.trim())]),match=value=>terms.some(term=>taWarrantyMatch(value,term));
- const evidence=report.values.find(({value})=>match(value));if(!evidence)return null;
- const triggers=[];
- if(cat.installation!==false&&report.installation)triggers.push('Installation');
- const replacementEvidence=report.replacementEvidence.find(({value})=>match(value))||report.replacementEvidence.find(({value})=>/^(?:replacement|replaced (?:the )?(?:defective|faulty|damaged|old) (?:unit|equipment|device)|replacement (?:completed|done|performed|successful)|completed (?:the )?replacement)$/i.test(taDailySearchNormalize(value)));
- if(cat.replacement===true&&replacementEvidence)triggers.push('Replacement');
- if(!triggers.length)return null;
- return {triggers,evidence:triggers.includes('Replacement')?replacementEvidence:evidence};
+ if(report.mode!=='INSTALLATION'||cat.installation!==true||!report.equipmentCategory||taCategoryKey(report.equipmentCategory)!==taCategoryKey(cat.name))return null;
+ return {triggers:['Installation'],evidence:{label:'Equipment Category',value:report.equipmentCategory}};
 }
 function taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,filename){
- const combined=(key)=>[...new Set([fields[key],rawFields?.[key]].filter(Boolean).map(String))];
- const heading=[['Subject',...combined('Subject'),naming?.subject,naming?.equipmentIssue],['Filename',filename]];
- const action=['Action Taken',...combined('Action Taken')],remarks=['Remarks',...combined('Remarks')],recommendation=['Recommendation',...combined('Recommendation')];
  const mode=upMode(naming?.mode)||upMode(rawFields?.Mode)||upMode(fields.Mode);
- const installation=mode==='INSTALLATION'||(!mode&&(heading.some(([, ...v])=>v.some(x=>taWarrantyLegacyInstallation(x,true)))||[action,remarks].some(([, ...v])=>v.some(x=>String(x).split(/\r?\n/).some(line=>taWarrantyLegacyInstallation(line))))));
- const replacementEvidence=[...heading,action,remarks].flatMap(([label,...v])=>v.filter(Boolean).flatMap(value=>String(value).split(/\r?\n/).filter(line=>taWarrantyLegacyReplacement(line,label==='Subject'||label==='Filename')).map(value=>({label,value}))));
- return {mode,installation,replacementEvidence,values:[...heading,action,remarks,recommendation,['Equipment Category',equipmentCategory,naming?.equipment]].flatMap(([label,...v])=>v.filter(Boolean).map(value=>({label,value:String(value)})))};
+ return {mode,installation:mode==='INSTALLATION',equipmentCategory:String(equipmentCategory||'').trim(),replacementEvidence:[]};
 }
-function taWarrantySourceMatches(a,b){return !!a&&!!b&&a.category===b.category&&((a.fileId&&a.fileId===b.fileId)||(a.fingerprint&&a.fingerprint===b.fingerprint));}
+function taWarrantySourceMatches(a,b){return !!a&&!!b&&((a.fileId&&a.fileId===b.fileId)||(!a.fileId&&!b.fileId&&a.path&&a.path===b.path)||(a.category===b.category&&a.fingerprint&&a.fingerprint===b.fingerprint));}
 // Recovery is always based on the current eligible scan, not historical rejected entries.
 function taWarrantyRecoveryEntries(candidates,rows,rejected){
  return candidates.filter(c=>!rows.some(x=>taWarrantySourceMatches(x.source,c.source))).map(c=>({...c,recoveryRejected:rejected.some(x=>taWarrantySourceMatches(x.source,c.source))})).sort((a,b)=>String(a.location||'').localeCompare(String(b.location||''))||String(b.start||'').localeCompare(String(a.start||''))||a.subject.localeCompare(b.subject)||a.equipment.localeCompare(b.equipment));
@@ -89,7 +80,7 @@ async function taWarrantyScan(site,owner,categories,valid,progress){
   const subject=String(fields.Subject||naming?.subject||'').trim(),location=String(fields.Location||naming?.location||'').trim(),date=serviceDateISO(String(fields['Date of Service']||''))||filenameReportDate(r.name)||'',status=String(fields.Status||'').trim();
   if(subject&&report.mode==='DAMAGED')incidents.push({r,type:'TECHNICAL-REPORT',verified:true,noIssue:false,date,location,issue:subject,status:taNormalizeReportStatus(status),remarks:taDefectiveRemarks(status,fields.Remarks),mode:report.mode,equipmentCategory,warrantyLink});
   if(warrantyLink)continue; // linked troubleshooting is not a new warranty candidate
-  if(!report.installation&&!report.replacementEvidence.length){if(!report.mode)unclassified++;continue;}
+  if(!report.installation||!report.equipmentCategory){if(!report.mode||(report.installation&&!report.equipmentCategory))unclassified++;continue;}
   if(!/^resolved$/i.test(status))continue;
   const action=String(fields['Action Taken']||'');
   for(const cat of categories){const matched=taWarrantyCategoryTriggers(report,cat);if(!matched)continue;const {triggers,evidence}=matched;
@@ -100,7 +91,7 @@ async function taWarrantyScan(site,owner,categories,valid,progress){
  }catch{unread++;}finally{done++;if(valid())progress(done,rows.length);}}}
  await Promise.all(Array.from({length:Math.min(3,rows.length)},worker));
  const unique=[];for(const c of candidates.sort((a,b)=>b.start.localeCompare(a.start)||a.subject.localeCompare(b.subject)))if(!unique.some(x=>taWarrantySourceMatches(x.source,c.source)))unique.push(c);
- return {candidates:unique,incidents,unread,unclassified,total:rows.length,noCategories:!categories.length,noTriggers:!!categories.length&&!categories.some(cat=>cat.installation!==false||cat.replacement===true)};
+ return {candidates:unique,incidents,unread,unclassified,total:rows.length,noCategories:!categories.length,noTriggers:!!categories.length&&!categories.some(cat=>cat.installation===true)};
 }
 function taWarrantyReferenceRow(site,source,wordOnly=false){if(!source)return null;const rows=visibleLibrary().filter(x=>x.site===site&&!x.pending&&savedReportType(x)==='TECHNICAL-REPORT'&&(!wordOnly||fileFormat(x.name)==='Word'));return (source.fileId&&rows.find(x=>x.handle?.id===source.fileId))||rows.find(x=>x.path===source.path)||null;}
 function taWarrantyActionButton(equipment,disabled,edit,remove,canView=()=>false,locate){
@@ -111,55 +102,32 @@ function taWarrantyReportInfo(row){return [['Subject',row?.subject||'—'],['Typ
 function taWarrantyViewReport(site,source,wordOnly=false){if(busy||cloudBrowseBlocked()||$('savedPreview').open)return false;const r=taWarrantyReferenceRow(site,source,wordOnly);if(!r){techToast('Reference report is no longer available.','info');return false;}void showSavedPreview(r);return true;}
 function taWarrantyLocate(site,source){if(cloudBrowseBlocked())return;const r=taWarrantyReferenceRow(site,source);if(!r){techToast('Reference report is no longer available at its saved location.','info');return;}$('taWorkspaceDialog').close();showPage('saved');selectLibrarySite(site);openReportFolder('TECHNICAL-REPORT');taDailySearchOpenFolder(taReportSearchFileFolder('TECHNICAL-REPORT',r),fileFormat(r.name),r);}
 function taWarrantyCategoryListPanel(host,site,siteId,valid){
- const panel=element('section',undefined,'ta-category-list ta-warranty-category-table'),head=element('div',undefined,'ta-category-list-head'),body=element('div',undefined,'ta-category-list-body'),list=element('div',undefined,'ta-category-list-rows'),form=element('div',undefined,'ta-category-list-add'),input=element('input'),message=element('p',undefined,'muted');
- head.append(element('h3','Warranty Category List'));input.type='text';input.maxLength=80;input.placeholder='New warranty category';input.setAttribute('aria-label','Warranty category name');input.setAttribute('autocapitalize','characters');message.setAttribute('role','status');
- let config=null,working=false,editing=-1;
+ const panel=element('section',undefined,'ta-category-list ta-warranty-category-table'),head=element('div',undefined,'ta-category-list-head'),body=element('div',undefined,'ta-category-list-body'),list=element('div',undefined,'ta-category-list-rows'),message=element('p',undefined,'muted');
+ head.append(element('h3','Warranty Category List'));message.setAttribute('role','status');body.append(element('p','Select registered equipment categories eligible for warranty. Only Resolved Installation reports qualify. Changes are saved automatically.','ta-warranty-muted'),list,message);panel.append(head,body);host.append(panel);
+ let config=null,working=false;panel.taCanReturn=()=>!working;
  const writable=()=>valid()&&!busy&&!working&&!taDeletePathPending(site)&&navigator.onLine&&!window.techOfflineReadOnly?.();
- const add=taWorkspaceButton('Add',()=>{if(!config||!writable())return;const name=input.value.trim().toUpperCase();if(!name){message.textContent='Enter a category name.';input.focus();return;}void save(editing<0?[...config.rows,{name,keywords:[],installation:true,replacement:false}]:config.rows.map((r,i)=>i===editing?{...r,name}:r));});
- const cancel=taWorkspaceButton('Cancel',()=>{editing=-1;input.value='';message.textContent='';render();});
- form.append(input,add,cancel);body.append(form,element('p','Select which completed work triggers Pending review for each equipment category. Changes are saved automatically.','ta-warranty-muted'),list,message);panel.append(head,body);host.append(panel);panel.taCanReturn=()=>!working;
- const path=browserPath(site,TA_WARRANTY_CATEGORY_FILE);
+ const path=browserPath(site,TA_WARRANTY_CATEGORY_FILE),masterPath=browserPath(site,TA_CATEGORY_FILE);
  function render(){
-  list.replaceChildren();input.disabled=add.disabled=!config||!writable();cancel.hidden=editing<0;cancel.disabled=working;add.textContent=editing<0?'Add':'Save';input.placeholder=editing<0?'New warranty category':'Edit warranty category';
-  if(!config)return;
-  if(!config.rows.length)list.append(element('p','No warranty categories registered.','muted'));
-  const grid=element('table',undefined,'ta-warranty-category-grid'),thead=element('thead'),header=element('tr'),tbody=element('tbody');for(const label of ['Equipment','Installation','Replacement','Action']){const th=element('th',label);th.scope='col';header.append(th);}thead.append(header);grid.append(thead,tbody);if(config.rows.length)list.append(grid);
+  list.replaceChildren();if(!config)return;
+  if(!config.rows.length){list.append(element('p','No equipment categories registered. Add categories in Equipment Analytics first.','muted'));return;}
+  const grid=element('table',undefined,'ta-warranty-category-grid ta-warranty-eligibility-grid'),thead=element('thead'),header=element('tr'),tbody=element('tbody');
+  for(const label of ['Equipment Category','Warranty eligible']){const th=element('th',label);th.scope='col';header.append(th);}thead.append(header);grid.append(thead,tbody);list.append(grid);
   for(const [i,row] of config.rows.entries()){
-   const item=element('tr'),actions=element('div',undefined,'ta-category-row-actions');
-   const edit=taWorkspaceButton('',()=>{if(!writable())return;editing=i;input.value=row.name;message.textContent='';render();input.focus();input.select();});
-   const del=taWorkspaceButton('',async()=>{if(!writable()||!await techConfirm({title:'Delete warranty category?',message:'Remove '+row.name+' from the category list? Existing warranty records are unchanged.',accept:'Delete',tone:'danger'})||!writable())return;await save(config.rows.filter((_,j)=>i!==j));},true);
-   for(const [b,label] of [[edit,'Edit'],[del,'Delete']]){b.classList.add('ta-warranty-icon-action',label==='Delete'?'ta-warranty-icon-delete':'ta-warranty-icon-edit');b.append(actionMenuIcon(label));b.title=label+' '+row.name;b.setAttribute('aria-label',b.title);b.disabled=!writable();}
-   actions.append(edit,del);const info=element('th',row.name);info.scope='row';item.append(info);
-   for(const [key,label] of [['installation','Installation'],['replacement','Replacement']]){
-    const cell=element('td'),wrap=element('label',undefined,'ta-warranty-check-target'),check=element('input');check.type='checkbox';check.checked=row[key]===true;check.disabled=!writable();check.setAttribute('aria-label',row.name+' '+label);check.onchange=()=>{if(!writable())return;void save(config.rows.map((r,j)=>i===j?{...r,[key]:check.checked}:r));};wrap.append(check,element('span',undefined,'ta-warranty-check-face'));cell.append(wrap);item.append(cell);
-   }const actionCell=element('td');actionCell.append(actions);item.append(actionCell);tbody.append(item);
+   const item=element('tr'),info=element('th',row.name),cell=element('td'),wrap=element('label',undefined,'ta-warranty-check-target'),check=element('input');info.scope='row';check.type='checkbox';check.checked=row.installation===true;check.disabled=!writable();check.setAttribute('aria-label',row.name+' warranty eligible');check.onchange=()=>{if(writable())void save(config.rows.map((r,j)=>i===j?{...r,installation:check.checked}:r));};wrap.append(check,element('span',undefined,'ta-warranty-check-face'));cell.append(wrap);item.append(info,cell);tbody.append(item);
   }
+  list.append(element('p',config.rows.filter(r=>r.installation).length+' of '+config.rows.length+' categories enabled.','ta-warranty-muted'));
  }
- async function load(){
-  return browserTransaction('readonly',async store=>{
-   const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.id!==siteId)throw Error('Site changed. Reopen Warranty.');
-   const record=await idbResult(store.get(path));return {rows:await taWarrantyReadCategories(record),record:record||null};
-  });
- }
+ async function load(){return browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.id!==siteId)throw Error('Site changed. Reopen Warranty.');return taWarrantyRulesFromStore(store,site);});}
  async function save(next){
-  if(!config||!writable())return;
-  let clean;try{clean=taWarrantyValidateCategories(next);}catch(e){message.textContent=e.message;return;}
-  working=true;message.textContent='Saving…';render();
-  try{
-   await browserTransaction('readwrite',async store=>{
-    if(!valid()||taDeletePathPending(site))throw Error('Account or site changed.');
-    const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.id!==siteId)throw Error('Site changed.');
-    const old=await idbResult(store.getMeta(path));if(!!old!==!!config.record||(old&&!editorSameRecord(old,config.record)))throw Error('Categories changed on another device. Reopen the list.');
-    await idbResult(store.put({path,parent:site,name:TA_WARRANTY_CATEGORY_FILE,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(clean)],{type:'application/json'})}));
-   });
-   if(valid()){config=await load();editing=-1;input.value='';message.textContent='Warranty category list saved.';}
-  }catch(e){if(valid()){message.textContent='Could not confirm update: '+e.message;config=null;}}
-  finally{working=false;if(valid())render();}
+  if(!config||!writable())return;let clean;try{clean=taWarrantyValidateCategories(next);}catch(e){message.textContent=e.message;return;}working=true;message.textContent='Saving…';render();
+  try{await browserTransaction('readwrite',async store=>{
+   if(!valid()||taDeletePathPending(site))throw Error('Account or site changed.');const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.id!==siteId)throw Error('Site changed.');
+   const old=await idbResult(store.getMeta(path)),master=await idbResult(store.getMeta(masterPath));if(!!old!==!!config.record||(old&&!editorSameRecord(old,config.record))||!!master!==!!config.masterRecord||(master&&!editorSameRecord(master,config.masterRecord)))throw Error('Categories changed on another device. Reopen the list.');
+   await idbResult(store.put({path,parent:site,name:TA_WARRANTY_CATEGORY_FILE,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(clean)],{type:'application/json'})}));
+  });if(valid()){config=await load();message.textContent='Warranty eligibility saved.';}}
+  catch(e){if(valid()){message.textContent='Could not confirm update: '+e.message;config=null;}}finally{working=false;if(valid())render();}
  }
- input.addEventListener('input',e=>{if(!e.isComposing)input.value=input.value.toUpperCase();});input.addEventListener('compositionend',()=>{input.value=input.value.toUpperCase();});input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(!add.disabled)add.click();}});
- working=true;message.textContent='Loading categories…';render();
- void load().then(data=>{if(valid()){config=data;message.textContent='';}}).catch(e=>{if(valid())message.textContent=e.message;}).finally(()=>{working=false;if(valid())render();});
- return panel;
+ working=true;message.textContent='Loading categories…';render();void load().then(data=>{if(valid()){config=data;message.textContent='';}}).catch(e=>{if(valid())message.textContent=e.message;}).finally(()=>{working=false;if(valid())render();});return panel;
 }
 const TA_WARRANTY_FILE='.fileorg-warranty.json';
 async function taWarrantyReadRecord(record){
@@ -215,11 +183,12 @@ async function taWorkspaceWarranty(initialHealth='all'){
  const showError=e=>{if(valid())techToast(e.message||String(e),'error');};
  function formatDate(v){return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));}
  function button(label,fn,cls=''){const b=element('button',label,cls);b.type='button';b.onclick=fn;return b;}
- async function persist(change){
+ async function persist(change,checkedHead=null){
   if(!valid()||locked())throw Error('Reconnect or finish the current operation before editing warranties.');
   working=true;
   try{
    const result=await browserTransaction('readwrite',async store=>{
+    if(checkedHead!==null&&window.techCloudSnapshot().id!==checkedHead)throw Error('Reports or category rules changed. Rescan Warranty.');
     if(!valid()||taDeletePathPending(site))throw Error('Site or account changed.');
     const dir=await idbResult(store.getMeta(site));
     if(!dir||dir.kind!=='directory'||dir.id!==siteId)throw Error('Site changed. Reopen Warranty.');
@@ -243,7 +212,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   const menu=$('taAnalyticsMenu'),back=$('taAnalyticsBack');menu.hidden=true;menu.open=false;back.hidden=true;
   $('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();menu.parentElement.querySelector('.ta-wc-header-tabs')?.remove();
   const returnToWarranty=()=>{if(valid()&&!working&&!busy){recoveryOpen=false;render();}};back.onclick=null;
-  const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only Resolved Technical Reports matching enabled Warranty Category List installation or replacement triggers appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
+  const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only Resolved Installation reports with an enabled Equipment Category appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
   section.taCanReturn=()=>!working&&!busy;section.taReturn=returnToWarranty;const intro=element('div',undefined,'ta-warranty-recovery-intro'),help=element('details',undefined,'ta-warranty-recovery-help'),helpLabel=element('summary','ⓘ');helpLabel.setAttribute('aria-label','Warranty eligibility information');help.append(helpLabel,description);const headerActions=element('div',undefined,'ta-warranty-recovery-head-actions'),close=button('×',returnToWarranty,'ta-warranty-recovery-close');close.setAttribute('aria-label','Close Add Warranty File');close.disabled=working||busy;headerActions.append(help,close);intro.append(title,headerActions);section.append(intro);
   const toolbar=element('div',undefined,'ta-wc-toolbar'),search=element('input'),list=element('div',undefined,'ta-warranty-list');
   search.type='search';search.placeholder='Search report, equipment or location';search.setAttribute('aria-label','Search eligible warranty files');search.value=recoverySearch;
@@ -268,7 +237,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
        if(!await techConfirm({title:'Return file to warranty?',message:'Return '+c.subject+' · '+c.equipment+' to Pending warranty review? The original report remains unchanged.',accept:'Add to Pending'})||!valid()||locked()||scanning)return;
        try{
         // Re-read category rules and source content immediately before removing the rejection.
-        const cats=await browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.id!==siteId)throw Error('Site changed.');return taWarrantyReadCategories(await idbResult(store.get(browserPath(site,TA_WARRANTY_CATEGORY_FILE))));});
+        const cats=await browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.id!==siteId)throw Error('Site changed.');return (await taWarrantyRulesFromStore(store,site)).rows;});
         const source=visibleLibrary().find(r=>r.site===site&&!r.pending&&savedReportType(r)==='TECHNICAL-REPORT'&&/\.docx$/i.test(r.name)&&((c.source.fileId&&r.handle?.id===c.source.fileId)||r.path===c.source.path));
         if(!source||!valid())throw Error('Source report is unavailable. Rescan warranty files.');
         const fresh=await taReadAnalyticsReport(source,owner,true),evidence=taWarrantyEvidence(fresh.fields,fresh.rawFields,fresh.naming,fresh.equipmentCategory,stem(source.name));
@@ -295,7 +264,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   const dashboard=element('section',undefined,'ta-warranty-dashboard'),dashHead=element('div',undefined,'ta-warranty-dashboard-head'),dashTitle=element('div'),shield=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});shield.append(taAnalyticsSvg('path',{d:'M12 3 4 6v6c0 4.5 3.3 7.5 8 9 4.7-1.5 8-4.5 8-9V6l-8-3Z'}),taAnalyticsSvg('path',{d:'m8.5 12 2.5 2.5 4.5-5'}));const symbol=element('span',undefined,'ta-warranty-dashboard-icon');symbol.append(shield);dashTitle.append(element('h3','Warranty Center'),element('span',taSiteDisplayName(site)+' · Equipment protection','ta-warranty-muted'));dashHead.append(symbol,dashTitle);dashboard.append(dashHead);
   const metrics=element('div',undefined,'ta-warranty-metrics');
   for(const [key,label] of [['active','Active'],['soon','Expiring soon'],['expired','Expired']]){const metric=button('',()=>{const wasSelected=tab==='accepted'&&healthFilter===key;tab=key==='expired'?'expired':'accepted';healthFilter=key==='expired'||wasSelected?'all':key;searchQuery='';showAll=false;render();},'ta-warranty-metric');metric.dataset.state=key;metric.setAttribute('aria-pressed',String(key==='expired'?tab==='expired':tab==='accepted'&&healthFilter===key));metric.append(element('span',label),element('strong',String(healthCounts[key])));metrics.append(metric);}dashboard.append(metrics);const totals=element('div',undefined,'ta-wc-totals');for(const [label,n] of [['Accepted',acceptedCount],['Awaiting approval',pending.length]]){const item=element('div');item.append(element('strong',String(n)),element('span',label));totals.append(item);}dashboard.append(totals);const title=$('taWorkspaceTitle');title.querySelector('.ta-wc-overview-button')?.remove();const overview=button('Overview',()=>{tab='accepted';healthFilter='all';searchQuery='';showAll=false;render();},'ta-wc-overview-button');title.append(overview);host.append(dashboard);
-  const tools=element('div',undefined,'ta-warranty-scan-tools'),status=element('span',scanning?'Reading warranty reports…':scanError||(!scanInfo?'Preparing scan…':(scanInfo.noCategories?'No warranty categories configured · '+scanInfo.total+' Word reports available. Open Warranty Category List.':scanInfo.noTriggers?'All warranty triggers are disabled. Open Warranty Category List.':scanInfo.total+' Word reports checked'+(scanInfo.unread?' · '+scanInfo.unread+' unreadable':'')+(scanInfo.unclassified?' · '+scanInfo.unclassified+' without installation or replacement evidence':'')+(scanInfo.total===0?' · No saved Word reports for this site':''))),'ta-warranty-muted');status.id='taWarrantyScanStatus';status.setAttribute('role','status');const refresh=button('Rescan',()=>void scan());refresh.disabled=scanning||working;menu.querySelector('.ta-wc-rescan')?.remove();refresh.classList.add('ta-wc-rescan');refresh.onclick=()=>{menu.open=false;void scan();};let dropdown=menu.querySelector('.ta-wc-dropdown');if(!dropdown){dropdown=element('div',undefined,'ta-wc-dropdown');menu.append(dropdown);}dropdown.querySelector('.ta-wc-add-file')?.remove();const addFile=button('Add warranty file',()=>{menu.open=false;if(!valid()||working||busy)return;recoveryOpen=true;recoverySearch='';void scan();},'ta-wc-add-file');dropdown.append(action,addFile,refresh);if(scanning||scanError||scanInfo?.noCategories||scanInfo?.noTriggers){tools.append(status);host.append(tools);}
+  const tools=element('div',undefined,'ta-warranty-scan-tools'),status=element('span',scanning?'Reading warranty reports…':scanError||(!scanInfo?'Preparing scan…':(scanInfo.noCategories?'No warranty categories configured · '+scanInfo.total+' Word reports available. Open Warranty Category List.':scanInfo.noTriggers?'No equipment categories are enabled for warranty. Open Warranty Category List.':scanInfo.total+' Word reports checked'+(scanInfo.unread?' · '+scanInfo.unread+' unreadable':'')+(scanInfo.unclassified?' · '+scanInfo.unclassified+' missing saved mode or installation category':'')+(scanInfo.total===0?' · No saved Word reports for this site':''))),'ta-warranty-muted');status.id='taWarrantyScanStatus';status.setAttribute('role','status');const refresh=button('Rescan',()=>void scan());refresh.disabled=scanning||working;menu.querySelector('.ta-wc-rescan')?.remove();refresh.classList.add('ta-wc-rescan');refresh.onclick=()=>{menu.open=false;void scan();};let dropdown=menu.querySelector('.ta-wc-dropdown');if(!dropdown){dropdown=element('div',undefined,'ta-wc-dropdown');menu.append(dropdown);}dropdown.querySelector('.ta-wc-add-file')?.remove();const addFile=button('Add warranty file',()=>{menu.open=false;if(!valid()||working||busy)return;recoveryOpen=true;recoverySearch='';void scan();},'ta-wc-add-file');dropdown.append(action,addFile,refresh);if(scanning||scanError||scanInfo?.noCategories||scanInfo?.noTriggers){tools.append(status);host.append(tools);}
   const list=element('div',undefined,'ta-warranty-list');
   const reference=(source,label)=>{const b=button(label||source.name||'Locate report',()=>taWarrantyLocate(site,source),'ta-warranty-reference');b.title=source.name||'Locate report';return b;};
   const grid=element('div',undefined,'ta-wc-overview ta-wc-unified'),management=element('section',undefined,'ta-wc-panel ta-wc-management');grid.style.gridTemplateColumns='minmax(0,1fr)';management.style.gridColumn='1 / -1';management.append(element('h3',tab==='expired'?'Expired warranties':'Warranty management'));menu.parentElement.querySelector('.ta-wc-header-tabs')?.remove();const summary=element('div',undefined,'ta-wc-header-tabs');for(const [key,label,count] of [['pending','Pending',pending.length],['accepted','Accepted',acceptedCount]]){const b=button(label+' ('+count+')',()=>{tab=key;healthFilter='all';searchQuery='';showAll=false;render();});b.setAttribute('aria-pressed',String(tab===key));b.dataset.warrantyTab=key;summary.append(b);}menu.before(summary);management.append(list);grid.append(management);host.append(grid);
@@ -416,13 +385,13 @@ async function taWorkspaceWarranty(initialHealth='all'){
    const data={serial:row?.serial||'',supplier:row?.supplier||'',...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]))};
    if(!data.equipment||!validDate(data.expiry)||(data.start&&(!validDate(data.start)||data.start>data.expiry))){msg.textContent='Enter equipment and a valid expiry date. Start must not be later than expiry.';return;}
    save.disabled=cancel.disabled=true;msg.textContent='Saving…';
-   try{if(candidate){const source=taWarrantyReferenceRow(site,candidate.source,true);if(!source)throw Error('Source Word report is unavailable. Rescan warranty files.');const fresh=await taReadAnalyticsReport(source,owner,true);if(!/^resolved$/i.test(String(fresh.fields.Status||'').trim()))throw Error('Only Resolved reports can be accepted into warranty.');}const id=row?.id||browserEntryId();await persist(old=>{if(candidate&&(old.rows.some(x=>taWarrantySourceMatches(x.source,candidate.source))||old.rejected.some(x=>taWarrantySourceMatches(x.source,candidate.source))))throw Error('Candidate already reviewed. Reopen Warranty.');return {rows:row?old.rows.map(x=>x.id===id?{...x,...data}:x):[...old.rows,{id,...data,...(candidate?{source:candidate.source,subject:candidate.subject,triggers:candidate.triggers||[]}:{})}],rejected:old.rejected};});if(valid()){tab=taWarrantyHealth(data,localDate()).state==='expired'?'expired':'accepted';healthFilter='all';searchQuery='';render();techToast('Warranty saved.','ok');}}
+   try{let checkedHead=null;if(candidate){refreshLibraryRows();checkedHead=window.techCloudSnapshot().id;const source=taWarrantyReferenceRow(site,candidate.source,true);if(!source)throw Error('Source Word report is unavailable. Rescan warranty files.');const [fresh,rules]=await Promise.all([taReadAnalyticsReport(source,owner,true),browserTransaction('readonly',store=>taWarrantyRulesFromStore(store,site))]);const evidence=taWarrantyEvidence(fresh.fields,fresh.rawFields,fresh.naming,fresh.equipmentCategory,stem(source.name));if(fresh.warrantyLink||!/^resolved$/i.test(String(fresh.fields.Status||'').trim())||!rules.rows.some(cat=>taCategoryKey(cat.name)===taCategoryKey(candidate.equipment)&&taWarrantyCategoryTriggers(evidence,cat)))throw Error('Only Resolved Installation reports with an enabled Equipment Category can be accepted. Rescan Warranty.');}const id=row?.id||browserEntryId();await persist(old=>{if(candidate&&(old.rows.some(x=>taWarrantySourceMatches(x.source,candidate.source))||old.rejected.some(x=>taWarrantySourceMatches(x.source,candidate.source))))throw Error('Candidate already reviewed. Reopen Warranty.');return {rows:row?old.rows.map(x=>x.id===id?{...x,...data}:x):[...old.rows,{id,...data,...(candidate?{source:candidate.source,subject:candidate.subject,triggers:candidate.triggers||[]}:{})}],rejected:old.rejected};},checkedHead);if(valid()){tab=taWarrantyHealth(data,localDate()).state==='expired'?'expired':'accepted';healthFilter='all';searchQuery='';render();techToast('Warranty saved.','ok');}}
    catch(err){if(valid()){msg.textContent=err.message;save.disabled=cancel.disabled=false;}}
   };
  }
  async function scan(){
   if(!valid()||working)return;const generation=++scanGeneration;scanning=true;scanError='';render();const current=()=>valid()&&generation===scanGeneration;
-  try{const cats=await browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.id!==siteId)throw Error('Site changed. Reopen Warranty.');return taWarrantyReadCategories(await idbResult(store.get(browserPath(site,TA_WARRANTY_CATEGORY_FILE))));});if(!current())return;
+  try{const cats=await browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.id!==siteId)throw Error('Site changed. Reopen Warranty.');return (await taWarrantyRulesFromStore(store,site)).rows;});if(!current())return;
    const result=await taWarrantyScan(site,owner,cats,current,(done,total)=>{const label=$('taWarrantyScanStatus');if(current()&&label)label.textContent='Reading warranty reports… '+done+' / '+total;});
    if(current()){scanInfo=result;candidates=result.candidates;incidents=result.incidents||[];}
   }catch(e){if(current())scanError='Scan incomplete: '+e.message;}
