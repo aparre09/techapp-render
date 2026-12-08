@@ -11,7 +11,7 @@ async function taWarrantyRulesFromStore(store,site){const [record,masterRecord]=
 /* Utility extracted: taWarrantyLegacyInstallation */
 /* Utility extracted: taWarrantyLegacyReplacement */
 function taWarrantyCategoryTriggers(report,cat){
- if(report.mode!=='INSTALLATION'||cat.installation!==true||!report.equipmentCategory||taCategoryKey(report.equipmentCategory)!==taCategoryKey(cat.name))return null;
+ if(report.mode!=='INSTALLATION'||cat.installation!==true||!report.equipmentCategory||taCategoryKey(report.equipmentCategory)===taCategoryKey('OTHER / NON-WARRANTY EQUIPMENT')||taCategoryKey(report.equipmentCategory)!==taCategoryKey(cat.name))return null;
  return {triggers:['Installation'],evidence:{label:'Equipment Category',value:report.equipmentCategory}};
 }
 function taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,filename){

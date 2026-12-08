@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.11');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.12');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -113,6 +113,24 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(technicalPresetCategory,{legacy:'',saved:'GP20',changed:true,editorValue:'GP20',editorOptions:['','GP20','UPS'],rendered:true,formCategory:'GP20',extracted:'GP20'});
         console.log('PASS: '+name+' technical Premade Subject equipment category persistence, legacy compatibility, editor options, list display and DOCX extraction.');
+
+        const modeCategories=await page.evaluate(async()=>{
+          const oldRead=taCategoryRead,oldRules=taReadInstallationCategories,master=[{name:'GP60',keywords:[]},{name:'PRINTER HEAD',keywords:[]},{name:'GP20',keywords:[]}],rules=[{name:'GP60',installation:true},{name:'PRINTER HEAD',installation:true},{name:'GP20',installation:false}],select=element('select');
+          const values=()=>[...select.options].map(o=>o.value);
+          try{
+            taCategoryRead=async()=>({rows:master});taReadInstallationCategories=async()=>rules;
+            await taLoadCategorySelect(select,'MCIA','GP20',{mode:'INSTALLATION'});const install=values(),reset=select.value;
+            select.value='GP60';await taLoadCategorySelect(select,'MCIA',undefined,{mode:'DAMAGED'});const trouble=values(),retained=select.value;
+            select.value='GP20';await taLoadCategorySelect(select,'MCIA',undefined,{mode:'INSTALLATION'});const resetAgain=select.value;
+            select.value=TA_NON_WARRANTY_CATEGORY;await taLoadCategorySelect(select,'MCIA',undefined,{mode:'DAMAGED'});const noOther=select.value;
+            await taLoadCategorySelect(select,'MCIA','LEGACY',{mode:'INSTALLATION',preserveExisting:true});const legacy=select.value,legacyFlag=select.selectedOptions[0].dataset.legacyCategory;
+            await taLoadCategorySelect(select,'MCIA','',{mode:null});const daily=values();
+            const otherEligible=taWarrantyCategoryTriggers({mode:'INSTALLATION',equipmentCategory:TA_NON_WARRANTY_CATEGORY},{name:TA_NON_WARRANTY_CATEGORY,installation:true});
+            return {install,reset,trouble,retained,resetAgain,noOther,legacy,legacyFlag,daily,otherEligible,master:master.map(x=>x.name)};
+          }finally{taCategoryRead=oldRead;taReadInstallationCategories=oldRules;}
+        });
+        assert.deepEqual(modeCategories,{install:['','GP60','PRINTER HEAD','OTHER / NON-WARRANTY EQUIPMENT'],reset:'',trouble:['','GP60','PRINTER HEAD','GP20'],retained:'GP60',resetAgain:'',noOther:'',legacy:'LEGACY',legacyFlag:'1',daily:['','GP60','PRINTER HEAD','GP20'],otherEligible:null,master:['GP60','PRINTER HEAD','GP20']});
+        console.log('PASS: '+name+' mode-specific category options, selection reset, non-warranty installations and legacy preservation.');
         const presetModeFilter=await page.evaluate(()=>{
           const oldRows=ntRows,oldReady=ntReady,oldExpanded=ntExpanded,search=$('ntSearch'),filter=$('ntModeFilter'),oldSearch=search.value,oldFilter=filter.value;
           const base={causes:'',action:'Checked',recommendation:'',status:'',remarks:'',equipmentCategory:'GP20'};
@@ -414,7 +432,7 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' compact notification inbox, live category filters and oldest pending first.');
         const attention=await page.evaluate(()=>{
           const oldOwner=taOwner,owner='attention-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key),workspace=$('taWorkspaceDialog');
-          const make=(name,reason,status='',extra={})=>({r:{name,path:site+'/'+name,modified:1},date:'2026-12-07',type:'TECHNICAL-REPORT',location:'T2',issue:name,reason,status,verified:false,noIssue:false,...extra});
+          const make=(name,reason,status='',extra={})=>({r:{name,path:site+'/'+name,modified:1},date:'2026-12-07',type:'TECHNICAL-REPORT',mode:'DAMAGED',location:'T2',issue:name,reason,status,verified:false,noIssue:false,...extra});
           const missing=make('missing.pdf','No DOCX copy available'),broken=make('broken.docx','Word details could not be read','Pending'),review=make('review.docx','Subject field is empty','Pending'),excluded=make('empty.docx','Subject field is empty','No Issue',{noIssue:true}),unknown=make('unknown.docx','Subject field is empty'),fixed=make('fixed.docx','','Resolved',{verified:true});
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
             const alerts=taSmartAlerts([missing,broken,review,excluded,unknown,fixed],[],'2026-12-08'),kinds=alerts.map(a=>[a.kind,a.title]);
@@ -434,7 +452,7 @@ const server=http.createServer((req,res)=>{
           let repaired=false,attempt=0,scans=0;
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);library=[r];siteSelect.replaceChildren(new Option(site,site));siteSelect.value=site;
             savePdfAsWord=async()=>{attempt++;if(attempt===2)repaired=true;};
-            taAnalyticsCollect=async()=>{scans++;return repaired?[{...x,r:{...r,name:'missing.docx'},reason:'',status:'Resolved',verified:true}]:[x];};
+            taAnalyticsCollect=async()=>{scans++;return repaired?[{...x,r:{...r,name:'missing.docx'},reason:'',status:'Resolved',mode:'DAMAGED',verified:true}]:[x];};
             taEquipmentWarrantyRows=async()=>[];
             const host=taWorkspaceOpen('Notifications',site),valid=()=>workspace.open;
             const reload=async()=>{const items=await taAnalyticsCollect();const alerts=taSmartAlerts(items,[],'2026-12-08');host.replaceChildren();taRenderNotificationInbox(host,alerts,site,owner,valid,'unreadable');};
