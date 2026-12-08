@@ -104,7 +104,7 @@ function taReportIndexDB(){
  }).catch(()=>null);
  return taReportIndexDBPromise;
 }
-function taReportIndexRevision(r){return JSON.stringify([r.handle?.id||'',r.modified,r.handle?.cloudId||'']);}
+function taReportIndexRevision(r){return JSON.stringify(['status-inline-v714',r.handle?.id||'',r.modified,r.handle?.cloudId||'']);}
 async function taReportIndexGet(owner,r,revision){
  try{const db=await taReportIndexDB();if(!db||owner!==taOwner())return null;const row=await idbResult(db.transaction('reports').objectStore('reports').get([owner,r.path]));return owner===taOwner()&&row?.revision===revision&&row.data?.fields?row.data:null;}catch{return null;}
 }
@@ -147,6 +147,7 @@ async function taParseIndexedReport(r){
  const fields=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText)),rawFields={...fields};
  // The established template parser takes precedence for fields it can read.
  try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(fields,g.field))fields[g.field]=value;}}catch{}
+ const inlineStatuses=[...body.children].filter(p=>p.localName==='p').map(p=>nrWordText(p).trim().match(/^status\s*[:：]\s*(Resolved|Pending|Defective|No Issues?)[.!]?\s*$/i)).filter(Boolean);if(inlineStatuses.length===1){fields.Status=inlineStatuses[0][1];rawFields.Status=inlineStatuses[0][1];}
  const naming=await readReportNaming(zip),equipmentCategory=await taReadEquipmentCategory(zip),dailyNoIssue=await taReadDailyNoIssue(zip);
  return {fields,naming,equipmentCategory,dailyNoIssue,rawFields,warrantyLink:await taReadWarrantyLink(zip)};
 }

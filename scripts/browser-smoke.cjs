@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.13');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.14');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1114,6 +1114,15 @@ const server=http.createServer((req,res)=>{
         });
         assert.equal(fixedWarrantyDates.start,'2026-04-17');assert.equal(fixedWarrantyDates.expiry,'2027-04-17');assert.equal(fixedWarrantyDates.service,'2026-12-08');assert.ok(fixedWarrantyDates.unchanged&&fixedWarrantyDates.rejectStart&&fixedWarrantyDates.rejectExpiry&&fixedWarrantyDates.rejectMissing);
         console.log('PASS: '+name+' warranty start and expiry are protected from troubleshooting service dates.');
+        const realWarrantyScan=await page.evaluate(async()=>{
+          const base={type:'TECHNICAL-REPORT',mode:'INSTALLATION',site:'MCIA',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'TEST DEVICE',action:'Installed and tested',status:'Resolved',remarks:'',recommendation:'',subjectNaming:true};
+          const make=async(id,extra={})=>{const q={...base,...extra},f=await nrBuild(q,{},q,null);return {name:'TR-2026-12-08-MCIA-T2-'+id+'.docx',site:'MCIA',category:'TECHNICAL-REPORT',path:'MCIA/2026/12/TECHNICAL-REPORT/'+id+'.docx',handle:{id,getFile:async()=>f}};};
+          const files=await Promise.all([make('a'),make('b'),make('pending',{status:'Pending'}),make('nonwarranty',{equipmentCategory:'OTHER / NON-WARRANTY EQUIPMENT'}),make('trouble',{mode:'DAMAGED',causes:'Fault'})]);
+          const result=await taWarrantyScan('MCIA','test',[{name:'GP60',installation:true}],()=>true,()=>{},files,taParseIndexedReport);
+          return {ids:result.candidates.map(x=>x.source.fileId).sort(),notResolved:result.notResolved,notEnabled:result.notEnabled,unread:result.unread,incidents:result.incidents.length,sourceDistinct:!taWarrantySourceMatches(result.candidates[0]?.source,result.candidates[1]?.source)};
+        });
+        assert.deepEqual(realWarrantyScan,{ids:['a','b'],notResolved:1,notEnabled:1,unread:0,incidents:1,sourceDistinct:true});
+        console.log('PASS: '+name+' generated Installation DOCX to Warranty scan with identical distinct reports, status and eligibility exclusions.');
         const modeRules=await page.evaluate(()=>{
           const master=['GP60','PRINTER HEAD','NETWORK'].map(name=>({name,keywords:['alias']})),config=[{name:'GP60',installation:true},{name:'PRINTER HEAD',installation:true},{name:'NETWORK',installation:false},{name:'OLD',installation:true}],rules=taWarrantyMergeMasterCategories(master,config);
           const match=(mode,category,subject)=>rules.filter(r=>taWarrantyCategoryTriggers(taWarrantyEvidence({Subject:subject},null,{mode},category,subject),r)).map(r=>r.name);
