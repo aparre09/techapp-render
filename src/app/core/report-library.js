@@ -372,13 +372,29 @@ async function reportBulkDelete(){
  if(busy||scope!==reportSelectionKey())return;
  await taDeleteReportTargets(selected,targets,true);
 }
+// Only a single selected Weekly Monitoring PDF may bypass an unavailable local recovery copy.
+function taWeeklyPdfRecoveryBypass(selected,targets,bulk=false){
+ if(bulk||selected.length!==1||targets.length!==1||selected[0].path!==targets[0].path)return false;
+ const r=targets[0],p=String(r.path||'').split('/');
+ return p.length===5&&fileFormat(r.name)==='PDF'&&savedReportType({category:p[3],name:r.name})==='WEEKLY-MONITORING';
+}
 async function taDeleteReportTargets(selected,targets,bulk=false){
- let archive=[];const job=taDeleteBegin('Deleting '+targets.length+' file(s)…',targets.map(r=>r.path));if(!job)return;if(bulk)reportSelectionReset();redrawPending();
+ let archive=[],recoveryFailure=null,bypassed=false;const job=taDeleteBegin('Deleting '+targets.length+' file(s)…',targets.map(r=>r.path));if(!job)return;if(bulk)reportSelectionReset();redrawPending();
  try{
-  await browserTransaction('readwrite',async store=>{taDeleteCheck(job);await taDeleteVerifyTargets(store,selected,targets);
-   archive=await taArchiveStage(store,targets,'trash',true);for(const r of targets)await idbResult(store.delete(r.path));
+  const remove=async(skipRecovery=false)=>browserTransaction('readwrite',async store=>{
+   taDeleteCheck(job);await taDeleteVerifyTargets(store,selected,targets);taDeleteCheck(job);
+   if(!skipRecovery){try{archive=await taArchiveStage(store,targets,'trash',true);}catch(e){recoveryFailure=e;throw e;}}
+   taDeleteCheck(job);for(const r of targets)await idbResult(store.delete(r.path));
   },'fast-report');
-  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Confirmed deletion; view refresh:',e.message);}notice('Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
+  try{await remove();}catch(e){
+   if(!recoveryFailure||!taWeeklyPdfRecoveryBypass(selected,targets,bulk))throw e;
+   taDeleteCheck(job);
+   const accepted=await techConfirm({title:'Delete without recovery copy?',name:targets[0].name,type:'Weekly Monitoring PDF',message:'TechApp could not create a safe copy of this PDF. Delete only this PDF from the library without saving it to the Recycle Bin?',notes:['It cannot be restored from the TechApp Recycle Bin.','Your Excel workbook and original Google Drive files will remain unchanged.',String(recoveryFailure.message||recoveryFailure)],accept:'Delete anyway',tone:'danger'});
+   taDeleteCheck(job);
+   if(!accepted){notice('Deletion cancelled. Your PDF is unchanged.','ok');return;}
+   await remove(true);bypassed=true;
+  }
+  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Confirmed deletion; view refresh:',e.message);}notice(bypassed?'PDF removed from TechApp without a Recycle Bin copy. Original Drive file retained.':'Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
  }catch(e){notice('Deletion could not be confirmed. '+e.message,'error');}
  finally{taDeleteEnd(job);}
 }

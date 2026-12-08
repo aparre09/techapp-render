@@ -2710,7 +2710,7 @@ async function nrApplyPhotoLayout(zip,layout,photos){
 }
 async function nrBuild(data,photos=nrPhotoSnapshot(),naming=null,signature=$('sigInclude').checked?sigCurrent:null){const zip=await nrBuildUnsignedZip(data,{});if(data.type==='TECHNICAL-REPORT')await nrApplyPhotoLayout(zip,photos.layout==='single'?'single':'pair',data.emptyReport?{}:photos);if(data.type==='TECHNICAL-REPORT'&&!data.emptyReport&&(String(data.remarks??'').trim()||String(data.recommendation??'').trim()))await upFormatRemarksRecommendation(zip,{remarks:data.remarks,recommendation:data.recommendation},false);await nrApplySavedSignature(zip,signature);if(naming)await applyReportNamingToZip(zip,naming);if(data.type==='DAILY-REPORT'&&data.emptyReport===true)await applyReportNamingToZip(zip,true,TA_DAILY_NO_ISSUE_PROP);if(data.equipmentCategory)await applyReportNamingToZip(zip,String(data.equipmentCategory),'TechAppEquipmentCategoryV1');const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return new File([blob],data.type==='DAILY-REPORT'?'Daily Report.docx':'Technical Report.docx',{type:DOCX_MIME});}
 async function nrPreview(){if(nrDetailsBusy){nrMessage('AI draft is still generating. Review it before saving.',true);return;}if(sigBusy){nrMessage('Signature is still loading. Try again.',true);return;}if(nrWorking||busy||(!nrEmptyReportEnabled()&&(!nrRequireMode()||!nrRequireTechnicalNaming())))return;nrWorking=true;try{const f=await nrBuild(nrData());await showSavedPreview({name:f.name,handle:{getFile:async()=>f}},'0.7',true);}catch(e){nrMessage(e.message,true);}finally{nrWorking=false;}}
-const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1;
+const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1,WM_DAILY_READER_VERSION=2;
 async function wmPendingSnapshot(store,site,records){
  const owner=taOwner(),valid=()=>owner&&owner===taOwner();if(!valid())throw Error('Account changed while reading Pending Issues.');
  const source=records||await idbResult(store.getAll()),rows=[];
@@ -2855,10 +2855,13 @@ async function wmReadDaily(store,r){
  const full=r.blob instanceof Blob?r:await idbResult(store.get(r.path));if(!full?.blob)throw Error('Daily Report contents unavailable: '+r.name);
  const zip=await JSZip.loadAsync(await full.blob.arrayBuffer()),part=zip.file('word/document.xml');if(!part)return null;
  const raw=await part.async('string');if(raw.length>16000000||/<!DOCTYPE/i.test(raw))return null;
- const gs=fieldGroups(xmlDoc(raw)).groups,values=Object.fromEntries(gs.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));
- if(!Object.hasOwn(values,'Date of Service')||!Object.hasOwn(values,'Issue'))return null;
- const date=serviceDateISO(values['Date of Service']);if(!date)return null;
- return wmEntry({date,location:values.Location,concern:values.Issue,details:values.Remarks,finding:values['Action Taken'],remarks:values.Status,recommendation:values.Recommendation});
+ const xml=xmlDoc(raw),body=xml.getElementsByTagNameNS(WORD_NS,'body')[0];if(!body)return null;
+ // Report reading also accepts recognizable fields when optional sections prevent strict template editing.
+ const values=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText));
+ try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(values,g.field))values[g.field]=value;}}catch{}
+ const date=serviceDateISO(values['Date of Service']);if(!date||(!Object.hasOwn(values,'Issue')&&!Object.hasOwn(values,'Daily Task')))return null;
+ const noIssue=(await taReadDailyNoIssue(zip))&&taDailyNoIssueFields(values);
+ return wmEntry({date,location:values.Location,concern:values.Issue,details:values.Remarks||(noIssue?values['Daily Task']:''),finding:values['Action Taken'],remarks:noIssue?'No Issue':values.Status,recommendation:values.Recommendation});
 }
 async function wmReadLedger(store,site){
  const record=await idbResult(store.get(site+'/'+WM_LEDGER));
@@ -2874,7 +2877,7 @@ function wmRows(ledger,monday,draft){
 }
 async function wmRefreshSources(store,site,ledger,week,records,skipIds=new Set()){
  const skipped=[];const candidates=records.filter(r=>wmDaily(r)&&r.path.split('/')[0]===site&&!skipIds.has(r.id)&&(wmWeekStart(wmNameDate(r))===week||wmWeekStart(ledger.sources[r.id]?.entry?.date||'')===week));
- const affected=new Set();for(let i=0;i<candidates.length;i+=3){const batch=candidates.slice(i,i+3);const parsed=await Promise.all(batch.map(async r=>{const old=ledger.sources[r.id];if(old&&old.modified===r.modified)return {r,unchanged:true};try{return {r,entry:await wmReadDaily(store,r)};}catch(e){return {r,error:e};}}));for(const item of parsed){if(item.unchanged)continue;const {r,entry,error}=item,old=ledger.sources[r.id];if(error||!entry){skipped.push(r.name);if(old)throw Error('Could not refresh linked Daily Report: '+r.name);continue;}if(old?.entry)affected.add(wmWeekStart(old.entry.date));ledger.sources[r.id]={modified:r.modified,entry};affected.add(wmWeekStart(entry.date));}}
+ const affected=new Set();for(let i=0;i<candidates.length;i+=3){const batch=candidates.slice(i,i+3);const parsed=await Promise.all(batch.map(async r=>{const old=ledger.sources[r.id];if(old&&old.modified===r.modified&&(old.readerVersion===WM_DAILY_READER_VERSION||wmHasEntry(old.entry||{})))return {r,unchanged:true};try{return {r,entry:await wmReadDaily(store,r)};}catch(e){return {r,error:e};}}));for(const item of parsed){if(item.unchanged)continue;const {r,entry,error}=item,old=ledger.sources[r.id];if(error||!entry){skipped.push(r.name);if(old)throw Error('Could not refresh linked Daily Report: '+r.name);continue;}if(old?.entry)affected.add(wmWeekStart(old.entry.date));ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};affected.add(wmWeekStart(entry.date));}}
  return {skipped,affected};
 }
 async function wmSaveLedger(store,site,record,data){const name=WM_LEDGER,path=site+'/'+name,blob=new Blob([JSON.stringify(data)],{type:'application/json'}),next={path,parent:site,name,kind:'file',id:record?.id||browserEntryId(),modified:Math.max(Date.now(),(record?.modified||0)+1),blob};await idbResult(record?store.put(next):store.add(next));}
@@ -2992,15 +2995,29 @@ async function wmSyncPendingWorkbooks(store,site,ledger,snapshot=null,skip=new S
  }
  return {updated,failed};
 }
+function wmDailyNeedsReconcile(r,ledger){
+ const old=ledger.sources[r.id];return !old||old.modified!==r.modified||(old.readerVersion!==WM_DAILY_READER_VERSION&&!wmHasEntry(old.entry||{}));
+}
+async function wmReconcileDailyReports(store,site,ledger,records){
+ const candidates=records.filter(r=>wmDaily(r)&&r.path.split('/')[0]===site&&wmDailyNeedsReconcile(r,ledger)),affected=new Set(),skipped=[];let changed=0;
+ for(let i=0;i<candidates.length;i+=3){
+  const results=await Promise.all(candidates.slice(i,i+3).map(async r=>{try{return {r,entry:await wmReadDaily(store,r)};}catch{return {r,entry:null};}}));
+  for(const {r,entry} of results){if(!entry){skipped.push(r.name);continue;}const old=ledger.sources[r.id];ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};changed++;if(old?.entry&&wmHasEntry(old.entry))affected.add(wmWeekStart(old.entry.date));if(wmHasEntry(entry))affected.add(wmWeekStart(entry.date));}
+ }
+ return {affected,skipped,changed};
+}
 async function wmMigrateSiteNames(site){
  if(busy||nrWorking||!root||!sites.includes(site))return;
- const snapshot=window.techCloudSnapshot();if(!snapshot.rows.some(r=>r.path===site+'/'+WM_LEDGER))return;
+ const snapshot=window.techCloudSnapshot(),daily=snapshot.rows.filter(r=>wmDaily(r)&&r.path.split('/')[0]===site);if(!daily.length&&!snapshot.rows.some(r=>r.path===site+'/'+WM_LEDGER))return;
  setBusy(true);try{
   const {data:initial}=await browserTransaction('readonly',store=>wmReadLedger(store,site));
   const pending=Object.entries(initial.weeks).filter(([m,w])=>validDate(m)&&w?.file&&(!wmRangeName(w.file.name,reportBase({site,date:m,type:'WEEKLY-MONITORING'}))||(w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(initial,m))||w.pendingSheetVersion!==WM_PENDING_VERSION));
-  if(!pending.length&&initial.pendingLiveVersion===WM_PENDING_LIVE_VERSION)return;
+  if(!pending.length&&initial.pendingLiveVersion===WM_PENDING_LIVE_VERSION&&!daily.some(r=>wmDailyNeedsReconcile(r,initial)))return;
   const result=await browserTransaction('readwrite',async store=>{
-   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,recovered=0,legacyCopies=0,already=0,referenceChanges=0;const skipped=[];let pendingSnapshot=null,records=null;
+   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,recovered=0,legacyCopies=0,already=0,referenceChanges=0;const skipped=[];let pendingSnapshot=null,records=await idbResult(store.getAll());
+   const repaired=await wmReconcileDailyReports(store,site,data,records);referenceChanges+=repaired.changed;
+   for(const m of repaired.affected){if(!m)continue;pendingSnapshot??=await wmPendingSnapshot(store,site,records);await wmSaveWeek(store,site,data,m,pendingSnapshot);generated++;}
+   if(repaired.skipped.length)skipped.push(repaired.skipped.length+' Daily Report(s) could not be read');
    for(const [m,w] of Object.entries(data.weeks)){
     if(!validDate(m)||!w?.file)continue;const q={site,date:m,type:'WEEKLY-MONITORING'},base=reportBase(q),rename=!wmRangeName(w.file.name,base),generate=w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(data,m);const upgrade=w.pendingSheetVersion!==WM_PENDING_VERSION;if(!rename&&!generate&&!upgrade)continue;
     const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);
@@ -3026,7 +3043,7 @@ async function wmMigrateSiteNames(site){
   if(updated)await refreshLibrary();
   const reviewKey=JSON.stringify([taOwner(),site]),review=JSON.stringify(result.skipped),newReview=result.skipped.length&&wmReviewNotices.get(reviewKey)!==review;
   if(result.skipped.length)wmReviewNotices.set(reviewKey,review);else wmReviewNotices.delete(reviewKey);
-  if(updated||newReview)notice((result.liveUpdated?'Pending Issues synchronized in '+result.liveUpdated+' weekly workbook(s). ':'')+(updated?'Weekly Monitoring: '+(result.legacyCopies+result.recovered)+' recovery copies, '+result.upgraded+' upgraded, '+result.already+' already had Pending Issues, '+result.renamed+' renamed. ':'Weekly Monitoring: no files changed. ')+(result.skipped.length?'Review needed: '+result.skipped.join('; ')+'. Unverified links and original files preserved.':'Originals with unverified links preserved.'),result.skipped.length?'warning':'ok');
+  if(updated||newReview)notice((result.generated?'Daily Reports synchronized into '+result.generated+' weekly workbook(s). ':'')+(result.liveUpdated?'Pending Issues synchronized in '+result.liveUpdated+' weekly workbook(s). ':'')+(updated?'Weekly Monitoring: '+(result.legacyCopies+result.recovered)+' recovery copies, '+result.upgraded+' upgraded, '+result.already+' already had Pending Issues, '+result.renamed+' renamed. ':'Weekly Monitoring: no files changed. ')+(result.skipped.length?'Review needed: '+result.skipped.join('; ')+'. Unverified links and original files preserved.':'Originals with unverified links preserved.'),result.skipped.length?'warning':'ok');
  }catch(e){notice('Weekly Monitoring update could not be confirmed: '+e.message,'error');}
  finally{setBusy(false);}
 }
@@ -3045,7 +3062,7 @@ window.techWeeklyOnWrite=async(store,changed,removed)=>{
   if((await idbResult(store.getMeta(site)))?.kind!=='directory')continue;
   const {record,data}=await wmReadLedger(store,site),affected=new Set(),handled=new Set();let dirty=false;
   for(const r of deleted.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old){affected.add(wmWeekStart(old.entry.date));delete data.sources[r.id];dirty=true;}}
-  for(const r of incoming.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old?.modified===r.modified)continue;const entry=await wmReadDaily(store,r).catch(e=>{if(old)throw e;return null;});if(!entry){if(old)throw Error('Could not read linked Daily Report: '+r.name);console.warn('Weekly integration skipped unsupported Daily Report',r.name);continue;}handled.add(r.id);if(old?.entry)affected.add(wmWeekStart(old.entry.date));data.sources[r.id]={modified:r.modified,entry};if(wmHasEntry(entry)||old)affected.add(wmWeekStart(entry.date));dirty=true;}
+  for(const r of incoming.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old?.modified===r.modified&&(old.readerVersion===WM_DAILY_READER_VERSION||wmHasEntry(old.entry||{})))continue;const entry=await wmReadDaily(store,r).catch(e=>{if(old)throw e;return null;});if(!entry){if(old)throw Error('Could not read linked Daily Report: '+r.name);console.warn('Weekly integration skipped unsupported Daily Report',r.name);continue;}handled.add(r.id);if(old?.entry)affected.add(wmWeekStart(old.entry.date));data.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};if(wmHasEntry(entry)||old)affected.add(wmWeekStart(entry.date));dirty=true;}
   if(!dirty&&!record)continue;const records=await idbResult(store.getAll());
   for(const week of [...affected]){if(!week)continue;const result=await wmRefreshSources(store,site,data,week,records,handled);for(const w of result.affected)affected.add(w);if(result.skipped.length)console.warn('Weekly integration skipped unsupported reports',result.skipped.length);}
   const pendingSnapshot=affected.size||Object.values(data.weeks).some(w=>w?.file)?await wmPendingSnapshot(store,site,records):null;

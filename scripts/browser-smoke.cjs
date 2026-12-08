@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.76');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.77');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -155,7 +155,7 @@ const server=http.createServer((req,res)=>{
            const ledgerPath='MCIA/'+WM_LEDGER,ledgerFile={path:ledgerPath,parent:'MCIA',name:WM_LEDGER,kind:'file',id:'ledger',modified:1,blob:new Blob([JSON.stringify(ledger)])};
            const map=new Map([[weekly.path,weekly],[ledgerPath,ledgerFile],['MCIA',{path:'MCIA',kind:'directory'}],[d.path,d],[t.path,t]]);
            const req=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;};
-           const store={get:p=>req(()=>map.get(p)),getMeta:p=>req(()=>map.get(p)),getAll:()=>req(()=>[...map.values()]),put:r=>req(()=>map.set(r.path,r)),add:r=>req(()=>{if(map.has(r.path))throw Error('duplicate');map.set(r.path,r);})};
+           const store={get:p=>req(()=>map.get(p)),getMeta:p=>req(()=>map.get(p)),getAll:()=>req(()=>[...map.values()]),put:r=>req(()=>map.set(r.path,r)),add:r=>req(()=>{if(map.has(r.path))throw Error('duplicate');map.set(r.path,r);}),delete:p=>req(()=>map.delete(p)),index:()=>({getAll:p=>req(()=>[...map.values()].filter(r=>r.parent===p))})};
            const resolvedTech=await make({...tech,status:'Resolved'},'MCIA','tech');map.set(t.path,resolvedTech);
            await window.techWeeklyOnWrite(store,[resolvedTech],[]);
            const syncedZip=await JSZip.loadAsync(await map.get(weekly.path).blob.arrayBuffer()),syncedSheet=await syncedZip.file('xl/worksheets/sheet2.xml').async('string');
@@ -163,6 +163,15 @@ const server=http.createServer((req,res)=>{
            map.set(t.path,t);await window.techWeeklyOnWrite(store,[t],[]);
            const reopenedZip=await JSZip.loadAsync(await map.get(weekly.path).blob.arrayBuffer());
            if(!(await reopenedZip.file('xl/worksheets/sheet2.xml').async('string')).includes('UPS fault'))throw Error('Pending technical report did not reappear');
+           const newDaily=await make({...daily,date:'2026-12-08',issue:'New daily incident',daily:'Inspection',remarks:'New remark'},'MCIA','new-daily');
+           map.set(newDaily.path,newDaily);await window.techWeeklyOnWrite(store,[newDaily],[]);
+           const syncedLedger=(await wmReadLedger(store,'MCIA')).data,newWeek=syncedLedger.weeks['2026-12-07'];
+           const newWeekly=map.get(parent+'/'+newWeek.file.name),newZip=await JSZip.loadAsync(await newWeekly.blob.arrayBuffer());
+           if(!(await newZip.file('xl/worksheets/sheet1.xml').async('string')).includes('New daily incident')||!(await newZip.file('xl/worksheets/sheet2.xml').async('string')).includes('New daily incident'))throw Error('New Daily Report did not reach both worksheets');
+           const missed=await make({...daily,date:'2026-12-09',issue:'Missed daily incident',daily:'Inspection'},'MCIA','missed-daily');
+           map.set(missed.path,missed);const repaired=await wmReconcileDailyReports(store,'MCIA',syncedLedger,[...map.values()]);
+           if(!repaired.affected.has('2026-12-07')||!wmRows(syncedLedger,'2026-12-07').some(row=>row.concern==='Missed daily incident'))throw Error('Missed Daily Report not recovered');
+           const again=await wmReconcileDailyReports(store,'MCIA',syncedLedger,[...map.values()]);if(again.changed)throw Error('Daily reconciliation not idempotent');
            return {rows:snapshot.rows,unreadable:snapshot.unreadable,headers:['A','B','C','D','E'].map(c=>get(c+'6')),sheets:book.includes('name="Weekly Monitoring"')&&book.includes('name="Pending Issues"'),first:get('C7'),remarks:get('D7'),oldDate:get('A8'),status:get('E8'),note:get('A5'),unchanged,duplicateBlocked,updated:updated.rows.map(x=>x.details)};
           }finally{taOwner=oldOwner;}
         });
