@@ -43,8 +43,8 @@ async function geminiRequest(body,provider='gemini'){
  if(!dbSession||dbExpiry-Date.now()<30000)await openDatabase();
  const owner=account,access=token,rootId=folder;
  const endpoint=DATABASE_ENDPOINT.replace(/techapp-library$/,provider==='groq'?'techapp-groq':'techapp-suggestions');
- const call=async()=>{const r=await fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+dbSession,apikey:DATABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(45000)});let data;try{data=await r.json();}catch{data={};}if(!r.ok){const e=Error(data.error||'AI request unavailable.');e.status=r.status;throw e;}return data;};
- let result;try{result=await call();}catch(e){if(e.status!==401)throw e;if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');await openDatabase();result=await call();}
+ const call=async()=>{const r=await fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+dbSession,apikey:DATABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(100000)});let data;try{data=await r.json();}catch{data={};}if(!r.ok){const e=Error(data.error||'AI request unavailable.');e.status=r.status;throw e;}return data;};
+ let result;try{result=await call();}catch(e){if(e.name==='TimeoutError'||e.name==='AbortError')throw Error((provider==='groq'?'Groq':'Gemini')+' request timed out. Try again or choose the other provider.');if(e.status!==401)throw e;if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');await openDatabase();result=await call();}
  if(owner!==account||access!==token||rootId!==folder)throw Error('Google account changed.');
  return result;
 }

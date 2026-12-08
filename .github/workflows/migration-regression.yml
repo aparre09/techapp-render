@@ -21,6 +21,8 @@ jobs:
           node-version: '22'
       - name: Verify source and utility regression
         run: node scripts/regression-check.cjs
+      - name: AI Edge Function regression
+        run: node scripts/ai-edge-regression.cjs
       - name: Install browser smoke-test tools
         run: |
           npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.57.0 pdfjs-dist@5.4.624
