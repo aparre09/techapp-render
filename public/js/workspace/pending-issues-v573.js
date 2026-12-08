@@ -27,17 +27,33 @@ async function taWorkspaceIncidents(mode){
   taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);
  }catch(e){if(valid())host.replaceChildren(element('p','Could not load reports: '+e.message));}
 }
+function taUnreadDisplayName(x,site){
+ const full=stem(x.r.name),prefix='TR-'+(x.date||filenameReportDate(x.r.name)||'')+'-'+nameToken(site,60)+'-';
+ return (full.toUpperCase().startsWith(prefix.toUpperCase())?full.slice(prefix.length):full).replace(/[-_]+/g,' ').trim()||full;
+}
 function taOpenUnreadReports(items,site,owner,valid){
  if(!valid()||owner!==taOwner()||busy||$('taUnreadReportsDialog'))return;
  const dlg=element('dialog',undefined,'preset-dialog');dlg.id='taUnreadReportsDialog';dlg.setAttribute('aria-label','Unreadable reports');
  const head=element('div',undefined,'location-header'),close=element('button','×','location-close');close.type='button';close.setAttribute('aria-label','Close unreadable reports');head.append(element('h2','Unreadable reports'),close);
- const body=element('div',undefined,'preset-body');body.append(element('p',site+' · '+items.length+' report'+(items.length===1?'':'s'),'muted'));
+ const body=element('div',undefined,'preset-body'),summary=element('div',undefined,'ta-unread-summary');summary.append(element('span',site+' · '+items.length+' report'+(items.length===1?'':'s')),element('span',items.length&&items.every(x=>x.type&&x.type===items[0].type)?(reportTypes[items[0].type]||'Reports'):'Reports'));body.append(summary);
  if(!items.length)body.append(element('p','All report files were readable.','muted'));
+ let active=null;
+ const hideMenu=(focus=false)=>{if(!active)return;const {menu,trigger}=active;menu.hidden=true;trigger.setAttribute('aria-expanded','false');active=null;if(focus)trigger.focus();};
  for(const x of items){
-  const row=element('div',undefined,'ta-unread-row');row.append(element('strong',x.r.name),element('span',x.reason,'ta-unread-reason'),element('small',[x.date,x.r.path].filter(Boolean).join(' · ')));
-  const view=element('button','View report');view.type='button';view.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}dlg.close();if(!$('savedPreview').open)void showSavedPreview(current);};row.append(view);body.append(row);
+  const row=element('div',undefined,'ta-unread-row'),icon=element('span',undefined,'ta-unread-icon'),copy=element('div',undefined,'ta-unread-copy'),title=element('strong',taUnreadDisplayName(x,site)),format=fileFormat(x.r.name);
+  icon.append(actionMenuIcon('Save as PDF'));title.title=x.r.name;copy.append(title);if(x.location)copy.append(element('small',x.location));const meta=element('small',[x.date,format==='PDF'?'PDF':extOf(x.r.name).slice(1).toUpperCase()].filter(Boolean).join(' · '));meta.title=x.r.path||x.r.name;copy.append(meta,element('span',x.reason==='No DOCX copy available'?'No Word copy available':x.reason,'ta-unread-reason'));
+  const menu=element('div',undefined,'ta-unread-menu');menu.hidden=true;menu.setAttribute('role','menu');
+  const trigger=moreButton('Actions for '+x.r.name,()=>{if(active?.trigger===trigger){hideMenu(true);return;}hideMenu();active={menu,trigger};menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.querySelector('button:not(:disabled)')?.focus();});trigger.classList.add('ta-unread-more');
+  const run=async action=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}hideMenu();dlg.close();
+   if(action==='view'){if(!$('savedPreview').open)void showSavedPreview(current);return;}
+   if(action==='word'){if(format==='PDF'){await savePdfAsWord(current);if(valid()&&owner===taOwner()&&$('taWorkspaceSite').value===site)await taWorkspaceIncidents('pending');}else await downloadLibraryFile(current);return;}
+   if(format==='PDF')await downloadLibraryFile(current);else await saveLibraryAsPDF(current);
+  };
+  for(const [action,label,disabled] of [['view','View report',false],['word','Save as Word',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx'],['pdf','Save as PDF',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx']]){const b=element('button');b.type='button';b.dataset.action=action;b.setAttribute('role','menuitem');b.disabled=disabled;b.append(actionMenuIcon(label),element('span',label));b.onclick=()=>void run(action);menu.append(b);}
+  row.append(icon,copy,trigger,menu);body.append(row);
  }
- dlg.append(head,body);document.body.append(dlg);close.onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const b=dlg.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dlg.close();});dlg.showModal();
+ body.append(element('p',items.length+' report'+(items.length===1?' requires':'s require')+' attention','ta-unread-footer'));
+ dlg.append(head,body);document.body.append(dlg);close.onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());dlg.addEventListener('cancel',e=>{if(active){e.preventDefault();hideMenu(true);}});dlg.addEventListener('keydown',e=>{if(!active||!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...active.menu.querySelectorAll('button:not(:disabled)')],i=buttons.indexOf(document.activeElement);buttons[(i+(e.key==='ArrowDown'?1:buttons.length-1)+buttons.length)%buttons.length]?.focus();});dlg.addEventListener('click',e=>{if(active&&!active.menu.contains(e.target)&&!active.trigger.contains(e.target))hideMenu();if(e.target!==dlg)return;const b=dlg.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dlg.close();});dlg.showModal();
 }
 function taRenderPendingSplit(host,pending,site,unreadable,owner,valid){
  const skipped=unreadable.length;

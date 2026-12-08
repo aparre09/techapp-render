@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.50');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.51');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -352,10 +352,10 @@ const server=http.createServer((req,res)=>{
           const oldOwner=taOwner,owner='trace-smoke',workspace=$('taWorkspaceDialog');
           try{taOwner=()=>owner;const host=taWorkspaceOpen('Pending Issues','MCIA'),items=[{r:{name:'missing.docx.pdf',path:'MCIA/missing.docx.pdf'},reason:'No DOCX copy available',date:'2026-12-07'},{r:{name:'unreadable.docx',path:'MCIA/unreadable.docx'},reason:'Word details could not be read'}];
           taRenderPendingSplit(host,[],'MCIA',items,owner,()=>workspace.open);host.querySelector('button.ta-p7-stat.unread').click();const dialog=$('taUnreadReportsDialog');
-          const rows=[...dialog.querySelectorAll('.ta-unread-row')].map(r=>[r.querySelector('strong').textContent,r.querySelector('.ta-unread-reason').textContent]);dialog.querySelector('.location-close').click();const returned=workspace.open&&!dialog.open;return {rows,returned};}
+          const rows=[...dialog.querySelectorAll('.ta-unread-row')].map(r=>[r.querySelector('strong').title,r.querySelector('.ta-unread-reason').textContent]);const triggers=[...dialog.querySelectorAll('.ta-unread-more')];triggers[0].click();const menu=dialog.querySelector('.ta-unread-menu:not([hidden])'),actions=[...menu.querySelectorAll('button')].map(b=>b.textContent);triggers[1].click();const single=dialog.querySelectorAll('.ta-unread-menu:not([hidden])').length===1;dialog.querySelector('.location-close').click();const returned=workspace.open&&!dialog.open;return {rows,returned,actions,single};}
           finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;}
         });
-        assert.deepEqual(trace,{rows:[['missing.docx.pdf','No DOCX copy available'],['unreadable.docx','Word details could not be read']],returned:true});
+        assert.deepEqual(trace,{rows:[['missing.docx.pdf','No Word copy available'],['unreadable.docx','Word details could not be read']],returned:true,actions:['View report','Save as Word','Save as PDF'],single:true});
         console.log('PASS: '+name+' unreadable report trace with filenames and reasons.');
         const previewReturn=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),preview=$('savedPreview');
