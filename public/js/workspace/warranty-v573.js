@@ -147,6 +147,11 @@ async function taWarrantyReadRecord(record){
 }
 /* Utility extracted: taWarrantyDays */
 /* Utility extracted: taWarrantyHealth */
+function taWarrantyReportOptions(){
+ const options=element('div',undefined,'nr-pdf-option ta-wt-options');
+ function check(label,checked){const wrap=element('label'),input=element('input');input.type='checkbox';input.defaultChecked=checked;input.checked=checked;wrap.append(input,element('span',label));options.append(wrap);return input;}
+ return {options,signature:check('Include saved signature',true),alsoPdf:check('Save as PDF',false)};
+}
 // Use the same validated image pipeline as Create Report, with a direct user-gesture picker.
 function taWarrantyPhotoSlot(key,valid,onMessage,onBusy=()=>{}){
  const label=element('div',undefined,'nr-photo'),input=element('input'),img=element('img'),add=element('button',undefined,'ta-wt-photo-add'),remove=element('button','Remove picture','small');
@@ -325,7 +330,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   const cards=nrPhotoCards(mode=>{if(!working&&!busy){layout.value=mode;paintPhotos();}},'pair');photoWrap.append(cards,pair,single);
   for(const key of ['before','after','single']){const slot=taWarrantyPhotoSlot(key,()=>valid()&&form.isConnected,message=>{msg.textContent=message;},()=>{if(form.isConnected){const loading=Object.values(photoInputs).some(p=>p.loading);preview.disabled=save.disabled=loading||working;}});(key==='single'?single:pair).append(slot.label);photoInputs[key]=slot;}
   function paintPhotos(){pair.hidden=layout.value==='single';single.hidden=layout.value!=='single';cards.paint(layout.value);}paintPhotos();
-  const options=element('div',undefined,'nr-pdf-option ta-wt-options');function check(label){const wrap=element('label'),input=element('input');input.type='checkbox';wrap.append(input,document.createTextNode(' '+label));options.append(wrap);return input;}const signature=check('Include saved signature'),alsoPdf=check('Save as PDF');
+  const {options,signature,alsoPdf}=taWarrantyReportOptions();
   const filenamePreview=element('div',undefined,'name-preview');const updateName=()=>{filenamePreview.textContent=inputs.subject.value.trim()&&validDate(date.value)?reportBase(data())+'.docx'+(alsoPdf.checked?' · '+reportBase(data())+'.pdf':''):'Filename will appear when report details are complete.';};subject.addEventListener('input',updateName);date.addEventListener('change',updateName);alsoPdf.addEventListener('change',updateName);
   const data=()=>({...profileFor(site),site,type:'TECHNICAL-REPORT',mode:'DAMAGED',location:row.location,equipmentCategory:row.equipment,subjectNaming:true,createdFromTemplate:true,...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()])),subject:inputs.subject.value.trim().toUpperCase()});
   const validate=()=>{const q=data();if(!validDate(q.date)||q.date>localDate()||(validDate(row.start)&&q.date<row.start)||!nameToken(q.subject,120)||!['Pending','Resolved'].includes(q.status))throw Error('Enter a valid service date, subject and status.');if(reportBase(q).length>225)throw Error('Shorten the report subject.');return q;};
