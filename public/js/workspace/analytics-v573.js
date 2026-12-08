@@ -119,9 +119,9 @@ async function taReadAnalyticsReport(r,owner,forWarranty=false){
   try{data=await pending;}finally{if(taReportIndexInflight.get(key)===pending)taReportIndexInflight.delete(key);}
  }
  if(owner!==taOwner())throw Error('Account changed.');
- const {fields,naming,equipmentCategory,dailyNoIssue,rawFields}=data;
+ const {fields,naming,equipmentCategory,dailyNoIssue,rawFields,warrantyLink}=data;
  if(!forWarranty&&!taAnalyticsNoIssue(fields.Status)&&!Object.hasOwn(fields,'Issue')&&!Object.hasOwn(fields,'Subject')&&!naming?.subject&&!naming?.equipmentIssue)throw Error('No issue or subject field recognized.');
- return {fields,naming,equipmentCategory,dailyNoIssue,...(forWarranty?{rawFields}:{})};
+ return {fields,naming,equipmentCategory,dailyNoIssue,warrantyLink,...(forWarranty?{rawFields}:{})};
 }
 function taAnalyticsExtractFields(paragraphs){
  const fields={},labels=[['Mode',/^mode\s*[:：]\s*(.*)$/i],['Date of Service',/^(?:date\s+of\s+service|service\s+date|date)\s*[:：]\s*(.*)$/i],['Daily Task',/^daily\s+tasks?\s*(?:[:：]\s*(.*)|$)/i],['Issue',/^(?:issues?(?:\/s)?|problem|concern)\s*(?:[:：]\s*(.*)|$)/i],['Subject',/^subject\s*(?:[:：]\s*(.*)|$)/i],['Location',/^location\s*(?:[:：]\s*(.*)|$)/i],['Action Taken',/^actions?\s+taken\s*(?:[:：]\s*(.*)|$)/i],['Status',/^status\s*(?:[:：]\s*(.*)|$)/i],['Causes',/^causes?\s*(?:[:：]\s*(.*)|$)/i],['Remarks',/^remarks?\s*(?:[:：]\s*(.*)|$)/i],['Recommendation',/^recommendations?\s*(?:[:：]\s*(.*)|$)/i]];
@@ -134,13 +134,17 @@ function taAnalyticsExtractFields(paragraphs){
  }
  return fields;
 }
+const TA_WARRANTY_LINK_PROP='TechAppWarrantyLinkV1';
+async function taReadWarrantyLink(zip){
+ try{const part=zip.file('docProps/custom.xml');if(!part)return null;const doc=xmlDoc(await part.async('string')),p=[...doc.getElementsByTagNameNS(CP_NS,'property')].find(x=>x.getAttribute('name')===TA_WARRANTY_LINK_PROP);if(!p)return null;const v=JSON.parse(p.textContent);return v&&typeof v.id==='string'&&v.id&&typeof v.site==='string'&&v.site?{id:v.id,site:v.site}:null;}catch{return null;}
+}
 async function taParseIndexedReport(r){
  const f=await r.handle.getFile();if(f.size>25*1024*1024)throw Error('Document exceeds reader limit.');const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml');if(!part)throw Error('Word document content unavailable.');const raw=await part.async('string');if(raw.length>8000000||/<!DOCTYPE/i.test(raw))throw Error('Unsupported Word document.');const xml=xmlDoc(raw),body=xml.getElementsByTagNameNS(WORD_NS,'body')[0];if(!body)throw Error('Word body unavailable.');
  const fields=taAnalyticsExtractFields([...body.getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText)),rawFields={...fields};
  // The established template parser takes precedence for fields it can read.
  try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(fields,g.field))fields[g.field]=value;}}catch{}
  const naming=await readReportNaming(zip),equipmentCategory=await taReadEquipmentCategory(zip),dailyNoIssue=await taReadDailyNoIssue(zip);
- return {fields,naming,equipmentCategory,dailyNoIssue,rawFields};
+ return {fields,naming,equipmentCategory,dailyNoIssue,rawFields,warrantyLink:await taReadWarrantyLink(zip)};
 }
 /* Utility extracted: taAnalyticsIssueText */
 function taAnalyticsLogicalRows(rows){
@@ -200,11 +204,11 @@ async function taAnalyticsCollect(rows,owner,valid,progress){
 function taPendingItems(items){return items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));}
 async function taAnalyticsScan(rows,owner,valid,progress,logical=taAnalyticsLogicalRows(rows),readReport=taReadAnalyticsReport){
  const items=[];let next=0,processed=0,lastProgress=0;
- async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',dailyNoIssue=false,reason='';
- try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await readReport(word,owner));}catch{reason='Word details could not be read';}
+ async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',dailyNoIssue=false,warrantyLink=null,reason='';
+ try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue,warrantyLink}=await readReport(word,owner));}catch{reason='Word details could not be read';}
  const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields)),issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
  const date=filenameReportDate(r.name)||serviceDateISO(String(fields['Date of Service']||''))||'';
- items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,remarks:fields.Remarks||'',recommendation:fields.Recommendation||'',equipmentCategory,mode:naming?.mode||'',equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
+ items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,remarks:fields.Remarks||'',recommendation:fields.Recommendation||'',equipmentCategory,warrantyLink,mode:naming?.mode||'',equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
  processed++;if(valid()&&progress&&(processed===logical.length||Date.now()-lastProgress>=100)){lastProgress=Date.now();progress.textContent='Reading reports… '+processed+' / '+logical.length;}
  }}
  await Promise.all(Array.from({length:Math.min(3,logical.length)},worker));return items.sort((a,b)=>b.date.localeCompare(a.date)||b.r.modified-a.r.modified);

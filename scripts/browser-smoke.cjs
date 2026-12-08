@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.79');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.80');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -886,24 +886,35 @@ const server=http.createServer((req,res)=>{
           return {order:history.map(x=>x.status),condition:taWarrantyCondition(history).condition,pending:taWarrantyCondition(get([w],[pending])).condition,ambiguous:get([w,{...w,id:'two'}],[pending]).length,alert:taSmartAlerts([defective],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),resolvedAlert:taSmartAlerts([defective,resolved],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),expiry:w.expiry};
         });
         assert.deepEqual(warrantyCondition,{order:['Resolved','Defective','Pending'],condition:'Operational',pending:'Under troubleshooting',ambiguous:0,alert:true,resolvedAlert:false,expiry:'2027-01-01'});
+        const embeddedWarrantyLink=await page.evaluate(async()=>{
+          const q={type:'TECHNICAL-REPORT',mode:'DAMAGED',site:'MCIA',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'GP60 fault',causes:'Fault',action:'Inspect',status:'Pending',remarks:'Awaiting parts',recommendation:'Monitor',subjectNaming:true};
+          const f=await nrBuild(q,{},q,null),zip=await JSZip.loadAsync(await f.arrayBuffer());await applyReportNamingToZip(zip,{id:'linked',site:'MCIA'},TA_WARRANTY_LINK_PROP);
+          const blob=await zip.generateAsync({type:'blob'}),r={site:'MCIA',name:'TR-2026-12-08-MCIA-T2-GP60.docx',handle:{getFile:async()=>blob}},parsed=await taParseIndexedReport(r),incident={r,type:'TECHNICAL-REPORT',verified:true,noIssue:false,date:q.date,location:q.location,issue:q.subject,status:q.status,mode:q.mode,equipmentCategory:q.equipmentCategory,warrantyLink:parsed.warrantyLink};
+          const row={id:'linked',equipment:'GP60',location:q.location,start:'2026-01-01'},other={...row,id:'other'};
+          const history=taWarrantyConditionHistory([row,other],[incident],'2026-12-08'),foreign=taWarrantyConditionHistory([row],[{...incident,warrantyLink:{id:'linked',site:'PANGLAO'}}],'2026-12-08');
+          return {link:parsed.warrantyLink,linked:history.get('linked').length,other:history.get('other').length,foreign:foreign.get('linked').length};
+        });
+        assert.deepEqual(embeddedWarrantyLink,{link:{id:'linked',site:'MCIA'},linked:1,other:0,foreign:0});
         const warrantyMenu=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dialog.dataset.view='warranty';
           let edit=0,deleted=0,viewed=0,locked=false,canView=true;
-          const button=taWarrantyActionButton('UPS',()=>locked,()=>edit++,()=>deleted++,()=>viewed++,()=>canView);host.append(button);
+          let created=0,history=0;const button=taWarrantyActionButton('UPS',()=>locked,()=>edit++,()=>deleted++,()=>viewed++,()=>canView,()=>created++,()=>history++);host.append(button);
           button.click();
           const menu=dialog.querySelector('.action-menu'),items=[...menu.querySelectorAll('[role="menuitem"]')];
-          const labels=items.map(b=>b.textContent),danger=items[2].classList.contains('danger'),icons=items.every(b=>!!b.querySelector('svg path')),shared=button.classList.contains('more-action'),alignment=items.map(b=>getComputedStyle(b).justifyContent),height=items.map(b=>Math.round(b.getBoundingClientRect().height));
+          const labels=items.map(b=>b.textContent),danger=items[4].classList.contains('danger'),icons=items.every(b=>!!b.querySelector('svg path')),shared=button.classList.contains('more-action'),alignment=items.map(b=>getComputedStyle(b).justifyContent),height=items.map(b=>Math.round(b.getBoundingClientRect().height));
           items[0].click();const viewClosed=!dialog.querySelector('.action-menu');
-          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[1].click();const editClosed=!dialog.querySelector('.action-menu');
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[1].click();
           button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[2].click();
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[3].click();const editClosed=!dialog.querySelector('.action-menu');
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[4].click();
           const deleteClosed=!dialog.querySelector('.action-menu');
           button.click();button.click();const toggleClosed=!dialog.querySelector('.action-menu');
           canView=false;button.click();const missingBlocked=dialog.querySelector('.action-menu [role="menuitem"]').disabled;closeActionMenu();
           locked=true;button.click();const blocked=[...dialog.querySelectorAll('.action-menu [role="menuitem"]')].every(b=>b.disabled);closeActionMenu();
-          dialog.close();return {labels,danger,icons,shared,alignment,height,edit,deleted,viewed,viewClosed,missingBlocked,editClosed,deleteClosed,toggleClosed,blocked};
+          dialog.close();return {labels,danger,icons,shared,alignment,height,edit,deleted,viewed,created,history,viewClosed,missingBlocked,editClosed,deleteClosed,toggleClosed,blocked};
         });
-        assert.deepEqual(warrantyMenu.labels,['View Word','Edit Warranty','Delete']);assert.ok(warrantyMenu.icons&&warrantyMenu.viewClosed&&warrantyMenu.missingBlocked);assert.equal(warrantyMenu.viewed,1);
-        assert.deepEqual(warrantyMenu.alignment,['flex-start','flex-start','flex-start']);
+        assert.deepEqual(warrantyMenu.labels,['View Word','Create Troubleshoot Report','Troubleshooting History','Edit Warranty','Delete']);assert.ok(warrantyMenu.icons&&warrantyMenu.viewClosed&&warrantyMenu.missingBlocked);assert.equal(warrantyMenu.viewed,1);assert.equal(warrantyMenu.created,1);assert.equal(warrantyMenu.history,1);
+        assert.deepEqual(warrantyMenu.alignment,['flex-start','flex-start','flex-start','flex-start','flex-start']);
         assert.ok(warrantyMenu.height.every(h=>h>0&&h<=56),'Compact warranty menu rows');
         assert.ok(warrantyMenu.danger&&warrantyMenu.shared&&warrantyMenu.editClosed&&warrantyMenu.deleteClosed&&warrantyMenu.toggleClosed&&warrantyMenu.blocked);
         assert.equal(warrantyMenu.edit,1);assert.equal(warrantyMenu.deleted,1);
