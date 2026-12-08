@@ -50,11 +50,12 @@ async function nrAutoDetails(provider){
  const subject=$('nrSubject').value.trim(),mode=$('nrMode').value,site=$('nrSite').value,serial=nrToken,n=nrActiveNaming();
  if(!subject)return;
  const ids=mode==='DAMAGED'?['nrAction','nrCauses','nrRecommendation']:['nrAction'],before=ids.map(id=>$(id).value),key=JSON.stringify([serial,site,mode,subject,n.location,provider]);
- if(key===nrDetailsLast||before.every(v=>v.trim()))return;
+ const replacing=before.every(v=>v.trim()),owner=taOwner(),storage=root;if(!owner||!storage){nrMessage('Connect Google before generating AI suggestions.',true);return;}
+ if(key===nrDetailsLast)return;
  const epoch=++nrDetailsEpoch,msg=$('nrDetailAiStatus'),label=provider==='groq'?'Groq AI':'Gemini AI';nrDetailsBusy=true;
- const current=()=>{const latest=nrActiveNaming();return epoch===nrDetailsEpoch&&serial===nrToken&&$('nrSite').value===site&&$('nrType').value==='TECHNICAL-REPORT'&&$('nrMode').value===mode&&$('nrSubject').value.trim()===subject&&latest.location===n.location&&!document.querySelector('[data-page="new-report"]').hidden;};
+ const current=()=>{const latest=nrActiveNaming();return owner===taOwner()&&storage===root&&epoch===nrDetailsEpoch&&serial===nrToken&&$('nrSite').value===site&&$('nrType').value==='TECHNICAL-REPORT'&&$('nrMode').value===mode&&$('nrSubject').value.trim()===subject&&latest.location===n.location&&!document.querySelector('[data-page="new-report"]').hidden;};
  try{
- if(!await techConfirm({title:'Generate with '+label+'?',name:subject,type:'Technical Report · '+site,variant:'ai',message:'Send the subject to '+label+' for technical report suggestions?',notes:['Do not submit confidential information. Free-tier quotas and provider data policies apply.',mode==='DAMAGED'?'Only blank Action Taken, Causes and Recommendation fields will be filled.':'Only the blank Action Taken field will be filled.','Review suggestions and verify actual work before saving.'],accept:'Generate suggestions',tone:'info'}))return;
+ if(!await techConfirm({title:(replacing?'Regenerate with ':'Generate with ')+label+'?',name:subject,type:'Technical Report · '+site,variant:'ai',message:'Send the subject to '+label+' for technical report suggestions?',notes:['Do not submit confidential information. Free-tier quotas and provider data policies apply.',replacing?'Existing '+(mode==='DAMAGED'?'Action Taken, Causes and Recommendation':'Action Taken')+' will be replaced only after successful generation.':mode==='DAMAGED'?'Only blank Action Taken, Causes and Recommendation fields will be filled.':'Only the blank Action Taken field will be filled.','Review suggestions and verify actual work before saving.'],accept:'Generate suggestions',tone:'info'}))return;
  if(!current()||nrWorking||busy||ids.some((id,i)=>$(id).value!==before[i]))return;
  nrDetailsLast=key;msg.textContent='Generating technical personnel draft with '+label+'…';
  if(typeof window.techGeneratePresetSuggestions!=='function')throw Error('AI connection unavailable.');
@@ -63,9 +64,10 @@ async function nrAutoDetails(provider){
  if(!current())return;
  const paragraph=v=>String(v||'').split(/\\r?\\n/).map(x=>x.replace(/^\\s*(?:[-•]|\\d+[.)])\\s*/,'').trim()).filter(Boolean).join(' ');
  const values=mode==='DAMAGED'?[paragraph(draft.action),paragraph(draft.remarks).replace(/^\s*(?:possible|potential|suspected|likely)\s+causes?\s*(?:(?:[—–-]\s*)?(?:verify|to be verified))?\s*[:—–-]\s*/i,'').replace(/^\s*(?:causes?|reason)\s*:\s*/i,'').trim(),paragraph(draft.recommendation)]:[paragraph(draft.action)];
- ids.forEach((id,i)=>{if(!before[i].trim()&&$(id).value===before[i])$(id).value=values[i];});
+ if(!values.every(v=>typeof v==='string'&&v.trim()))throw Error('Invalid AI response. Existing details are unchanged.');
+ ids.forEach((id,i)=>{if((replacing||!before[i].trim())&&$(id).value===before[i])$(id).value=values[i];});
  msg.textContent='AI draft generated. Verify actual work and causes before saving.';
- }catch(e){if(epoch===nrDetailsEpoch&&serial===nrToken){nrDetailsLast='';msg.textContent='AI draft unavailable: '+e.message;}}
+ }catch(e){if(epoch===nrDetailsEpoch&&serial===nrToken){nrDetailsLast='';msg.textContent=label+' draft unavailable: '+(e.message||'Request failed.')+' Existing details are unchanged.';techToast(msg.textContent,'error');}}
  finally{nrDetailsBusy=false;}
 }
 function nrRequireMode(){if($('nrType').value!=='TECHNICAL-REPORT'||nrModeValid())return true;nrModeIndicator(true);nrMessage('');techToast('Select a report mode.','error');(matchMedia('(max-width:760px)').matches?document.querySelector('#nrMobileModes button'):$('nrMode')).focus();return false;}

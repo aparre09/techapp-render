@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.62');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.63');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -348,6 +348,30 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
         assert.ok(Object.values(nonempty.search).flat().every(f=>f.count>0));
         console.log('PASS: '+name+' only nonempty confirmed report folders and search results, including PDF-only folders, deletion and new file visibility.');
+        const aiRegenerate=await page.evaluate(async()=>{
+          const old={root,owner:taOwner,confirm:techConfirm,generate:window.techGeneratePresetSuggestions,mode:$('nrMode').value,type:$('nrType').value,site:$('nrSite').value,subject:$('nrSubject').value,action:$('nrAction').value,causes:$('nrCauses').value,recommendation:$('nrRecommendation').value,epoch:nrDetailsEpoch,last:nrDetailsLast,siteOptions:[...$('nrSite').children],location:nrState.location};
+          const calls=[],confirmations=[];let accept=true,fail=false;
+          try{
+            root={};taOwner=()=> 'ai-regenerate-fixture';showPage('new-report');$('nrSite').replaceChildren(new Option('MCIA','MCIA'));$('nrSite').value='MCIA';$('nrType').value='TECHNICAL-REPORT';$('nrMode').value='DAMAGED';$('nrSubject').value='UPS FAULT';nrState.location='T2';
+            const inputs=['nrAction','nrCauses','nrRecommendation'],values=()=>inputs.map(id=>$(id).value),fill=arr=>inputs.forEach((id,i)=>$(id).value=arr[i]);
+            techConfirm=async opts=>{confirmations.push({title:opts.title,notes:opts.notes});return accept;};
+            window.techGeneratePresetSuggestions=async(context,provider)=>{calls.push(provider);if(fail)throw Error('Provider unavailable');return {action:provider+' action',remarks:provider+' causes',recommendation:provider+' recommendation'};};
+            fill(['Existing action','Existing causes','Existing recommendation']);await nrGenerateSubject('gemini');const gemini=values();
+            await nrGenerateSubject('groq');const groq=values();
+            accept=false;await nrGenerateSubject('gemini');const cancelled=values();
+            accept=true;fail=true;await nrGenerateSubject('gemini');const failed=values(),error=$('nrDetailAiStatus').textContent;
+            fail=false;fill(['Preserve action','','']);await nrGenerateSubject('groq');const partial=values();
+            return {calls,confirmations,gemini,groq,cancelled,failed,error,partial};
+          }finally{root=old.root;taOwner=old.owner;techConfirm=old.confirm;window.techGeneratePresetSuggestions=old.generate;$('nrSite').replaceChildren(...old.siteOptions);$('nrSite').value=old.site;$('nrType').value=old.type;$('nrMode').value=old.mode;$('nrSubject').value=old.subject;$('nrAction').value=old.action;$('nrCauses').value=old.causes;$('nrRecommendation').value=old.recommendation;nrState.location=old.location;nrDetailsEpoch=old.epoch;nrDetailsLast=old.last;showPage('saved');}
+        });
+        assert.deepEqual(aiRegenerate.calls,['gemini','groq','gemini','groq']);
+        assert.deepEqual(aiRegenerate.gemini,['gemini action','gemini causes','gemini recommendation']);
+        assert.deepEqual(aiRegenerate.groq,['groq action','groq causes','groq recommendation']);
+        assert.deepEqual(aiRegenerate.cancelled,aiRegenerate.groq);assert.deepEqual(aiRegenerate.failed,aiRegenerate.groq);
+        assert.match(aiRegenerate.error,/Provider unavailable/);assert.deepEqual(aiRegenerate.partial,['Preserve action','groq causes','groq recommendation']);
+        assert.match(aiRegenerate.confirmations[0].title,/Regenerate with Gemini/);assert.match(aiRegenerate.confirmations[0].notes.join(' '),/replaced only after successful generation/);
+        console.log('PASS: '+name+' both Technical Report AI providers regenerate populated fields with confirmation, preserve drafts on cancel and errors, and fill only blank fields when partially populated.');
+
 
 
 
