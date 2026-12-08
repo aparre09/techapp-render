@@ -8,7 +8,8 @@ function taDailySearchReset(){taClearLocatedFile();const q=$('dailyGlobalQuery')
 function taDailySearchOpenFolder(f,format='',target=null){
  if(cloudBrowseBlocked()||target?.pending)return;
  const query=$('dailyGlobalQuery').value;
- if(reportFilter==='WEEKLY-MONITORING'){if(!sites.includes(f.site))return;if(!target){openWeeklySiteFolder(f.site);return;}$('filter').value=f.site;folderSet('','',f.site,false);}
+ if(reportFilter==='TECHNICAL-REPORT'&&Object.hasOwn(f,'equipment')){resetReportFilters();folderEquipment=f.equipment;}
+ else if(reportFilter==='WEEKLY-MONITORING'){if(!sites.includes(f.site))return;if(!target){openWeeklySiteFolder(f.site);return;}$('filter').value=f.site;folderSet('','',f.site,false);}
  else folderSet(f.year||'',f.month||'',f.location||'',false);
  if(['Word','PDF','Excel'].includes(format))categoryFilter=format;
  if(target){taLocatedFile={path:target.path,site:target.site,type:reportFilter,id:target.handle?.id,owner:taOwner()};const q=$('dailyGlobalQuery');q.value=query;q.dataset.dismissed='true';q.dataset.searchMode='suggest';}
@@ -26,7 +27,8 @@ function taReportSearchFolders(key,site,rows,currentYear){
   }
   if(rows.some(r=>!filenameReportDate(r.name)))add('Date review',{year:'review'});
  }else if(key==='TECHNICAL-REPORT'){
-  const locations=siteLocationFolders(site),groups=new Map();
+  if(folderEquipment!==null&&taVirtualEquipment?.ready){for(const [equipment,matching] of taVirtualGroups(rows))folders.push({name:taVirtualLabel(equipment),equipment,count:countLogicalReports(matching),match:taVirtualLabel(equipment),detail:'Equipment categories'});}
+   const locations=siteLocationFolders(site),groups=new Map();
   for(const r of rows){const loc=technicalLocationKey(r,locations),date=filenameReportDate(r.name),year=date?date.slice(0,4):'review',month=date?date.slice(5,7):'';let g=groups.get(loc);if(!g){g={all:[],years:new Map(),months:new Map()};groups.set(loc,g);}g.all.push(r);if(!g.years.has(year))g.years.set(year,[]);g.years.get(year).push(r);if(date){const k=year+'-'+month;if(!g.months.has(k))g.months.set(k,[]);g.months.get(k).push(r);}}
   if(groups.has('review')||!locations.length)locations.push({key:'review',label:'Location review'});
   const push=(name,scope,matching,match=name,detail='')=>{if(matching.length)folders.push({name,...scope,count:countLogicalReports(matching),match,detail});};
@@ -49,7 +51,7 @@ function taReportSearchFileFolder(key,r,registeredLocations=null){
  if(key==='WEEKLY-MONITORING')return {site:r.site,detail:r.site};
  if(key==='TECHNICAL-REPORT'){
   const locations=registeredLocations||siteLocationFolders(r.site),location=technicalLocationKey(r,locations),label=location==='review'?'Location review':locations.find(x=>x.key===location)?.label||location;
-  const month=date?date.slice(5,7):'';return {location,year,month,detail:label+' / '+(date?year+' / '+reportMonthName(month)+' '+year:'Date review')};
+  const month=date?date.slice(5,7):'',equipment=folderEquipment!==null?taVirtualRowCategory(r):null;if(equipment)return {equipment,location,year,month,detail:taVirtualLabel(equipment)+' / '+label+' / '+(date?year+' / '+reportMonthName(month)+' '+year:'Date review')};return {location,year,month,detail:label+' / '+(date?year+' / '+reportMonthName(month)+' '+year:'Date review')};
  }
  const month=date?date.slice(5,7):'';
  return {year,month,detail:date?year+' / '+reportMonthName(month)+' '+year:'Date review'};
@@ -108,7 +110,7 @@ function renderDailyGlobalSearch(){
  if(count>shownFolders.length+shownFiles.length){const more=element('button',full?'Show more results':'View all '+count+' results','ta-daily-more');more.type='button';more.onclick=()=>{const top=panel.scrollTop;q.dataset.searchMode='full';q.dataset.dismissed='false';q.dataset.limit=String(full?limit+80:80);renderDailyGlobalSearch();panel.scrollTop=full?top:0;};list.append(more);}
 }
 
-function resetReportFilters(){taDailySearchReset();folderYear=folderMonth=folderLocation='';reportSelectionReset();$('search').value='';$('yearFilter').value='';$('monthFilter').value='';$('sortFiles').value='newest';categoryFilter=reportFilter==='WEEKLY-MONITORING'?'Excel':'Word';}
+function resetReportFilters(){taDailySearchReset();folderEquipment=null;folderYear=folderMonth=folderLocation='';reportSelectionReset();$('search').value='';$('yearFilter').value='';$('monthFilter').value='';$('sortFiles').value='newest';categoryFilter=reportFilter==='WEEKLY-MONITORING'?'Excel':'Word';}
 function selectLibrarySite(site){reportFilter='';$('filter').value=site;resetReportFilters();renderLibrary();}
 function syncReportPopup(){const d=$('reportDialog'),show=!!reportFilter&&sites.includes($('filter').value)&&!d.closest('.page').hidden;if(show&&!d.open){d.showModal();$('reportFileTitle').focus({preventScroll:true});}else if(!show&&d.open){closeActionMenu();d.close();}}
 /* Utility extracted: filenameReportDate */
@@ -127,14 +129,41 @@ function technicalLocationKey(r,registeredLocations=null){
  const matches=(registeredLocations||siteLocationFolders(r.site)).filter(x=>remainder===x.key||remainder.startsWith(x.key+'-')).sort((a,b)=>b.key.length-a.key.length);
  return matches[0]?.key||'review';
 }
+
+ // Virtual equipment folders: original report paths and documents never change.
+ const taVirtualReview='review',taVirtualUnclassified='unclassified';
+ function taVirtualCategoryKey(value){const name=String(value||'').trim().toUpperCase();return name&&name!=='UNCLASSIFIED'?'category:'+name:taVirtualUnclassified;}
+ function taVirtualLabel(key){return key===taVirtualReview?'Needs review':key===taVirtualUnclassified?'Unclassified':String(key||'').replace(/^category:/,'');}
+ function taVirtualSignature(rows,owner,site){return JSON.stringify([owner,site,rows.map(r=>[r.path,r.name,taReportIndexRevision(r)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);}
+ async function taVirtualClassify(rows,owner,read=taReadAnalyticsReport,alive=()=>owner===taOwner()){
+  const map=new Map(),logical=taAnalyticsLogicalRows(rows);let next=0,failed=0;
+  async function scan(){while(alive()&&next<logical.length){const {files}=logical[next++],word=files.find(r=>/\.docx$/i.test(r.name));let key=taVirtualReview;
+   if(word){try{const value=await read(word,owner,true);key=taVirtualCategoryKey(value.equipmentCategory);}catch{failed++;}}
+   if(!alive())return;for(const r of files)map.set(r.path,{key,revision:taReportIndexRevision(r)});
+  }}
+  await Promise.all(Array.from({length:Math.min(4,logical.length)},scan));return {map,failed};
+ }
+ function taVirtualRowCategory(r){const state=taVirtualEquipment;if(!state||state.owner!==taOwner()||state.site!==r.site||!state.ready)return null;const entry=state.map.get(r.path);return entry&&entry.revision===taReportIndexRevision(r)?entry.key:null;}
+ function taVirtualSet(category=''){resetReportFilters();folderEquipment=category;if(category)taFolderNoticeClearScope($('filter').value,reportFilter,folderScope());renderLibrary();$('reportFileTitle').focus({preventScroll:true});}
+ function taVirtualEnsure(site,rows){
+  const owner=taOwner();if(!owner)return null;const signature=taVirtualSignature(rows,owner,site);
+  if(taVirtualEquipment?.signature===signature)return taVirtualEquipment;
+  const state={owner,site,signature,ready:false,map:new Map(),failed:0};taVirtualEquipment=state;
+  const alive=()=>taVirtualEquipment===state&&owner===taOwner();
+  void taVirtualClassify(rows,owner,taReadAnalyticsReport,alive).then(result=>{if(!alive())return;Object.assign(state,result,{ready:true});if(reportFilter==='TECHNICAL-REPORT'&&folderEquipment!==null&&$('filter').value===site)renderLibrary();}).catch(()=>{if(!alive())return;state.ready=true;state.error=true;if(reportFilter==='TECHNICAL-REPORT'&&folderEquipment!==null&&$('filter').value===site)renderLibrary();});
+  return state;
+ }
+ function taVirtualGroups(rows){const groups=new Map();for(const r of rows){const key=taVirtualRowCategory(r);if(!key)continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}return [...groups].sort(([a],[b])=>{const rank=k=>k.startsWith('category:')?0:k===taVirtualUnclassified?1:2;return rank(a)-rank(b)||taVirtualLabel(a).localeCompare(taVirtualLabel(b),undefined,{numeric:true});});}
+ function taVirtualRetry(){taVirtualEquipment=null;renderLibrary();}
+
 function calendarFolderType(key=reportFilter){return key==='DAILY-REPORT'||key==='PMS';}
 function folderScopedType(key=reportFilter){return calendarFolderType(key)||['TECHNICAL-REPORT','WEEKLY-MONITORING'].includes(key);}
-function folderLeaf(key=reportFilter){return calendarFolderType(key)?(folderYear==='review'||!!(folderYear&&folderMonth)):key==='TECHNICAL-REPORT'?!!(folderLocation&&(folderYear==='review'||(folderYear&&folderMonth))):key==='WEEKLY-MONITORING'?!!folderLocation&&folderLocation===$('filter').value&&sites.includes(folderLocation):true;}
-function folderScope(key=reportFilter){return calendarFolderType(key)?{key,year:folderYear,month:folderMonth}:key==='TECHNICAL-REPORT'?{key,location:folderLocation,year:folderYear,month:folderMonth}:key==='WEEKLY-MONITORING'?{key,site:folderLocation}:null;}
+function folderLeaf(key=reportFilter){return calendarFolderType(key)?(folderYear==='review'||!!(folderYear&&folderMonth)):key==='TECHNICAL-REPORT'?(folderEquipment!==null?!!folderEquipment:!!(folderLocation&&(folderYear==='review'||(folderYear&&folderMonth)))):key==='WEEKLY-MONITORING'?!!folderLocation&&folderLocation===$('filter').value&&sites.includes(folderLocation):true;}
+function folderScope(key=reportFilter){return calendarFolderType(key)?{key,year:folderYear,month:folderMonth}:key==='TECHNICAL-REPORT'?(folderEquipment!==null?{key,equipment:folderEquipment}:{key,location:folderLocation,year:folderYear,month:folderMonth}):key==='WEEKLY-MONITORING'?{key,site:folderLocation}:null;}
 function folderMatches(r,scope){
  if(!scope)return true;
  if(scope.key==='WEEKLY-MONITORING')return r.site===scope.site&&savedReportType(r)==='WEEKLY-MONITORING'&&['Excel','PDF'].includes(fileFormat(r.name));
- if(scope.key==='TECHNICAL-REPORT'){const d=filenameReportDate(r.name);return technicalLocationKey(r)===scope.location&&(!scope.year||(scope.year==='review'?!d:d.slice(0,4)===scope.year))&&(!scope.month||d.slice(5,7)===scope.month);}
+ if(scope.key==='TECHNICAL-REPORT'){if(Object.hasOwn(scope,'equipment')){const category=taVirtualRowCategory(r);return savedReportType(r)==='TECHNICAL-REPORT'&&!r.pending&&!!category&&(!scope.equipment||category===scope.equipment);}const d=filenameReportDate(r.name);return technicalLocationKey(r)===scope.location&&(!scope.year||(scope.year==='review'?!d:d.slice(0,4)===scope.year))&&(!scope.month||d.slice(5,7)===scope.month);}
  const d=filenameReportDate(r.name);return scope.year==='review'?!d:!!d&&(!scope.year||d.slice(0,4)===scope.year)&&(!scope.month||d.slice(5,7)===scope.month);
 }
 function folderSet(year='',month='',location='',render=true){resetReportFilters();folderYear=year;folderMonth=month;folderLocation=location;if(render){if(reportFilter&&folderLeaf())taFolderNoticeClearScope($('filter').value,reportFilter,folderScope());renderLibrary();$('reportFileTitle').focus({preventScroll:true});}}
@@ -164,7 +193,7 @@ function renderExplorerTree(inFolder,rows){
  const showTree=active&&!document.documentElement.classList.contains('ta-mobile-installed');
  tree.hidden=!showTree;if(!showTree){list.replaceChildren();tree.dataset.technicalScope='';collapse();return;}
  const identity=key+'|'+(key==='WEEKLY-MONITORING'?'all':site);if(tree.dataset.identity!==identity){tree.dataset.identity=identity;collapse();}
- const rootOnly=!folderLocation&&!folderYear;
+ const rootOnly=!folderLocation&&!folderYear&&folderEquipment===null;
  const previousScope=tree.dataset.technicalScope||'';tree.dataset.technicalScope=rootOnly?'root':'location';
  if(rootOnly)collapse();else if(previousScope==='root'&&matchMedia('(max-width:760px)').matches){tree.dataset.expanded='true';toggle.setAttribute('aria-expanded','true');toggle.firstElementChild.textContent='▾';}
  const top=$('taExplorerNodes').scrollTop;list.replaceChildren();
@@ -183,6 +212,8 @@ function renderExplorerTree(inFolder,rows){
   if(folderLocation)node(folderLocation,1,true,false,false,()=>openWeeklySiteFolder(folderLocation));
  }else if(calendarFolderType(key)){
   yearPath('',1);
+ }else if(key==='TECHNICAL-REPORT'&&folderEquipment!==null){
+  node('Equipment categories',1,!folderEquipment,true,!!folderEquipment,()=>taVirtualSet());if(folderEquipment)node(taVirtualLabel(folderEquipment),2,true,false,false,()=>taVirtualSet(folderEquipment));
  }else if(key==='TECHNICAL-REPORT'){
   const loc=folderLocation,label=loc==='review'?'Location review':siteLocationFolders(site).find(x=>x.key===loc)?.label||loc;
   node(label,1,!folderYear,true,!!folderYear,()=>folderSet('','',loc));
@@ -193,9 +224,25 @@ function renderExplorerTree(inFolder,rows){
 function renderReportFolders(inFolder,rows){
  const active=inFolder&&folderScopedType(),leaf=active&&folderLeaf(),browser=$('reportFolders'),grid=$('folderNavGrid'),daily=calendarFolderType(),site=$('filter').value;
  $('reportDialog').classList.toggle('folder-browse',active&&!leaf);$('reportDialog').classList.toggle('daily-date-folders',active&&daily);
- browser.hidden=!active||leaf;$('siteFiles').hidden=!inFolder||(active&&!leaf);$('folderUp').hidden=!active||!(folderYear||folderLocation);$('reportSelectToggle').hidden=active&&!leaf;
+ browser.hidden=!active||leaf;$('siteFiles').hidden=!inFolder||(active&&!leaf);$('folderUp').hidden=!active||!(folderYear||folderLocation||folderEquipment!==null);$('reportSelectToggle').hidden=active&&!leaf;
  $('folderTrailLabel').textContent='Report library';
+ const viewButton=$('taEquipmentFolders');viewButton.hidden=true;
  if(!active)return;
+ if(reportFilter==='TECHNICAL-REPORT'){
+  if(folderEquipment===null&&!folderLocation&&!folderYear){viewButton.hidden=false;viewButton.textContent='Equipment categories';viewButton.onclick=()=>{if(!cloudBrowseBlocked())taVirtualSet();};}
+  if(folderEquipment!==null){
+   const confirmed=taReportFolderFiles(reportFilter,rows),state=taVirtualEnsure(site,confirmed),label=taVirtualLabel(folderEquipment);
+   $('folderTrailLabel').textContent='Technical Report › Equipment categories'+(leaf?' › '+label:'');$('reportFileTitle').textContent=leaf?label+' · Technical reports':'Equipment category folders';
+   if(leaf)return;
+   grid.replaceChildren();$('folderNavHeading').textContent='Equipment categories';$('folderNavHint').textContent='Virtual folders — original reports stay in their existing locations.';
+   if(!state?.ready){$('folderNavCount').textContent='';grid.append(element('div','Loading saved equipment categories…','ta-daily-empty'));return;}
+   const groups=taVirtualGroups(confirmed);$('folderNavCount').textContent=groups.length+' folder'+(groups.length===1?'':'s');
+   for(const [category,matching] of groups){const wrap=element('div',undefined,'daily-folder-card'),scope={key:reportFilter,equipment:category},open=folderTile(taVirtualLabel(category),category===taVirtualReview?'Unreadable or missing Word copy':category===taVirtualUnclassified?'No saved equipment category':'Technical reports',countLogicalReports(matching),()=>taVirtualSet(category),matching,false);const menu=moreButton('Options for '+taVirtualLabel(category),()=>categoryMenu(menu,site,scope.key,scope,{folderTile:true,name:taVirtualLabel(category),downloadOnly:true}));wrap.append(open,menu);grid.append(wrap);}
+   if(!groups.length)grid.append(element('div',state.error?'Could not read equipment categories.':'No saved technical reports yet.','ta-daily-empty'));
+   if(state.error||state.failed){const retry=element('button','Retry unread reports','small');retry.type='button';retry.onclick=taVirtualRetry;grid.append(retry);}
+   return;
+  }
+ }
  if(reportFilter==='WEEKLY-MONITORING'){
   $('reportFolderSite').textContent=leaf?site:'All sites';$('folderTrailLabel').textContent='Weekly Monitoring'+(leaf?' › '+site:'');$('reportFileTitle').textContent=leaf?site+' · Weekly Monitoring':'Weekly Monitoring folders';$('folderUp').hidden=!leaf;
   if(leaf)return;
@@ -506,4 +553,4 @@ renderReportFolders(inFolder,typeRows);renderExplorerTree(inFolder,typeRows);con
 reportDateFilters(folderRows);
 const cards=$('categoryCards');cards.replaceChildren();for(const key of Object.keys(reportTypes)){const b=element('button',undefined,'category-card');b.type='button';b.dataset.reportType=key;b.setAttribute('aria-label','Open '+reportTypes[key]+' files');b.setAttribute('aria-haspopup','dialog');const icon=reportTypeFolderIcon(key);const reportRows=all.filter(r=>savedReportType(r)===key&&fileFormat(r.name)!=='Other'),count=countLogicalReports(reportRows);b.append(icon,element('strong',reportTypes[key]),element('span',count+' report'+(count===1?'':'s')));b.append(element('span','Browse files →','category-open'));b.title='Open '+reportTypes[key]+' files';b.onclick=()=>openReportFolder(key);const wrapper=element('div',undefined,'category-shell');wrapper.dataset.reportType=key;const settings=moreButton('Settings for '+reportTypes[key],()=>categoryMenu(settings,site,key));wrapper.append(b,settings);cards.append(wrapper);}taFolderNoticeObserve();
 const tabs=$('categoryTabs');tabs.replaceChildren();tabs.parentElement.hidden=false;const weekly=reportFilter==='WEEKLY-MONITORING',formats=weekly?['Excel','PDF']:['Word','PDF'];if(!formats.includes(categoryFilter)){reportSelectionReset();categoryFilter=formats[0];}for(const format of formats){const tab=element('button');if(format!=='Legacy')tab.append(documentGlyph(format));tab.append(element('span',format==='Legacy'?'Previous documents':format));tab.type='button';tab.setAttribute('aria-pressed',String(categoryFilter===format));tab.onclick=()=>{if(categoryFilter!==format){reportSelectionReset();taClearLocatedFile();}categoryFilter=format;renderLibrary();};tabs.append(tab);}
-const host=$('library');host.replaceChildren();const showUpdated=inFolder;$('updatedHeader').hidden=!showUpdated;$('reportDialog').classList.toggle('has-updated',showUpdated);const rows=filtered(),searchLocations=reportFilter==='TECHNICAL-REPORT'?siteLocationFolders(site):null;if(reportSelection){const fresh=new Map(library.map(r=>[r.path,r]));for(const [path,r] of reportSelected){const current=fresh.get(path);if(!current||fileFormat(current.name)!==categoryFilter||current.handle.id!==r.handle.id||current.handle.modified!==r.handle.modified)reportSelected.delete(path);}reportBulkControls(rows.filter(r=>!r.pending));}else reportBulkControls([]);$('total').textContent=rows.length+(' '+categoryFilter)+' file'+(rows.length===1?'':'s')+(reportFilter?' · '+reportTypes[reportFilter]:'');$('emptyWrap').classList.toggle('hidden',!!rows.length);$('empty').textContent=folderRows.length?'No '+(categoryFilter+' ')+'files match your filters.':'No reports saved in this folder yet.';for(const r of rows){const tr=element('tr'),nameCell=element('td'),fileRow=element('div',undefined,'table-file');if(r.pending)tr.classList.add('ta-pending-row');const fileLink=element('button',r.name,'file-preview-link');fileLink.type='button';fileLink.title='Preview '+r.name;fileLink.setAttribute('aria-label','Preview '+r.name);fileLink.onclick=()=>{closeActionMenu();showSavedPreview(r);};if(r.pending){fileLink.disabled=true;fileLink.title='Waiting for shared storage confirmation';fileLink.setAttribute('aria-label',r.name+' — saving');}if(reportSelection&&!r.pending){const check=element('input');check.type='checkbox';check.className='report-select-check';check.checked=reportSelected.has(r.path);check.disabled=busy;check.setAttribute('aria-label','Select '+r.name);check.onchange=()=>reportBulkSet(r,check.checked);fileRow.append(check);}fileRow.append(fileBadge(r.name),fileLink);if(inFolder&&!reportSelection){tr.dataset.searchMatch=taDailySearchNormalize(r.name);tr.dataset.searchFolder=taDailySearchNormalize(taReportSearchFileFolder(reportFilter,r,searchLocations).detail);if(taIsLocatedFile(r)){tr.classList.add('ta-located-file');fileRow.append(taLocatedCheck());}}nameCell.append(fileRow);tr.append(nameCell,element('td',fileFormat(r.name)),folderDateCell(r),element('td',r.site));if(showUpdated)tr.append(updatedCell(r));const td=element('td'),actions=element('div',undefined,'file-actions');if(r.pending)actions.append(element('span','Saving…','ta-pending-label'));else{const more=moreButton('Actions for '+r.name,()=>fileMenu(more,r));actions.append(more);}td.append(actions);tr.append(td);host.append(tr);}buttons();syncReportPopup();renderDailyGlobalSearch();}
+const host=$('library');host.replaceChildren();const showUpdated=inFolder;$('updatedHeader').hidden=!showUpdated;$('reportDialog').classList.toggle('has-updated',showUpdated);const rows=filtered(),searchLocations=reportFilter==='TECHNICAL-REPORT'?siteLocationFolders(site):null;if(reportSelection){const fresh=new Map(library.map(r=>[r.path,r]));for(const [path,r] of reportSelected){const current=fresh.get(path);if(!current||fileFormat(current.name)!==categoryFilter||current.handle.id!==r.handle.id||current.handle.modified!==r.handle.modified)reportSelected.delete(path);}reportBulkControls(rows.filter(r=>!r.pending));}else reportBulkControls([]);$('total').textContent=rows.length+(' '+categoryFilter)+' file'+(rows.length===1?'':'s')+(reportFilter?' · '+reportTypes[reportFilter]:'');$('emptyWrap').classList.toggle('hidden',!!rows.length);$('empty').textContent=reportFilter==='TECHNICAL-REPORT'&&folderEquipment!==null&&!taVirtualEquipment?.ready?'Loading saved equipment categories…':folderRows.length?'No '+(categoryFilter+' ')+'files match your filters.':'No reports saved in this folder yet.';for(const r of rows){const tr=element('tr'),nameCell=element('td'),fileRow=element('div',undefined,'table-file');if(r.pending)tr.classList.add('ta-pending-row');const fileLink=element('button',r.name,'file-preview-link');fileLink.type='button';fileLink.title='Preview '+r.name;fileLink.setAttribute('aria-label','Preview '+r.name);fileLink.onclick=()=>{closeActionMenu();showSavedPreview(r);};if(r.pending){fileLink.disabled=true;fileLink.title='Waiting for shared storage confirmation';fileLink.setAttribute('aria-label',r.name+' — saving');}if(reportSelection&&!r.pending){const check=element('input');check.type='checkbox';check.className='report-select-check';check.checked=reportSelected.has(r.path);check.disabled=busy;check.setAttribute('aria-label','Select '+r.name);check.onchange=()=>reportBulkSet(r,check.checked);fileRow.append(check);}fileRow.append(fileBadge(r.name),fileLink);if(inFolder&&!reportSelection){tr.dataset.searchMatch=taDailySearchNormalize(r.name);tr.dataset.searchFolder=taDailySearchNormalize(taReportSearchFileFolder(reportFilter,r,searchLocations).detail);if(taIsLocatedFile(r)){tr.classList.add('ta-located-file');fileRow.append(taLocatedCheck());}}nameCell.append(fileRow);tr.append(nameCell,element('td',fileFormat(r.name)),folderDateCell(r),element('td',r.site));if(showUpdated)tr.append(updatedCell(r));const td=element('td'),actions=element('div',undefined,'file-actions');if(r.pending)actions.append(element('span','Saving…','ta-pending-label'));else{const more=moreButton('Actions for '+r.name,()=>fileMenu(more,r));actions.append(more);}td.append(actions);tr.append(td);host.append(tr);}buttons();syncReportPopup();renderDailyGlobalSearch();}
