@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.67');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.68');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -498,6 +498,10 @@ const server=http.createServer((req,res)=>{
             shell.inert=false;page.hidden=false;tech.hidden=false;daily.hidden=true;
             const sameField=location.parentElement===$('nrDateField')&&date.nextElementSibling===location;
             const visible=getComputedStyle(location).display!=='none';
+            const wide=matchMedia('(min-width:981px)').matches&&!document.documentElement.classList.contains('ta-mobile-installed');
+            const dateStyle=getComputedStyle($('nrDateField')),locationStyle=getComputedStyle(location);
+            const aligned=wide?dateStyle.display==='grid'&&dateStyle.gridTemplateColumns.split(/\s+/).length===2&&locationStyle.gridColumnStart==='2'&&parseFloat(locationStyle.marginTop)===0:parseFloat(locationStyle.marginTop)===8;
+
             const headingText=heading.textContent;
             const card=tech.querySelector('.nr-incident-details'),fields=card.querySelector('.nr-incident-fields');
             const ids=['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks'];
@@ -514,11 +518,11 @@ const server=http.createServer((req,res)=>{
             tech.hidden=true;daily.hidden=false;
             const otherHidden=getComputedStyle(location).display==='none';
             const dailyLocation=daily.contains($('ndLocationHost'));
-            return {sameField,visible,headingText,actions,gap,otherHidden,dailyLocation,combined,order,separatePictures,subjectFirst,unique,causesHidden,causesVisible};
+            return {sameField,visible,aligned,headingText,actions,gap,otherHidden,dailyLocation,combined,order,separatePictures,subjectFirst,unique,causesHidden,causesVisible};
           }finally{page.hidden=saved.page;tech.hidden=saved.tech;daily.hidden=saved.daily;shell.inert=saved.inert;}
         });
         assert.equal(technicalIncident.headingText,'Incident Details');
-        assert.ok(technicalIncident.sameField&&technicalIncident.visible&&technicalIncident.actions&&technicalIncident.otherHidden&&technicalIncident.dailyLocation);
+        assert.ok(technicalIncident.sameField&&technicalIncident.visible&&technicalIncident.aligned&&technicalIncident.actions&&technicalIncident.otherHidden&&technicalIncident.dailyLocation);
         assert.ok(technicalIncident.gap<=10,'Incident Details spacing must be compact');
         assert.deepEqual(technicalIncident.order,['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks']);
         assert.ok(technicalIncident.combined&&technicalIncident.separatePictures&&technicalIncident.subjectFirst&&technicalIncident.unique&&technicalIncident.causesHidden&&technicalIncident.causesVisible,'Unified incident fields, conditional Causes and separate pictures');
