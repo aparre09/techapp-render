@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.44');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.45');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1012,6 +1012,7 @@ const server=http.createServer((req,res)=>{
           if(!host.textContent.includes('Age since service'))throw new Error('Individual issue age must remain available');
           const list=()=>[...host.querySelectorAll('.ta-p7-item')],visible=el=>getComputedStyle(el).display!=='none';
           const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
+          const cards=[...host.querySelectorAll('.ta-p7-stat')],labels=cards.map(c=>c.querySelector('small')),values=cards.map(c=>c.querySelector('strong')),spread=els=>Math.max(...els.map(e=>e.getBoundingClientRect().top))-Math.min(...els.map(e=>e.getBoundingClientRect().top));const aligned=spread(labels)<1&&spread(values)<1&&new Set(labels.map(e=>getComputedStyle(e).fontWeight)).size===1;
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const menu=$('taPendingHeaderMenu'),footer=host.querySelector('.ta-p7-commands');
@@ -1027,10 +1028,10 @@ const server=http.createServer((req,res)=>{
           const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),overview=title.querySelector('button.ta-wc-overview-button');
           const header=title.textContent,siteHidden=subtitle.textContent==='',duplicateHeading=!!host.querySelector('.ta-p7-heading');
           overview.click();const reset=list().length;
-          dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
+          dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
         assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'View report',hasEdit:false,containsNav:false,buttons:['View report'],items:['Edit Status','Edit Word']});
-        assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);
+        assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);assert.equal(pendingLayout.aligned,true);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
