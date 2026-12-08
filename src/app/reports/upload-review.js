@@ -550,18 +550,130 @@ async function upPictureDraft(original,removed,adjustments=new Map(),identities=
  return {file:new File([blob],original.name,{type:DOCX_MIME})};
 }
 
+// Direct picture editor. Unique PNG metadata exists only in a temporary preview package.
+// Relationship-level tagging avoids guessing the picture index from DOM order or duplicate images.
+function upDirectTagPng(bytes,index){
+ const payload=new TextEncoder().encode('TechAppPreview\0'+String(index)),chunk=new Uint8Array(12+payload.length),view=new DataView(chunk.buffer);
+ view.setUint32(0,payload.length);chunk.set([116,69,88,116],4);chunk.set(payload,8);
+ let crc=0xffffffff;for(const value of chunk.subarray(4,8+payload.length)){crc^=value;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+ view.setUint32(8+payload.length,(crc^0xffffffff)>>>0);
+ const end=bytes.length-12;if(end<8||String.fromCharCode(...bytes.subarray(end+4,end+8))!=='IEND')throw Error('Invalid preview PNG.');
+ const tagged=new Uint8Array(bytes.length+chunk.length);tagged.set(bytes.subarray(0,end));tagged.set(chunk,end);tagged.set(bytes.subarray(end),end+chunk.length);return tagged;
+}
+async function upDirectPreviewPng(blob,index){
+ const url=URL.createObjectURL(blob);try{const image=new Image();image.src=url;await image.decode();const w=image.naturalWidth,h=image.naturalHeight;if(!w||!h||w*h>50000000)throw Error('Image dimensions exceed preview limits.');
+ const scale=Math.min(1,2048/Math.max(w,h)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));const ctx=canvas.getContext('2d');if(!ctx)throw Error('Preview canvas unavailable.');ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!png)throw Error('Picture preview unavailable.');return upDirectTagPng(new Uint8Array(await png.arrayBuffer()),index);
+ }finally{URL.revokeObjectURL(url);}
+}
+async function upDirectPreviewFile(s,f){
+ const state=s.uploadPictures,byPayload=new Map();if(!s.pictureOnly||!state?.direct?.size)return {file:f,byPayload};
+ const zip=await JSZip.loadAsync(await f.arrayBuffer()),part=zip.file('word/document.xml'),relPart=zip.file('word/_rels/document.xml.rels'),ctPart=zip.file('[Content_Types].xml');if(!part||!relPart||!ctPart)return {file:f,byPayload};
+ const xml=xmlDoc(await part.async('string')),rels=xmlDoc(await relPart.async('string')),ct=xmlDoc(await ctPart.async('string')),targets=upPictureTargets(xml),indices=state.identities.map((_,i)=>i).filter(i=>!state.removed.has(i));
+ if(targets.length!==indices.length)return {file:f,byPayload};
+ const relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
+ const nameOf=target=>(target.node.getElementsByTagNameNS(UP_WP_NS,'docPr')[0]?.getAttribute('name')||'').replace(UP_SIZE_SUFFIX,'');
+ for(const [i,target] of targets.entries()){
+  const index=indices[i],item=state.direct.get(index);if(!item)continue;
+  const originalName=state.identities[index].slice(state.identities[index].indexOf('|')+1).replace(UP_SIZE_SUFFIX,'');
+  if(nameOf(target)!==originalName&&!(originalName===''&&nameOf(target)==='Picture'))continue;
+  if(!state.adjustments.has(index)&&!state.normalize.has(index)&&target.id!==item.originalId)continue;
+  const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
+  const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
+  const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)continue;
+  let bytes;try{bytes=await upDirectPreviewPng(new Blob([await media.async('uint8array')],{type:mime}),index);}catch(e){continue;}
+  let n=0,rid,filename;do{rid='rIdTechAppDirect'+index+'x'+n;filename='media/techapp-direct-preview-'+index+'-'+n+'.png';n++;}while(relations.has(rid)||zip.file('word/'+filename));
+  const next=rel.cloneNode(true);next.setAttribute('Id',rid);next.setAttribute('Target',filename);rels.documentElement.append(next);relations.set(rid,next);
+  if(target.pic.hasAttributeNS(NR_OFFREL,'embed'))target.pic.setAttributeNS(NR_OFFREL,'r:embed',rid);
+  else if(target.pic.hasAttributeNS(NR_OFFREL,'id'))target.pic.setAttributeNS(NR_OFFREL,'r:id',rid);
+  else if(target.pic.hasAttributeNS('urn:schemas-microsoft-com:office:office','relid'))target.pic.setAttributeNS('urn:schemas-microsoft-com:office:office','o:relid',rid);
+  else{next.remove();continue;}
+  zip.file('word/'+filename,bytes);byPayload.set(await zip.file('word/'+filename).async('base64'),index);
+ }
+ if(!byPayload.size)return {file:f,byPayload};
+ if(![...ct.documentElement.children].some(n=>n.localName==='Default'&&n.getAttribute('Extension').toLowerCase()==='png')){const d=ct.createElementNS(NR_CT,'Default');d.setAttribute('Extension','png');d.setAttribute('ContentType','image/png');ct.documentElement.append(d);}
+ const ser=new XMLSerializer();zip.file('word/document.xml',ser.serializeToString(xml));zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return {file:new File([blob],f.name,{type:DOCX_MIME}),byPayload};
+}
+function upDirectCurrent(s,index){return s.uploadPictures.adjustments.get(index)||{turns:0,scale:100};}
+function upDirectApply(s,index,turns,scale){
+ const state=s.uploadPictures,item=state?.direct.get(index);if(editSession!==s||editorWorking||s.failed||!item||state.removed.has(index))return;
+ turns=((Math.round(turns)%4)+4)%4;scale=Math.round(Math.min(200,Math.max(25,scale)));if(!Number.isFinite(turns)||!Number.isFinite(scale)||(!item.canRotate&&turns)||(!item.canResize&&scale!==100))return;
+ if(turns===0&&scale===100)state.adjustments.delete(index);else state.adjustments.set(index,{turns,scale});
+ updateEditorCount();queueLivePreview(s,0);upDirectToolbar(s);upDirectPosition(s);
+}
+function upDirectButton(label,path,handler){
+ const button=element('button',undefined,'up-direct-button');button.type='button';button.title=label;button.setAttribute('aria-label',label);button.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';button.onclick=handler;return button;
+}
+function upDirectToolbar(s){
+ const bar=$('editorDirectTools'),state=s.uploadPictures;if(!s.pictureOnly||!state?.direct){bar.hidden=true;return;}bar.hidden=false;bar.replaceChildren();
+ const index=state.selected,item=state.direct.get(index),image=s.directImage;
+ if(!item||state.removed.has(index)||!image?.isConnected){
+  bar.append(element('span',s.directBound===false?'No editable pictures visible.':state.direct.size?'Tap a picture to edit it.':'No editable pictures found.','up-direct-hint'));
+  if(state.lastRemoved!=null&&state.removed.has(state.lastRemoved)){const undo=element('button','Undo removal','small');undo.type='button';undo.disabled=editorWorking;undo.onclick=()=>{if(editSession!==s||editorWorking)return;state.removed.delete(state.lastRemoved);state.selected=state.lastRemoved;state.lastRemoved=null;updateEditorCount();queueLivePreview(s,0);upDirectToolbar(s);};bar.append(undo);}return;
+ }
+ const value=upDirectCurrent(s,index),label=element('strong','Picture '+(index+1),'up-direct-label');
+ const left=upDirectButton('Rotate picture '+(index+1)+' left','M4 11a8 8 0 1 1 2.34 5.66M4 4v7h7',()=>{const v=upDirectCurrent(s,index);upDirectApply(s,index,v.turns-1,v.scale);});
+ const right=upDirectButton('Rotate picture '+(index+1)+' right','M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7',()=>{const v=upDirectCurrent(s,index);upDirectApply(s,index,v.turns+1,v.scale);});
+ left.disabled=right.disabled=editorWorking||!item.canRotate;
+ const input=element('input');input.type='number';input.min='25';input.max='200';input.step='1';input.value=String(value.scale);input.setAttribute('aria-label','Picture '+(index+1)+' size percent');input.disabled=editorWorking||!item.canResize;input.onchange=()=>{const v=upDirectCurrent(s,index);if(input.value.trim()===''||!Number.isFinite(input.valueAsNumber)){input.value=String(v.scale);return;}upDirectApply(s,index,v.turns,input.valueAsNumber);};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}};
+ const size=element('label',undefined,'up-picture-size-field');size.append(element('span','Size'),input,element('span','%','up-picture-percent'));
+ const remove=upDirectButton('Remove picture '+(index+1),'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7',()=>{if(editSession!==s||editorWorking)return;state.removed.add(index);state.lastRemoved=index;state.selected=null;s.directImage=null;updateEditorCount();queueLivePreview(s,0);upDirectToolbar(s);upDirectPosition(s);});
+ const done=upDirectButton('Deselect picture','M6 6l12 12M18 6 6 18',()=>upDirectSelect(s,null));
+ remove.disabled=done.disabled=editorWorking;bar.append(label,left,right,size,remove,done);
+}
+function upDirectPosition(s){
+ const host=$('editorPreviewHost'),handle=s.directHandle,image=s.directImage,state=s.uploadPictures,index=state?.selected,item=state?.direct?.get(index);
+ if(!handle)return;handle.hidden=true;
+ if(editSession!==s||editorWorking||!image?.isConnected||!item?.canResize||state.removed.has(index)||s.directRenderRevision!==s.liveRevision)return;
+ const r=image.getBoundingClientRect(),h=host.getBoundingClientRect();if(!r.width||!r.height)return;
+ handle.style.left=(r.right-h.left+host.scrollLeft-host.clientLeft-12)+'px';handle.style.top=(r.bottom-h.top+host.scrollTop-host.clientTop-12)+'px';handle.hidden=false;
+}
+function upDirectSelect(s,index,image=null){
+ if(editSession!==s||editorWorking||!s.uploadPictures?.direct)return;
+ const host=$('editorPreviewHost'),state=s.uploadPictures;for(const img of host.querySelectorAll('[data-up-direct-index]')){img.classList.remove('up-direct-selected');img.setAttribute('aria-pressed','false');}
+ state.selected=index;s.directImage=null;
+ if(index!=null&&!state.removed.has(index)){const chosen=image||[...host.querySelectorAll('[data-up-direct-index]')].find(img=>Number(img.dataset.upDirectIndex)===index);if(chosen?.isConnected){s.directImage=chosen;chosen.classList.add('up-direct-selected');chosen.setAttribute('aria-pressed','true');}}
+ upDirectToolbar(s);upDirectPosition(s);
+}
+function upDirectInit(s){
+ const host=$('editorPreviewHost'),bar=$('editorDirectTools');s.directAbort?.abort();s.directAbort=new AbortController();const signal=s.directAbort.signal;
+ host.addEventListener('click',e=>{const img=e.target.closest?.('[data-up-direct-index]');if(img){e.preventDefault();upDirectSelect(s,Number(img.dataset.upDirectIndex),img);}else if(!e.target.closest?.('.up-direct-handle'))upDirectSelect(s,null);},{signal});
+ host.addEventListener('keydown',e=>{const img=e.target.closest?.('[data-up-direct-index]');if(img&&['Enter',' '].includes(e.key)){e.preventDefault();upDirectSelect(s,Number(img.dataset.upDirectIndex),img);}},{signal});
+ host.addEventListener('scroll',()=>upDirectPosition(s),{signal,passive:true});window.addEventListener('resize',()=>requestAnimationFrame(()=>upDirectPosition(s)),{signal,passive:true});
+ for(const id of ['editorZoomOut','editorZoomIn'])$(id).addEventListener('click',()=>requestAnimationFrame(()=>upDirectPosition(s)),{signal});
+ bar.hidden=false;upDirectToolbar(s);
+}
+function upDirectBindPreview(s,byPayload,revision){
+ if(editSession!==s||!s.pictureOnly||!s.uploadPictures?.direct)return;
+ const host=$('editorPreviewHost'),state=s.uploadPictures;let count=0;
+ for(const img of host.querySelectorAll('img')){const src=img.getAttribute('src')||img.currentSrc||'',comma=src.indexOf(',');if(comma<0||!/^data:.*;base64,/i.test(src))continue;const index=byPayload.get(src.slice(comma+1));if(index===undefined||!state.direct.has(index))continue;
+ img.dataset.upDirectIndex=String(index);img.tabIndex=0;img.draggable=false;img.setAttribute('role','button');img.setAttribute('aria-label','Edit picture '+(index+1));img.setAttribute('aria-pressed','false');count++;
+ }
+ s.directBound=count>0;s.directRenderRevision=revision;
+ const handle=element('button',undefined,'up-direct-handle');handle.type='button';handle.hidden=true;handle.setAttribute('aria-label','Drag to resize selected picture');handle.title='Drag to resize';host.append(handle);s.directHandle=handle;
+ let drag=null;
+ handle.addEventListener('pointerdown',e=>{if(editorWorking||e.button!==0||!s.directImage||s.directRenderRevision!==s.liveRevision)return;const r=s.directImage.getBoundingClientRect(),index=state.selected,item=state.direct.get(index);if(!item?.canResize||!r.width||!r.height)return;e.preventDefault();e.stopPropagation();const v=upDirectCurrent(s,index);drag={id:e.pointerId,index,x:e.clientX,y:e.clientY,w:r.width,h:r.height,scale:v.scale,start:v.scale,turns:v.turns};handle.setPointerCapture(e.pointerId);});
+ handle.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;e.preventDefault();const d=drag,dx=e.clientX-d.x,dy=e.clientY-d.y;d.scale=Math.round(Math.min(200,Math.max(25,d.start*(1+(dx*d.w+dy*d.h)/(d.w*d.w+d.h*d.h)))));const input=$('editorDirectTools').querySelector('input');if(input)input.value=String(d.scale);});
+ handle.addEventListener('pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();const d=drag;drag=null;if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);upDirectApply(s,d.index,d.turns,d.scale);});
+ handle.addEventListener('pointercancel',()=>{drag=null;upDirectToolbar(s);upDirectPosition(s);});
+ upDirectSelect(s,state.selected);requestAnimationFrame(()=>upDirectPosition(s));
+}
+
 // Pictures are part of the upload Word editor; they share its Apply/Cancel and preview.
 async function upAttachEditorPictures(s,zip){
  if(s.q.savedRow||(!s.q.up&&!s.pictureOnly)||!queue.includes(s.q))return;
  const xml=xmlDoc(await zip.file('word/document.xml').async('string')),targets=upPictureTargets(xml),part=zip.file('word/_rels/document.xml.rels');
  if(!targets.length||!part)return;
  const rels=xmlDoc(await part.async('string')),relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
- const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),normalize:new Set(),identities:targets.map(upPictureIdentity)};
+ const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),normalize:new Set(),identities:targets.map(upPictureIdentity),direct:new Map(),selected:null,lastRemoved:null};
  const section=element('section',undefined,'editor-section up-inline-pictures');section.append(element('h3','Attached Pictures'));const list=element('div',undefined,'up-inline-picture-list');section.append(list);
  for(const [index,target] of targets.entries()){
   const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
   const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
   const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)continue;
+  if(s.pictureOnly){const geometry=upPictureGeometry(target.node),canRotate=!!geometry?.rotatable&&mime!=='image/gif';if(canRotate&&geometry.hasTransform){try{await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),0,geometry);if(editSession!==s)return;state.normalize.add(index);}catch(e){if(editSession!==s)return;}}
+   state.direct.set(index,{originalId:target.id,canRotate,canResize:!!geometry});continue;}
   const asset=URL.createObjectURL(new Blob([await media.async('uint8array')],{type:mime}));if(editSession!==s){URL.revokeObjectURL(asset);return;}s.photoURLs.push(asset);
   const geometry=upPictureGeometry(target.node),canRotate=!!geometry?.rotatable&&mime!=='image/gif';let thumbnail=asset;if(canRotate&&geometry.hasTransform){try{const normalized=await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),0,geometry);if(editSession!==s)return;thumbnail=URL.createObjectURL(normalized);s.photoURLs.push(thumbnail);if(s.pictureOnly)state.normalize.add(index);}catch(e){if(editSession!==s)return;}}
   const card=element('div',undefined,'up-inline-picture-card'),label=element('strong','Picture '+(index+1)+(['before','after'].includes(target.category)?' · '+target.category:'')),frame=element('div',undefined,'up-inline-picture-frame'),img=element('img'),actions=element('div',undefined,'up-inline-picture-actions'),left=element('button','↶ Left','small'),right=element('button','↷ Right','small'),smaller=element('button','−','small'),larger=element('button','+','small'),size=element('output','100%'),remove=element('button','Remove','small'),reset=element('button','Reset','small');
@@ -577,7 +689,7 @@ async function upAttachEditorPictures(s,zip){
   remove.onclick=()=>{if(editSession!==s||editorWorking)return;if(state.removed.has(index))state.removed.delete(index);else state.removed.add(index);draw();updateEditorCount();queueLivePreview(s);};
   reset.onclick=()=>{if(editSession!==s||editorWorking)return;state.removed.delete(index);state.adjustments.delete(index);draw();updateEditorCount();queueLivePreview(s);};draw();
  }
- if(list.children.length)$('editorFields').append(section);
+ if(!s.pictureOnly&&list.children.length)$('editorFields').append(section);
 }
 
 function upFileActions(q){
