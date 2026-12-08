@@ -25,6 +25,30 @@ function taEditorReviewOpen(){
 
 function taReviewOpen(){if(busy||nrWorking||nrDetailsBusy||!taOwner())return;const data=nrData();if(data.type==='PMS'){techToast('PMS uses a registered document template; review its Word file after creating.','info');return;}const d=$('taReviewDialog'),checks=$('taReviewChecks');checks.replaceChildren();const flags=[];if(!validDate(data.date))flags.push('Select a valid service date.');if(data.type==='TECHNICAL-REPORT'&&(!data.subject||!data.location||!data.mode))flags.push('Technical Report needs a mode, location and subject.');if(data.type==='DAILY-REPORT'&&data.issue.trim()&&(!data.action.trim()||!data.status))flags.push('Issue has no action taken or status. Review before creating.');if(data.type==='WEEKLY-MONITORING'&&!data.concern&&!data.details)flags.push('No monitoring details entered.');checks.append(element('strong','Completeness check'),...flags.map(f=>element('p',f)));if(!flags.length)checks.append(element('p','No missing fields detected by the basic checks.'));$('taReviewResults').replaceChildren();$('taReviewStatus').textContent='';$('taReviewApply').disabled=true;taReviewRun={owner:taOwner(),storage:root,serial:nrToken,fields:taReviewFields(),suggestions:[],running:false};$('taReviewTitle').textContent='AI Review Report';taReviewDashboardInit(taReviewRun);d.showModal();}
 function taReviewCurrent(run){return taReviewRun===run&&$('taReviewDialog').open&&run.owner===taOwner()&&root===run.storage&&!busy&&!nrWorking&&!editorWorking&&!nrDetailsBusy&&(run.upload?queue.includes(run.upload)&&taUploadStep===2&&!document.querySelector('[data-page="import"]').hidden:run.session?editSession===run.session&&$('wordEditor').open&&!run.session.failed&&run.mode===run.session.tech?.mode:run.serial===nrToken&&!document.querySelector('[data-page="new-report"]').hidden)&&run.fields.every(f=>f.input?.isConnected&&!f.input.disabled&&!f.input.readOnly&&f.input.value===f.raw);}
+function taReviewStep(run,delta,focusDirection){
+ if(taReviewRun!==run||!$('taReviewDialog').open)return false;
+ const index=run.fields.indexOf(run.activeField),next=index+delta;
+ if(index<0||next<0||next>=run.fields.length)return false;
+ run.activeField=run.fields[next];taReviewDashboard(run);
+ const panel=$('taReviewResults'),nav=$('taReviewSections'),active=nav.querySelector('[aria-current="true"]');
+ if(active&&nav.scrollWidth>nav.clientWidth){const a=active.getBoundingClientRect(),n=nav.getBoundingClientRect();if(a.left<n.left)nav.scrollLeft+=a.left-n.left;else if(a.right>n.right)nav.scrollLeft+=a.right-n.right;}
+ if(focusDirection){const buttons=[...panel.querySelectorAll('.ta-review-carousel-nav button')];(buttons.find(b=>b.dataset.direction===focusDirection&&!b.disabled)||buttons.find(b=>!b.disabled))?.focus({preventScroll:true});}
+ return true;
+}
+function taReviewBindSwipe(run){
+ const panel=$('taReviewResults');let start=null;
+ panel.ontouchstart=e=>{start=null;if(e.touches.length!==1||e.target.closest('button,input,label,a,textarea,select'))return;const p=e.touches[0];start={x:p.clientX,y:p.clientY,id:p.identifier,field:run.activeField};};
+ panel.ontouchcancel=()=>{start=null;};
+ panel.ontouchend=e=>{const a=start;start=null;if(!a||taReviewRun!==run||run.activeField!==a.field||e.touches.length)return;const p=Array.from(e.changedTouches).find(x=>x.identifier===a.id);if(!p||String(window.getSelection()||'').trim())return;const dx=p.clientX-a.x,dy=p.clientY-a.y;if(Math.abs(dx)>=48&&Math.abs(dx)>Math.abs(dy)*1.5)taReviewStep(run,dx<0?1:-1);};
+}
+function taReviewCarouselNav(run){
+ const index=run.fields.indexOf(run.activeField),nav=element('div',undefined,'ta-review-carousel-nav'),progress=element('div',undefined,'ta-review-carousel-progress'),count=element('span',(index+1)+' of '+run.fields.length+' sections');
+ count.setAttribute('aria-live','polite');progress.append(count,element('small','Swipe left or right','ta-review-swipe-hint'));
+ for(const [delta,direction,label,symbol] of [[-1,'previous','Previous section','‹'],[1,'next','Next section','›']]){
+  const b=element('button',symbol);b.type='button';b.dataset.direction=direction;b.setAttribute('aria-label',label);b.disabled=index+delta<0||index+delta>=run.fields.length;b.onclick=()=>taReviewStep(run,delta,direction);if(delta<0)nav.append(b,progress);else nav.append(b);
+ }
+ return nav;
+}
 function taReviewDashboard(run){
  if(taReviewRun!==run)return;
  const nav=$('taReviewSections'),panel=$('taReviewResults');nav.replaceChildren();panel.replaceChildren();
@@ -40,6 +64,7 @@ function taReviewDashboard(run){
  }
  const f=run.activeField;if(!f){panel.append(element('p','No supported nonempty text fields to review.','ta-review-empty'));return;}
  const title=element('h3',f.label),original=element('div',f.raw,'ta-review-original'),suggestion=run.suggestions.find(s=>s.input===f.input),state=run.fieldStates.get(f.input);
+ if(run.fields.length>1)panel.append(taReviewCarouselNav(run));
  panel.append(title,element('small','Original text','ta-review-field-label'),original,element('small','Improved text','ta-review-field-label'));
  if(suggestion){
   const box=element('div',suggestion.corrected,'ta-review-improved'),choice=element('label',undefined,'ta-review-choice');choice.append(suggestion.check,element('span','Apply this suggestion'));suggestion.check.onchange=()=>taReviewDashboard(run);panel.append(box,choice);
@@ -48,10 +73,10 @@ function taReviewDashboard(run){
   panel.append(element('div',message,'ta-review-empty'));
  }
 }
-function taReviewDashboardInit(run){$('taReviewDialog').classList.toggle('ta-upload-review-clean',!!run.upload);run.activeField=run.fields[0]||null;run.fieldStates=new Map();run.provider='';$('taReviewCheckPanel').open=!!$('taReviewChecks').querySelector('p:not(:last-child)')||$('taReviewChecks').textContent.includes('needs')||$('taReviewChecks').textContent.includes('Select a valid');taReviewDashboard(run);}
+function taReviewDashboardInit(run){$('taReviewDialog').classList.toggle('ta-upload-review-clean',!!run.upload);run.activeField=run.fields[0]||null;run.fieldStates=new Map();run.provider='';taReviewBindSwipe(run);$('taReviewCheckPanel').open=!!$('taReviewChecks').querySelector('p:not(:last-child)')||$('taReviewChecks').textContent.includes('needs')||$('taReviewChecks').textContent.includes('Select a valid');taReviewDashboard(run);}
 async function taReviewGenerate(provider){
  const run=taReviewRun;if(!run||run.running||!taReviewCurrent(run))return;const fields=run.fields.filter(f=>f.raw.trim().length<=1000);if(!fields.length){$('taReviewStatus').textContent='Enter text (1–1,000 characters per field) before reviewing.';return;}
- if(!await techConfirm({title:'Review '+fields.length+' report fields?',message:'Send these text fields to '+(provider==='groq'?'Groq':'Gemini')+' for automatic grammar correction, sentence improvement and professional technical wording. This uses up to '+fields.length+' existing AI requests.',...(run.upload?{notes:['Do not submit confidential information. Review the suggestions before applying.']}:{}),accept:'Review text',tone:'info'})||run.running||!taReviewCurrent(run))return;
+ if(!await techConfirm({title:'Review '+fields.length+' report fields?',message:'Send these text fields to '+(provider==='groq'?'Groq':'Gemini')+' for automatic grammar correction, sentence improvement and professional technical wording. This uses up to '+fields.length+' existing AI requests.',notes:['Do not submit confidential information. Review the suggestions before applying.'],accept:'Review text',tone:'info'})||run.running||!taReviewCurrent(run))return;
  run.running=true;run.provider=provider;run.suggestions=[];run.fieldStates=new Map();$('taReviewGemini').disabled=$('taReviewGroq').disabled=true;taReviewDashboard(run);
  try{
   for(const [i,f] of fields.entries()){

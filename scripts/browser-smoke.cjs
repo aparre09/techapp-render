@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.42');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.43');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -44,6 +44,27 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
         const bellLayout=await page.evaluate(()=>{const bell=$('taSmartBell'),profile=$('techAccountMenu');if(!bell.querySelector('svg[data-notification-icon="priority"]'))throw new Error('Priority notification icon missing');const iconStyle=getComputedStyle(bell.querySelector('svg'));if(iconStyle.width!=='16px'||iconStyle.height!=='16px')throw new Error('Notification icon size mismatch');return {adjacent:bell.nextElementSibling===profile,label:bell.getAttribute('aria-label'),shortcut:!!document.querySelector('[data-workspace="notifications"],[data-home-workspace="notifications"]'),click:typeof bell.onclick};});
         assert.deepEqual(bellLayout,{adjacent:true,label:'Smart Notifications',shortcut:false,click:'function'});
+        const reviewSwipe=await page.evaluate(()=>{
+          const dialog=$('taReviewDialog'),panel=$('taReviewResults'),previous=taReviewRun;
+          const fields=['Issue','Action Taken','Recommendation'].map(label=>({label,raw:'Original '+label,input:element('textarea')}));
+          const suggestions=fields.map(f=>{const check=element('input');check.type='checkbox';check.checked=true;return {...f,corrected:'Improved '+f.label,check};});
+          const run={fields,suggestions,running:false};taReviewRun=run;
+          try{
+            taReviewDashboardInit(run);dialog.showModal();
+            const title=()=>panel.querySelector('h3').textContent,button=direction=>panel.querySelector('[data-direction="'+direction+'"]');
+            const swipe=(dx,dy)=>{const target=panel.querySelector('.ta-review-improved'),a={identifier:1,clientX:120,clientY:120},b={identifier:1,clientX:120+dx,clientY:120+dy};for(const [type,touches,changedTouches] of [['touchstart',[a],[a]],['touchend',[],[b]]]){const e=new Event(type,{bubbles:true});Object.defineProperties(e,{touches:{value:touches},changedTouches:{value:changedTouches}});target.dispatchEvent(e);}};
+            const first=title()==='Issue'&&button('previous').disabled;
+            suggestions[0].check.checked=false;suggestions[0].check.dispatchEvent(new Event('change'));
+            swipe(-90,5);const next=title()==='Action Taken'&&panel.querySelector('.ta-review-improved').textContent==='Improved Action Taken';
+            swipe(8,95);const vertical=title()==='Action Taken';
+            button('next').click();const last=title()==='Recommendation'&&button('next').disabled;
+            swipe(-90,0);const bounded=title()==='Recommendation';
+            swipe(90,0);button('previous').click();const retained=title()==='Issue'&&!suggestions[0].check.checked&&$('taReviewSelectionCount').textContent==='2 selected';
+            return {first,next,vertical,last,bounded,retained,privacyRemoved:!dialog.querySelector('.ta-review-privacy')};
+          }finally{dialog.close();taReviewRun=previous;}
+        });
+        assert.deepEqual(reviewSwipe,{first:true,next:true,vertical:true,last:true,bounded:true,retained:true,privacyRemoved:true});
+        console.log('PASS: '+name+' AI Review swipe, navigation and retained selections.');
         const features=await page.evaluate(()=>{
           const make=(date,extra={})=>({date,verified:true,noIssue:false,equipmentCategory:'GP60',location:'T2 ENTRY',issue:'Communication failure',status:'Pending',...extra});
           const items=[make('2026-12-01'),make('2026-12-02'),make('2026-12-03'),make('2026-12-03'),make('2026-12-04',{mode:'INSTALLATION'}),make('2026-12-05',{noIssue:true}),make('2026-12-06',{location:'T1'})];
