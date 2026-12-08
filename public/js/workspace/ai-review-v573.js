@@ -37,9 +37,13 @@ function taReviewStep(run,delta,focusDirection){
 }
 function taReviewBindSwipe(run){
  const panel=$('taReviewResults');let start=null;
- panel.ontouchstart=e=>{start=null;if(e.touches.length!==1||e.target.closest('button,input,label,a,textarea,select'))return;const p=e.touches[0];start={x:p.clientX,y:p.clientY,id:p.identifier,field:run.activeField};};
- panel.ontouchcancel=()=>{start=null;};
- panel.ontouchend=e=>{const a=start;start=null;if(!a||taReviewRun!==run||run.activeField!==a.field||e.touches.length)return;const p=Array.from(e.changedTouches).find(x=>x.identifier===a.id);if(!p||String(window.getSelection()||'').trim())return;const dx=p.clientX-a.x,dy=p.clientY-a.y;if(Math.abs(dx)>=48&&Math.abs(dx)>Math.abs(dy)*1.5)taReviewStep(run,dx<0?1:-1);};
+ // Register real touch listeners even on desktops with touch-capable input.
+ panel.taReviewSwipeController?.abort();
+ const controller=new AbortController();panel.taReviewSwipeController=controller;
+ const options={signal:controller.signal,passive:true};
+ panel.addEventListener('touchstart',e=>{start=null;if(e.touches.length!==1||e.target.closest('button,input,label,a,textarea,select'))return;const p=e.touches[0];start={x:p.clientX,y:p.clientY,id:p.identifier,field:run.activeField};},options);
+ panel.addEventListener('touchcancel',()=>{start=null;},options);
+ panel.addEventListener('touchend',e=>{const a=start;start=null;if(!a||taReviewRun!==run||run.activeField!==a.field||e.touches.length)return;const p=Array.from(e.changedTouches).find(x=>x.identifier===a.id);if(!p||String(window.getSelection()||'').trim())return;const dx=p.clientX-a.x,dy=p.clientY-a.y;if(Math.abs(dx)>=48&&Math.abs(dx)>Math.abs(dy)*1.5)taReviewStep(run,dx<0?1:-1);},options);
 }
 function taReviewCarouselNav(run){
  const index=run.fields.indexOf(run.activeField),nav=element('div',undefined,'ta-review-carousel-nav'),progress=element('div',undefined,'ta-review-carousel-progress'),count=element('span',(index+1)+' of '+run.fields.length+' sections');
