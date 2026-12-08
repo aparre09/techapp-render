@@ -21,6 +21,8 @@ jobs:
           node-version: '22'
       - name: Verify source and utility regression
         run: node scripts/regression-check.cjs
+      - name: Private Word PDF preview regression
+        run: node scripts/word-preview-regression.cjs
       - name: AI Edge Function regression
         run: node scripts/ai-edge-regression.cjs
       - name: Install browser smoke-test tools

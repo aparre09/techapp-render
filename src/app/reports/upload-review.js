@@ -455,9 +455,9 @@ async function upPreviewFile(q){
  const original=q.up?.source||q.wordFile||q.excelFile||q.pdfFile;if(!original)return;
  q.upOldPreviewPending=true;
  try{
-  const accepted=await techConfirm({title:'Are you sure you want to view the old document?',message:'View the original uploaded document before the TechApp changes.',accept:'View old document',tone:'info'});
+  const accepted=await techConfirm({title:'Are you sure you want to view the old document?',message:'View the original uploaded document before the TechApp changes. When online, a temporary private copy in your signed-in Google Drive is converted to PDF and removed. The original file is not changed.',accept:'View old document',tone:'info'});
   if(!accepted||busy||taUploadStep!==2||!queue.includes(q)||$('savedPreview').open)return;
-  await showSavedPreview({name:original.name,handle:{getFile:async()=>original}});
+  await showSavedPreview({name:original.name,handle:{getFile:async()=>original}},undefined,false,null,true);
  }finally{q.upOldPreviewPending=false;}
 }
 function upFileActions(q){
