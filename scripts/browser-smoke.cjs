@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.66');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.67');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -90,6 +90,29 @@ const server=http.createServer((req,res)=>{
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
+        const pendingWorkbook=await page.evaluate(async()=>{
+          const oldOwner=taOwner;taOwner=()=> 'fixture-owner';
+          try{
+           const daily={type:'DAILY-REPORT',date:'2026-10-01',company:'Test',branch:'Test',daily:'Checks',location:'T2 Entry',issue:'Printer fault',action:'Inspect',status:'Pending',remarks:'Awaiting parts',recommendation:'Monitor'};
+           const tech={type:'TECHNICAL-REPORT',date:'2026-12-07',mode:'DAMAGED',company:'Test',branch:'Test',subject:'UPS fault',location:'T1 Exit',causes:'Power issue',action:'Inspect',status:'Pending',remarks:'Check & verify',recommendation:'Monitor'};
+           const make=async(data,site,id)=>{const blob=await nrBuild(data,{},null,null),name='TR-'+data.date+'-'+site+'-'+id+'.docx',path=[site,data.date.slice(0,4),data.date.slice(5,7),data.type,name].join('/');return {kind:'file',id,path,name,parent:path.slice(0,path.lastIndexOf('/')),modified:Date.now(),blob};};
+           const d=await make(daily,'MCIA','daily'),t=await make(tech,'MCIA','tech'),resolved=await make({...daily,status:'Resolved'},'MCIA','resolved'),other=await make(daily,'PANGLAO','other');
+           const pdf={...d,id:'pdf',name:d.name.replace('.docx','.pdf'),path:d.path.replace('.docx','.pdf'),blob:new Blob(['PDF'])};
+           const orphan={...pdf,id:'orphan',name:'TR-2026-12-07-MCIA-orphan.pdf',path:pdf.parent+'/TR-2026-12-07-MCIA-orphan.pdf'};
+           const records=[d,t,resolved,other,pdf,orphan],snapshot=await wmPendingSnapshot({},'MCIA',records);
+           const data={site:'MCIA',type:'WEEKLY-MONITORING',date:'2026-12-07',company:'Test',branch:'Test',entries:[],pendingSnapshot:snapshot};
+           const file=await wmBuildWorkbook(data),zip=await JSZip.loadAsync(await file.arrayBuffer()),sheet=await zip.file('xl/worksheets/sheet2.xml').async('string'),xml=new DOMParser().parseFromString(sheet,'application/xml'),get=ref=>[...xml.getElementsByTagName('c')].find(c=>c.getAttribute('r')===ref)?.textContent;
+           const book=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string'),types=await zip.file('[Content_Types].xml').async('string');
+           const original=await zip.file('xl/worksheets/sheet1.xml').async('string');zip.remove('xl/worksheets/sheet2.xml');zip.file('xl/workbook.xml',book.replace('<sheet name="Pending Issues" sheetId="2" r:id="rId3"/>',''));zip.file('xl/_rels/workbook.xml.rels',rels.replace(/<Relationship Id="rId3"[^>]*\/>/,''));zip.file('[Content_Types].xml',types.replace(/<Override PartName="\/xl\/worksheets\/sheet2.xml"[^>]*\/>/,''));
+           await wmAttachPendingSheet(zip,data);const unchanged=original===await zip.file('xl/worksheets/sheet1.xml').async('string');
+           let duplicateBlocked=false;try{await wmAttachPendingSheet(zip,data);}catch{duplicateBlocked=true;}
+           const updated=await wmPendingSnapshot({},'MCIA',[await make({...daily,status:'Resolved'},'MCIA','daily'),t,other]);
+           return {rows:snapshot.rows,unreadable:snapshot.unreadable,headers:['A','B','C','D','E'].map(c=>get(c+'6')),sheets:book.includes('name="Weekly Monitoring"')&&book.includes('name="Pending Issues"'),first:get('C7'),remarks:get('D7'),oldDate:get('A8'),status:get('E8'),note:get('A5'),unchanged,duplicateBlocked,updated:updated.rows.map(x=>x.details)};
+          }finally{taOwner=oldOwner;}
+        });
+        assert.deepEqual(pendingWorkbook.headers,['DATE','LOCATION','DETAILS','REMARKS','STATUS']);assert.equal(pendingWorkbook.sheets,true);assert.equal(pendingWorkbook.rows.length,2);assert.equal(pendingWorkbook.unreadable,1);assert.equal(pendingWorkbook.first,'UPS fault');assert.equal(pendingWorkbook.remarks,'Check & verify');assert.equal(pendingWorkbook.oldDate,'10-01-2026');assert.equal(pendingWorkbook.status,'Pending');assert.ok(pendingWorkbook.note.includes('1 report(s)'));assert.equal(pendingWorkbook.unchanged,true);assert.equal(pendingWorkbook.duplicateBlocked,true);assert.deepEqual(pendingWorkbook.updated,['UPS fault']);
+        console.log('PASS: '+name+' Pending Issues worksheet, verified same-site reports, older pending issues, Word/PDF deduplication, unreadable warning, resolved exclusion and unchanged original sheet.');
+
         const bellLayout=await page.evaluate(()=>{const bell=$('taSmartBell'),profile=$('techAccountMenu');if(!bell.querySelector('svg[data-notification-icon="priority"]'))throw new Error('Priority notification icon missing');const iconStyle=getComputedStyle(bell.querySelector('svg'));if(iconStyle.width!=='16px'||iconStyle.height!=='16px')throw new Error('Notification icon size mismatch');return {adjacent:bell.nextElementSibling===profile,label:bell.getAttribute('aria-label'),shortcut:!!document.querySelector('[data-workspace="notifications"],[data-home-workspace="notifications"]'),click:typeof bell.onclick};});
         assert.deepEqual(bellLayout,{adjacent:true,label:'Smart Notifications',shortcut:false,click:'function'});
         if(name==='Desktop'){

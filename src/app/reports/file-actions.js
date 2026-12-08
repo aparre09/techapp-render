@@ -319,12 +319,12 @@ async function saveWeeklyPdfAsExcel(r){
  const owner=taOwner();if(!owner)return;setBusy(true);let committed=false;
  try{
   const match=(rows)=>rows.find(x=>x.kind==='file'&&x.name.toLowerCase()===(stem(r.name)+'.xlsx').toLowerCase())||null;
-  const before=await browserTransaction('readonly',async store=>{const source=await idbResult(store.getMeta(r.path));if(source?.kind!=='file'||source.id!==r.handle.id||source.modified!==r.handle.modified)throw Error('PDF changed. Refresh and try again.');const existing=match(await idbResult(store.index('parent').getAll(source.parent)));const ledger=await wmReadLedger(store,r.site);return {source,existing,ledger};});
+  const before=await browserTransaction('readonly',async store=>{const source=await idbResult(store.getMeta(r.path));if(source?.kind!=='file'||source.id!==r.handle.id||source.modified!==r.handle.modified)throw Error('PDF changed. Refresh and try again.');const existing=match(await idbResult(store.index('parent').getAll(source.parent)));const ledger=await wmReadLedger(store,r.site);return {source,existing,ledger,pendingSnapshot:await wmPendingSnapshot(store,r.site)};});
   const replacing=!!before.existing,name=before.existing?.name||stem(r.name)+'.xlsx',monday=wmWeekStart(wmNameDate(r)),week=before.ledger.data.weeks[monday];
   const linked=!!(week?.file&&replacing&&week.file.id===before.existing.id&&week.file.modified===before.existing.modified&&week.file.name===name);
   if(!await confirmWordAction({title:replacing?'Excel report already exists':'Save as Excel?',name,type:'Weekly Monitoring · '+r.site,message:replacing?'Replace the existing Excel report in TechApp?':'Save an Excel report in the TechApp library?',notes:[linked?'Rebuild from the verified Weekly Monitoring records, not the PDF.':'Select the original XLSX workbook to preserve its formatting and formulas. PDF conversion cannot recover them.','The PDF remains unchanged. Existing files are backed up before replacement.'],accept:replacing?'Replace Excel':'Download',tone:replacing?'warning':'info'}))return;
   let blob;
-  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday)});}
+  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday),pendingSnapshot:before.pendingSnapshot});}
   else{
    if(week?.file&&(!replacing||week.file.id===before.existing.id))throw Error('The linked weekly workbook could not be verified. Existing weekly records protected.');
    const f=await new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept='.xlsx';input.style.display='none';document.body.append(input);const finish=value=>{input.remove();resolve(value);};input.onchange=()=>finish(input.files[0]||null);input.oncancel=()=>finish(null);input.click();});
@@ -340,7 +340,7 @@ async function saveWeeklyPdfAsExcel(r){
    const ledger=await wmReadLedger(store,r.site);
    if(!!ledger.record!==!!before.ledger.record||(ledger.record&&!editorSameRecord(ledger.record,before.ledger.record)))throw Error('Weekly records changed. Try again.');
    if(replacing)archive=await taArchiveStage(store,[existing],'version');
-   if(linked){await wmWriteNamedWeek(store,current.parent,ledger.data.weeks[monday],existing,name,blob);await wmSaveLedger(store,r.site,ledger.record,ledger.data);}
+   if(linked){await wmWriteNamedWeek(store,current.parent,ledger.data.weeks[monday],existing,name,blob);ledger.data.weeks[monday].pendingSheetVersion=WM_PENDING_VERSION;await wmSaveLedger(store,r.site,ledger.record,ledger.data);}
    else if(replacing)await editorWriteMoved(store,existing,current.parent,name,blob);
    else await idbResult(store.add({path:browserPath(current.parent,name),parent:current.parent,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob}));
   },'fast-report');

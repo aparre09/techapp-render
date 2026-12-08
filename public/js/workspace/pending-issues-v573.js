@@ -22,7 +22,7 @@ async function taWorkspaceIncidents(mode){
   const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
   if(mode==='analytics'){taRenderAnalytics(host,items,site);return;}
   const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
-  const pending=items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));
+  const pending=taPendingItems(items);
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));
   taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);void taSmartRefreshBadge(items,site,owner,()=>valid()&&$('taWorkspaceSite').value===site);
  }catch(e){if(valid()){delete $('taWorkspaceDialog').dataset.liveKey;host.replaceChildren(element('p','Could not load reports: '+e.message));}}

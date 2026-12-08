@@ -1,3 +1,39 @@
+const WM_PENDING_VERSION=1;
+async function wmPendingSnapshot(store,site,records){
+ const owner=taOwner(),valid=()=>owner&&owner===taOwner();if(!valid())throw Error('Account changed while reading Pending Issues.');
+ const source=records||await idbResult(store.getAll()),rows=[];
+ for(const r of source){const parts=String(r.path||'').split('/');if(r.kind!=='file'||parts.length!==5||parts[0]!==site||!['Word','PDF'].includes(fileFormat(r.name))||r.pending||taDeletePathPending(r.path))continue;
+  const row={path:r.path,name:r.name,site,year:parts[1],month:parts[2],category:parts[3],modified:r.modified,handle:{id:r.id,cloudId:r.cloudId,getFile:async()=>{const current=r.blob instanceof Blob?r:await idbResult(store.get(r.path));if(!current?.blob)throw Error('Report contents unavailable.');return new File([current.blob],r.name,{lastModified:r.modified,type:current.blob.type});}},staged:r.blob instanceof Blob};
+  if(['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(row)))rows.push(row);
+ }
+ const logical=taAnalyticsLogicalRows(rows);
+ const read=async(r,account)=>{
+  if(!r.staged)return taReadAnalyticsReport(r,account);
+  const data=await taParseIndexedReport(r),{fields,naming}=data;
+  if(!taAnalyticsNoIssue(fields.Status)&&!Object.hasOwn(fields,'Issue')&&!Object.hasOwn(fields,'Subject')&&!naming?.subject&&!naming?.equipmentIssue)throw Error('No issue or subject field recognized.');
+  return data;
+ };
+ const items=await taAnalyticsScan(rows,owner,valid,null,logical,read);
+ if(!valid()||items.length!==logical.length)throw Error('Pending Issues scan did not complete.');
+ return {rows:taPendingItems(items).map(x=>({date:x.date,location:x.location,details:x.issue,remarks:x.remarks,status:'Pending'})),unreadable:items.filter(x=>['Word details could not be read','No DOCX copy available'].includes(x.reason)).length,asOf:localDate()};
+}
+async function wmAttachPendingSheet(zip,data){
+ const prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const esc=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+ const cell=(ref,value,style=4)=>'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+ const snapshot=data.pendingSnapshot||{rows:[],unreadable:0,asOf:localDate()},entries=snapshot.rows,cols=['A','B','C','D','E'],widths=[14,28,52,48,16],end=Math.max(7,entries.length+6);
+ const workbook=zip.file('xl/workbook.xml'),rels=zip.file('xl/_rels/workbook.xml.rels'),types=zip.file('[Content_Types].xml');
+ if(!workbook||!rels||!types||!zip.file('xl/styles.xml'))throw Error('Weekly workbook structure unavailable.');
+ const w=await workbook.async('string'),r=await rels.async('string'),t=await types.async('string');
+ if(zip.file('xl/worksheets/sheet2.xml')||/<sheet\b[^>]*name="Pending Issues"/i.test(w))throw Error('Existing additional worksheets were preserved.');
+ if(!w.includes('<sheet name="Weekly Monitoring" sheetId="1" r:id="rId1"/>')||!w.includes('</sheets>')||r.includes('Id="rId3"')||!r.includes('</Relationships>')||!t.includes('</Types>'))throw Error('Unrecognized Weekly Monitoring workbook. Existing file preserved.');
+ const body=entries.length?entries.map((e,i)=>{const n=i+7,values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.details,e.remarks,e.status],height=Math.min(409,Math.max(18,15*Math.max(...values.map((v,j)=>String(v??'').split(/\r?\n/).reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/Math.max(10,widths[j]-4))),0)))+3));return '<row r="'+n+'" ht="'+height+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:6)).join('')+'</row>';}).join(''):'<row r="7">'+cell('A7',snapshot.unreadable?'No verified pending issues found. Review unreadable reports.':'No pending issues.',4)+'</row>';
+ const note=snapshot.unreadable?snapshot.unreadable+' report(s) could not be read; pending list may be incomplete.':'';
+ zip.file('xl/worksheets/sheet2.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:E'+end+'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||data.site||''),1)+'</row><row r="3">'+cell('A3','Outstanding as of '+snapshot.asOf+' · '+entries.length+' pending issue(s)',4)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','PENDING ISSUES',2)+'</row><row r="5">'+cell('A5',note,4)+'</row><row r="6">'+['DATE','LOCATION','DETAILS','REMARKS','STATUS'].map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+body+'</sheetData><autoFilter ref="A6:E'+end+'"/><mergeCells count="5"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/><mergeCell ref="A3:E3"/><mergeCell ref="A4:E4"/><mergeCell ref="A5:E5"/></mergeCells><pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
+ zip.file('xl/workbook.xml',w.replace('</sheets>','<sheet name="Pending Issues" sheetId="2" r:id="rId3"/></sheets>'));
+ zip.file('xl/_rels/workbook.xml.rels',r.replace('</Relationships>','<Relationship Id="rId3" Type="'+rel+'/worksheet" Target="worksheets/sheet2.xml"/></Relationships>'));
+ zip.file('[Content_Types].xml',t.replace('</Types>','<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
+}
 async function wmBuildWorkbook(data){
  const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  if(!validDate(data.date))throw Error('Select a valid monitoring date.');
@@ -15,6 +51,7 @@ async function wmBuildWorkbook(data){
  zip.file('xl/styles.xml',prolog+'<styleSheet xmlns="'+ss+'"><fonts count="4"><font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FF000000"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF000000"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
  const rowCount=Math.max(25,entries.length),bodyRows=Array.from({length:rowCount},(_,i)=>{const n=i+7,e=entries[i];if(!e)return '<row r="'+n+'">'+cols.map((c,j)=>'<c r="'+c+n+'" s="'+(j===0?5:0)+'"/>').join('')+'</row>';const values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.concern,wmDetailsSentence(e),e.finding,e.remarks,e.recommendation];return '<row r="'+n+'" ht="'+rowHeight(values)+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:4)).join('')+'</row>';}).join('');
  zip.file('xl/worksheets/sheet1.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:G'+(rowCount+6)+'"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="8.7109375" defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||''),1)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','MONITORING REPORT',2)+'</row><row r="6">'+headings.map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+bodyRows+'</sheetData><mergeCells count="1"><mergeCell ref="A4:G4"/></mergeCells><pageMargins left="0.6993055556" right="0.6993055556" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
+ await wmAttachPendingSheet(zip,data);
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:MIME});
  return new File([blob],reportBase(data)+'.xlsx',{type:MIME});
 }
@@ -151,29 +188,29 @@ async function wmMigrateSiteNames(site){
  const snapshot=window.techCloudSnapshot();if(!snapshot.rows.some(r=>r.path===site+'/'+WM_LEDGER))return;
  setBusy(true);try{
   const {data:initial}=await browserTransaction('readonly',store=>wmReadLedger(store,site));
-  const pending=Object.entries(initial.weeks).filter(([m,w])=>validDate(m)&&w?.file&&(!wmRangeName(w.file.name,reportBase({site,date:m,type:'WEEKLY-MONITORING'}))||(w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(initial,m))));
+  const pending=Object.entries(initial.weeks).filter(([m,w])=>validDate(m)&&w?.file&&(!wmRangeName(w.file.name,reportBase({site,date:m,type:'WEEKLY-MONITORING'}))||(w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(initial,m))||w.pendingSheetVersion!==WM_PENDING_VERSION));
   if(!pending.length)return;
   const result=await browserTransaction('readwrite',async store=>{
-   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,skipped=0;
+   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,skipped=0;let pendingSnapshot=null;
    for(const [m,w] of Object.entries(data.weeks)){
-    if(!validDate(m)||!w?.file)continue;const q={site,date:m,type:'WEEKLY-MONITORING'},base=reportBase(q),rename=!wmRangeName(w.file.name,base),generate=w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(data,m);if(!rename&&!generate)continue;
+    if(!validDate(m)||!w?.file)continue;const q={site,date:m,type:'WEEKLY-MONITORING'},base=reportBase(q),rename=!wmRangeName(w.file.name,base),generate=w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(data,m);const upgrade=w.pendingSheetVersion!==WM_PENDING_VERSION;if(!rename&&!generate&&!upgrade)continue;
     const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);if(!current){skipped++;continue;}
-    let blob;if(generate){blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m)});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;}
-    const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}
+    let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){const zip=await JSZip.loadAsync(await blob.arrayBuffer());pendingSnapshot??=await wmPendingSnapshot(store,site);try{await wmAttachPendingSheet(zip,{...profileFor(site),site,pendingSnapshot});blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}catch(e){skipped++;continue;}}}
+    const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}if(generate||upgrade){w.pendingSheetVersion=WM_PENDING_VERSION;upgraded++;}
    }
-   if(renamed||generated)await wmSaveLedger(store,site,record,data);return {renamed,generated,skipped};
+   if(renamed||generated||upgraded)await wmSaveLedger(store,site,record,data);return {renamed,generated,upgraded,skipped};
   });
-  if(result.renamed||result.generated){await refreshLibrary();notice('Weekly Monitoring updated: '+result.renamed+' filename(s) corrected; '+result.generated+' workbook(s) updated with improved Findings and Details.'+(result.skipped?' '+result.skipped+' changed or missing workbook(s) left untouched.':''),result.skipped?'error':'ok');}
+  if(result.renamed||result.generated||result.upgraded){await refreshLibrary();notice('Weekly Monitoring updated: '+result.renamed+' filename(s) corrected; '+result.generated+' workbook(s) rebuilt; '+result.upgraded+' Pending Issues sheet(s) added.'+(result.skipped?' '+result.skipped+' changed or missing workbook(s) left untouched.':''),result.skipped?'error':'ok');}
   else if(result.skipped)notice('Existing weekly files were left unchanged because their saved links could not be verified.','error');
  }catch(e){notice('Weekly Monitoring update could not be confirmed: '+e.message,'error');}
  finally{setBusy(false);}
 }
 
-async function wmSaveWeek(store,site,ledger,monday){
- if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday)};
+async function wmSaveWeek(store,site,ledger,monday,pendingSnapshot=null){
+ if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday),pendingSnapshot:pendingSnapshot||await wmPendingSnapshot(store,site)};
  const parts=pathFor(data);let parent='';for(const name of parts){const path=browserPath(parent,name),current=await idbResult(store.getMeta(path));if(!current)await idbResult(store.add({path,parent,name,kind:'directory',id:browserEntryId(),modified:Date.now()}));else if(current.kind!=='directory')throw Error('Weekly report folder conflicts with a file.');parent=path;}
  const current=await wmTrustedFile(store,parent,week),name=await wmTargetName(store,parent,reportBase(data),current),blob=await wmBuildWorkbook(data);
- const savedName=await wmWriteNamedWeek(store,parent,week,current,name,blob);week.detailsVersion=WM_DETAILS_VERSION;return savedName;
+ const savedName=await wmWriteNamedWeek(store,parent,week,current,name,blob);week.detailsVersion=WM_DETAILS_VERSION;week.pendingSheetVersion=WM_PENDING_VERSION;return savedName;
 }
 // Same cloud transaction as Daily Report edits/creates/deletes. No cross-account or global data.
 window.techWeeklyOnWrite=async(store,changed,removed)=>{
@@ -186,7 +223,7 @@ window.techWeeklyOnWrite=async(store,changed,removed)=>{
   for(const r of incoming.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old?.modified===r.modified)continue;const entry=await wmReadDaily(store,r).catch(e=>{if(old)throw e;return null;});if(!entry){if(old)throw Error('Could not read linked Daily Report: '+r.name);console.warn('Weekly integration skipped unsupported Daily Report',r.name);continue;}handled.add(r.id);if(old?.entry)affected.add(wmWeekStart(old.entry.date));data.sources[r.id]={modified:r.modified,entry};if(wmHasEntry(entry)||old)affected.add(wmWeekStart(entry.date));dirty=true;}
   if(!dirty)continue;const records=await idbResult(store.getAll());
   for(const week of [...affected]){if(!week)continue;const result=await wmRefreshSources(store,site,data,week,records,handled);for(const w of result.affected)affected.add(w);if(result.skipped.length)console.warn('Weekly integration skipped unsupported reports',result.skipped.length);}
-  for(const week of affected)if(week)await wmSaveWeek(store,site,data,week);
+  const pendingSnapshot=affected.size?await wmPendingSnapshot(store,site,records):null;for(const week of affected)if(week)await wmSaveWeek(store,site,data,week,pendingSnapshot);
   await wmSaveLedger(store,site,record,data);
  }
 };
@@ -194,7 +231,7 @@ async function wmManualSave(){
  if(nrFormBlocked())return;const draft=nrData(),monday=wmWeekStart(draft.date);if(!sites.includes(draft.site)||!monday){nrMessage('Select a registered site and valid date.',true);return;}if(nrSaveInProgress()){nrRequestDeferredSubmit('weekly');return;}window.taDraftFlush?.(true);
  const owner=taOwner(),token=nrToken,submitted=taCommandFormSnapshot(),baseline=taCommandFormBaseline;let committed=false;nrBackgroundSave=true;nrWorking=true;setBusy(true);try{
   taCommandBaseline();reportFilter='';resetReportFilters();showPage('saved');selectLibrarySite(draft.site);buttons();await new Promise(resolve=>setTimeout(resolve,0));
-  const result=await browserTransaction('readwrite',async store=>{if((await idbResult(store.getMeta(draft.site)))?.kind!=='directory')throw Error('Site not found.');const {record,data}=await wmReadLedger(store,draft.site),records=await idbResult(store.getAll());const parent=pathFor(draft).join('/'),base=reportBase(draft),existing=records.filter(r=>r.parent===parent&&r.kind==='file'&&fileFormat(r.name)==='Excel'&&(stem(r.name).toLowerCase()===base.toLowerCase()||stem(r.name).toLowerCase().startsWith(base.toLowerCase()+'_copy-')));if(existing.length&&!await nrConfirmExisting(base,existing.map(r=>r.name),true))throw nrDuplicateCancelled();const refresh=await wmRefreshSources(store,draft.site,data,monday,records),week=wmWeek(data,monday);if(wmHasEntry(draft)){const e=wmEntry(draft);if(!week.manual.some(x=>JSON.stringify(x)===JSON.stringify(e)))week.manual.push(e);}const name=await wmSaveWeek(store,draft.site,data,monday);for(const w of refresh.affected)if(w&&w!==monday)await wmSaveWeek(store,draft.site,data,w);await wmSaveLedger(store,draft.site,record,data);return {name,skipped:refresh.skipped.length};});committed=true;
+  const result=await browserTransaction('readwrite',async store=>{if((await idbResult(store.getMeta(draft.site)))?.kind!=='directory')throw Error('Site not found.');const {record,data}=await wmReadLedger(store,draft.site),records=await idbResult(store.getAll());const parent=pathFor(draft).join('/'),base=reportBase(draft),existing=records.filter(r=>r.parent===parent&&r.kind==='file'&&fileFormat(r.name)==='Excel'&&(stem(r.name).toLowerCase()===base.toLowerCase()||stem(r.name).toLowerCase().startsWith(base.toLowerCase()+'_copy-')));if(existing.length&&!await nrConfirmExisting(base,existing.map(r=>r.name),true))throw nrDuplicateCancelled();const refresh=await wmRefreshSources(store,draft.site,data,monday,records),week=wmWeek(data,monday);if(wmHasEntry(draft)){const e=wmEntry(draft);if(!week.manual.some(x=>JSON.stringify(x)===JSON.stringify(e)))week.manual.push(e);}const pendingSnapshot=await wmPendingSnapshot(store,draft.site,records);const name=await wmSaveWeek(store,draft.site,data,monday,pendingSnapshot);for(const w of refresh.affected)if(w&&w!==monday)await wmSaveWeek(store,draft.site,data,w,pendingSnapshot);await wmSaveLedger(store,draft.site,record,data);return {name,skipped:refresh.skipped.length};});committed=true;
   await refreshLibrary();notice('Saved '+result.name+(result.skipped?' · '+result.skipped+' unsupported Daily Report(s) skipped.':' · Daily Report entries synchronized.'),result.skipped?'error':'ok');
  }catch(e){if(!committed&&owner===taOwner()&&token===nrToken&&submitted===taCommandFormSnapshot()){taCommandFormBaseline=baseline;if(!document.querySelector('[data-page="saved"]').hidden)showPage('new-report');}if(!e.reportCancelled)notice((committed?'Weekly report saved; library refresh failed: ':'Weekly update not confirmed: ')+e.message,'error');}finally{nrBackgroundSave=false;nrWorking=false;setBusy(false);}
 }

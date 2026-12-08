@@ -128,7 +128,7 @@ function taAnalyticsExtractFields(paragraphs){
  let active='';
  for(const raw of paragraphs){const line=String(raw||'').trim();if(!line)continue;
   if(/^(?:prepared\s+by|noted\s+by|approved\s+by|signature)\s*(?:[:：]|$)/i.test(line))break;
-  if(/^(?:company|branch)\s*[:：]|^(?:BARRIER OPERATION REPORT|Please see the Attached Pictures|Attached Pictures|BEFORE|AFTER)$/i.test(line)){active='';continue;}
+  if(/^(?:company|branch)\s*[:：]|^(?:BARRIER OPERATION REPORT|Please see the Attached Pictures?|Attached Pictures?|BEFORE|AFTER)$/i.test(line)){active='';continue;}
   let matched=false;for(const [field,re] of labels){const m=line.match(re);if(!m||m[0].length!==line.length)continue;active=field;const val=(m[1]||'').trim();if(val)fields[field]=[fields[field],val].filter(Boolean).join('\n');else if(!Object.hasOwn(fields,field))fields[field]='';matched=true;break;}
   if(!matched&&active)fields[active]=[fields[active],line].filter(Boolean).join('\n');
  }
@@ -197,10 +197,11 @@ async function taAnalyticsCollect(rows,owner,valid,progress){
   return complete?items.slice():taAnalyticsScan(rows,owner,valid,progress);
  }finally{flight.clients.delete(client);}
 }
-async function taAnalyticsScan(rows,owner,valid,progress,logical=taAnalyticsLogicalRows(rows)){
+function taPendingItems(items){return items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));}
+async function taAnalyticsScan(rows,owner,valid,progress,logical=taAnalyticsLogicalRows(rows),readReport=taReadAnalyticsReport){
  const items=[];let next=0,processed=0,lastProgress=0;
  async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',dailyNoIssue=false,reason='';
- try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await taReadAnalyticsReport(word,owner));}catch{reason='Word details could not be read';}
+ try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await readReport(word,owner));}catch{reason='Word details could not be read';}
  const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields)),issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
  const date=filenameReportDate(r.name)||serviceDateISO(String(fields['Date of Service']||''))||'';
  items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,remarks:fields.Remarks||'',recommendation:fields.Recommendation||'',equipmentCategory,mode:naming?.mode||'',equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
