@@ -19,7 +19,6 @@ async function taWorkspaceIncidents(mode){
  const owner=taOwner(),site=$('taWorkspaceSite').value;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen(mode==='analytics'?'Equipment Analytics':'Pending Issues',mode==='analytics'?site+' · Daily and Technical Reports':site);host.append(element('p','Reading reports…'));
  const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;
  try{
-  if(mode==='analytics'){const migrated=await taMigrateDefectiveReports(site,owner,valid,msg=>{if(valid()&&host.firstElementChild)host.firstElementChild.textContent=msg;});if(!valid())return;if(migrated.converted||migrated.skipped)techToast(migrated.converted+' legacy report(s) converted to Resolved.'+(migrated.skipped?' '+migrated.skipped+' report(s) could not be verified; originals preserved.':''),migrated.skipped?'warning':'ok');}
   const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
   const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
   if(mode==='analytics'){taRenderAnalytics(host,items,site);return;}
