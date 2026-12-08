@@ -9,6 +9,7 @@ async function nrCreate(tech){
  try{
   if(!root||!sites.includes(data.site)||taDeleteJob?.site===data.site||!validDate(data.date))throw Error('Select an available registered site and a valid date.');
   const q={...data,createdFromTemplate:true};if(reportBase(q).length>225)throw Error('Shorten the filename details (maximum 225 characters).');
+  if(!await taConfirmPendingTechnicalDuplicate(q,null,()=>submittedOwner===taOwner()&&submittedToken===nrToken&&taCommandFormSnapshot()===submittedForm))return;
   window.techCloudPrime?.();presentPendingReport(pathFor(q),reportBase(q),[{ext:reportExt}],data.type,false);
   const photos=nrPhotoSnapshot(),signature=$('sigInclude').checked?sigCurrent:null,storage=root;
   const build=()=>weekly?wmBuildWorkbook(data):(tech||data.type==='DAILY-REPORT')?nrBuild(data,photos,tech&&data.type==='TECHNICAL-REPORT'?q:null,signature):(async()=>{const d=await (await storage.getDirectoryHandle(data.site)).getDirectoryHandle('.fileorg-templates');return (await d.getFileHandle(data.type+reportExt)).getFile();})();

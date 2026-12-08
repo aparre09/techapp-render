@@ -164,6 +164,40 @@ function taAnalyticsSnapshotKey(rows,owner){
  if(rows.length>2500||rows.some(r=>!r.path||!r.handle?.id||!Number.isFinite(r.modified)))return '';
  return JSON.stringify([owner,rows.map(r=>[r.path,r.name,r.site,r.year,r.month,r.category,taReportIndexRevision(r)]).sort((a,b)=>a[0].localeCompare(b[0]))]);
 }
+// Advisory duplicate detection: compare only verified unresolved technical troubleshooting reports.
+function taDuplicateNormalize(value){return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+function taDuplicateSubject(value){
+ let s=taDuplicateNormalize(value).replace(/\b(?:not responding|does not respond|doesn t respond|unresponsive|not working|not functioning|unable to read|cannot read|can t read|reading failure|read failure|reader failure)\b/g,' fault ').replace(/\bcards\b/g,'card').replace(/\b(?:the|a|an|to|of|on|at|is|was|with|for|and)\b/g,' ');
+ return [...new Set(s.split(/\s+/).filter(Boolean))].sort();
+}
+function taDuplicateSubjectMatches(a,b){
+ const aa=taDuplicateNormalize(a),bb=taDuplicateNormalize(b);if(!aa||!bb)return false;if(aa===bb)return true;
+ const x=taDuplicateSubject(a),y=taDuplicateSubject(b),common=x.filter(v=>y.includes(v)).length;
+ return common>=2&&common/Math.max(x.length,y.length)>=0.75;
+}
+function taPendingTechnicalDuplicates(q,items,link=null){
+ if(q.type!=='TECHNICAL-REPORT'||upMode(q.mode)!=='DAMAGED'||q.emptyReport||!q.subject||!q.location)return [];
+ const norm=taDuplicateNormalize,site=q.site,location=norm(q.location),category=norm(q.equipmentCategory);
+ return items.filter(x=>{
+  if(!x.verified||x.noIssue||x.type!=='TECHNICAL-REPORT'||x.r?.site!==site||norm(x.status)!=='pending'||upMode(x.mode)!=='DAMAGED'||norm(x.location)!==location)return false;
+  if(link&&x.warrantyLink&&(x.warrantyLink.site!==link.site||x.warrantyLink.id!==link.id))return false;
+  const equipment=norm(x.equipmentCategory);if(category&&equipment&&category!=='unclassified'&&equipment!=='unclassified'&&category!==equipment)return false;
+  return taDuplicateSubjectMatches(q.subject,x.issue);
+ }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+}
+async function taConfirmPendingTechnicalDuplicate(q,link,valid){
+ if(q.type!=='TECHNICAL-REPORT'||upMode(q.mode)!=='DAMAGED'||q.emptyReport||!q.subject||!q.location)return true;
+ const owner=taOwner(),alive=()=>!!owner&&owner===taOwner()&&valid();
+ if(!alive())return false;
+ const rows=visibleLibrary().filter(r=>r.site===q.site&&!r.pending&&savedReportType(r)==='TECHNICAL-REPORT'&&/\.docx$/i.test(r.name));
+ const items=await taAnalyticsCollect(rows,owner,alive);if(!alive())return false;
+ const matches=taPendingTechnicalDuplicates(q,items,link);
+ if(!matches.length)return true;
+ const first=matches[0],notes=matches.slice(0,4).map(x=>[x.issue,x.date,x.location,'Pending'].filter(Boolean).join(' · '));
+ if(matches.length>4)notes.push('Plus '+(matches.length-4)+' more related pending reports.');
+ notes.push('Recommended: cancel and edit the existing report in Pending Issues. No existing file will be overwritten.');
+ return !!await techConfirm({title:'Possible duplicate report',name:first.r.name,type:'Existing Pending Technical Report',message:'A similar unresolved issue already exists at this location. Create a separate report only if this is a different incident.',notes,accept:'Create separate report',tone:'warning'})&&alive();
+}
 async function taAnalyticsCollect(rows,owner,valid,progress){
  if(!owner||owner!==taOwner()||!valid()||!rows.length)return [];
  if(taAnalyticsSnapshotOwner!==owner){taAnalyticsSnapshots.clear();taAnalyticsFlights.clear();taAnalyticsSnapshotOwner=owner;}

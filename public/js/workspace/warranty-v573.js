@@ -325,6 +325,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
    if(!valid()||locked()||!form.reportValidity())return;let q;try{q=validate();}catch(e){msg.textContent=e.message;return;}
    working=true;const controls=[...form.querySelectorAll('input,textarea,select,button')];controls.forEach(c=>c.disabled=true);msg.textContent=commit?'Preparing report…':'Preparing preview…';let saved=false;
    try{
+    if(commit&&!await taConfirmPendingTechnicalDuplicate(q,{id:row.id,site},valid)){msg.textContent='Creation cancelled. Existing report unchanged.';return;}
     const f=await build(q);if(!valid())throw Error('Account or site changed.');
     if(!commit){await showSavedPreview({name:f.name,handle:{getFile:async()=>f}},'0.7',true);msg.textContent='';return;}
     let pdf=null;if(alsoPdf.checked){pdf=await convertWord(f);if(!await isPDF(pdf))throw Error('PDF generation failed. Uncheck PDF to save Word only.');}

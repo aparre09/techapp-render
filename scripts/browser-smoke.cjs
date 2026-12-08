@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.88');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.89');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -877,6 +877,12 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyReport,{info:[['Subject','UPS installation'],['Type of Report','Technical Report']],opened:true,bothOpen:true,returned:true,unknown:[['Subject','—'],['Type of Report','—']]});
         console.log('PASS: '+name+' warranty report metadata and nested report preview.');
+        const duplicateCheck=await page.evaluate(()=>{
+          const q={type:'TECHNICAL-REPORT',mode:'DAMAGED',site:'MCIA',date:'2026-12-08',location:'T2 Entrance',subject:'GP60 not responding to cards',equipmentCategory:'GP60'};
+          const incident={r:{site:'MCIA',name:'pending.docx'},verified:true,noIssue:false,type:'TECHNICAL-REPORT',mode:'DAMAGED',location:'T2 Entrance',issue:'GP60 unable to read cards',date:'2026-12-01',status:'Pending',equipmentCategory:'GP60'};
+          const count=(data,list,link)=>taPendingTechnicalDuplicates(data,list,link).length;
+          return {related:count(q,[incident]),resolved:count(q,[{...incident,status:'Resolved'}]),location:count(q,[{...incident,location:'T2 Exit'}]),installation:count({...q,mode:'INSTALLATION'},[incident]),category:count(q,[{...incident,equipmentCategory:'UPS'}]),warranty:count(q,[{...incident,warrantyLink:{id:'other',site:'MCIA'}}],{id:'one',site:'MCIA'}),same:count(q,[{...incident,warrantyLink:{id:'one',site:'MCIA'}}],{id:'one',site:'MCIA'}),unrelated:count(q,[{...incident,issue:'GP60 screen cracked'}]),site:count(q,[{...incident,r:{site:'PANGLAO'}}])};
+        });assert.deepEqual(duplicateCheck,{related:1,resolved:0,location:0,installation:0,category:0,warranty:0,same:1,unrelated:0,site:0});
         const pendingStatusChoices=await page.evaluate(()=>{const s=taPendingStatusSelect();return {values:[...s.options].map(o=>o.value),selected:s.value};});assert.deepEqual(pendingStatusChoices,{values:['Pending','Resolved'],selected:'Pending'});
         const warrantyTabs=await page.evaluate(()=>{const today='2026-12-08',rows=[{id:'old',expiry:'2026-12-07',start:'2025-12-07'},{id:'today',expiry:today,start:'2025-12-08'},{id:'soon',expiry:'2026-12-20',start:'2025-12-20'},{id:'active',expiry:'2027-12-08',start:today}];const ids=(tab,filter='all',date=today)=>taWarrantyTabRows(rows,tab,date,filter).map(x=>x.id);return {accepted:ids('accepted'),expired:ids('expired'),soon:ids('accepted','soon'),active:ids('accepted','active'),tomorrow:ids('expired','all','2026-12-09'),unchanged:rows.length};});assert.deepEqual(warrantyTabs,{accepted:['today','soon','active'],expired:['old'],soon:['today','soon'],active:['active'],tomorrow:['old','today'],unchanged:4});
         const warrantyCondition=await page.evaluate(()=>{
