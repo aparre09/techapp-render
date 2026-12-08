@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.73');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.74');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -118,9 +118,13 @@ const server=http.createServer((req,res)=>{
           if(wmRecoveryMatch([moved,other],parent,week,reportBase(data)).source!==moved)throw Error('Moved workbook not recovered');
           if(wmRecoveryMatch([moved,duplicate],parent,week,reportBase(data)).source!==null)throw Error('Ambiguous workbook accepted');
           if(wmRecoveryMatch([other],parent,week,reportBase(data)).source!==null)throw Error('Cross-site workbook accepted');
+          const missing=wmRecoveryMatch([],parent,week,reportBase(data)),ambiguous=wmRecoveryMatch([moved,duplicate],parent,week,reportBase(data));
+          const originalLink=JSON.stringify(week.file);
+          if(wmInactiveReference(week,ambiguous,[],{skipped:[]})||wmInactiveReference(week,missing,[{date:monday}],{skipped:[]})||wmInactiveReference(week,missing,[],{skipped:['unreadable.docx']}))throw Error('Active or uncertain reference marked inactive');
+          if(!wmInactiveReference(week,missing,[],{skipped:[]})||week.recoveryState!=='inactive-missing'||JSON.stringify(week.file)!==originalLink||wmInactiveReference(week,missing,[],{skipped:[]}))throw Error('Inactive reference preservation or idempotence failed');
           map.delete(source.path);map.set(moved.path,moved);
           const found=await wmRecoverySource(store,parent,week,reportBase(data)),outcome=await wmRecoverLegacyWorkbook(store,site,ledger,monday,parent,found,data.pendingSnapshot),copy=map.get(week.legacyRecovery.output.path),checked=await JSZip.loadAsync(await copy.blob.arrayBuffer());
-          return {already,outcome,original:map.get(moved.path)===moved,bytes:await checked.file('xl/worksheets/sheet1.xml').async('string')===original,hasPending:(await wmUpgradeLegacyWorkbook(copy.blob,data)).existing,repeat:await wmLegacyRecoveryCurrent(store,parent,week),unlinked:week.file.id==='old'};
+          return {already,outcome,original:map.get(moved.path)===moved,bytes:await checked.file('xl/worksheets/sheet1.xml').async('string')===original,hasPending:(await wmUpgradeLegacyWorkbook(copy.blob,data)).existing,repeat:await wmLegacyRecoveryCurrent(store,parent,week),unlinked:week.file.id==='old'&&!week.recoveryState};
         });
         assert.deepEqual(legacyWeekly,{already:true,outcome:'copied',original:true,bytes:true,hasPending:true,repeat:true,unlinked:true});
         console.log('PASS: '+name+' legacy workbook recovery without ledger rows, original sheet bytes preserved, no duplicate copies.');

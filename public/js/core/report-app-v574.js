@@ -2876,7 +2876,7 @@ async function wmTargetName(store,parent,base,current){
 async function wmWriteNamedWeek(store,parent,week,current,name,blob){
  const next={path:parent+'/'+name,parent,name,kind:'file',id:current?.id||browserEntryId(),modified:Math.max(Date.now(),(current?.modified||0)+1),blob};
  if(current&&current.path===next.path)await idbResult(store.put(next));else{await idbResult(store.add(next));if(current)await idbResult(store.delete(current.path));}
- week.file={name,id:next.id,modified:next.modified};return name;
+ week.file={name,id:next.id,modified:next.modified};delete week.recoveryState;return name;
 }
 // Upgrade only unchanged, ledger-linked workbooks. Never touch independently uploaded workbooks.
 // Recover from the saved ledger into a new workbook only; never overwrite an unverified file.
@@ -2889,14 +2889,21 @@ function wmRecoveryMatch(records,parent,week,base){
  const site=parent.split('/')[0],files=records.filter(r=>{const p=String(r.path||'').split('/');return r.kind==='file'&&p.length===5&&p[0]===site&&/^(weeklymonitoring|weeklymonitoringreport|weeklymonitoringreports)$/i.test(p[3].replace(/[^a-z0-9]/gi,''))&&/\.xlsx$/i.test(r.name);});
  const oldId=week.file?.id,oldName=String(week.file?.name||'').toLowerCase();
  for(const matches of [files.filter(r=>oldId&&r.id===oldId),files.filter(r=>oldName&&r.name.toLowerCase()===oldName),files.filter(r=>wmRangeName(r.name,base))]){
-  if(matches.length)return {source:matches.length===1?matches[0]:null,reason:matches.length===1?'':'Multiple matching workbooks; originals preserved'};
+  if(matches.length)return {source:matches.length===1?matches[0]:null,kind:matches.length===1?'matched':'ambiguous',reason:matches.length===1?'':'Multiple matching workbooks; originals preserved'};
  }
- return {source:null,reason:'No matching workbook found in this site'};
+ return {source:null,kind:'missing',reason:'No matching workbook found in this site'};
 }
 async function wmRecoverySource(store,parent,week,base){
  return wmRecoveryMatch(await idbResult(store.getAll()),parent,week,base).source;
 }
 const wmReviewNotices=new Map();
+// Retain the original reference, but treat a link with neither a workbook nor recoverable rows
+// as inactive. Recheck on later opens; ambiguous matches and unreadable source data remain warnings.
+function wmInactiveReference(week,match,rows,refresh){
+ if(match.kind!=='missing'||match.source||rows.length||refresh.skipped.length)return false;
+ if(week.recoveryState==='inactive-missing')return false;
+ week.recoveryState='inactive-missing';return true;
+}
 // Append the worksheet without altering any existing sheet bytes or existing styles.
 async function wmUpgradeLegacyWorkbook(blob,data){
  const zip=await JSZip.loadAsync(await blob.arrayBuffer()),ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships',ct='http://schemas.openxmlformats.org/package/2006/content-types';
@@ -2929,7 +2936,7 @@ async function wmRecoverLegacyWorkbook(store,site,ledger,monday,parent,source,pe
  const week=wmWeek(ledger,monday),full=await idbResult(store.get(source.path));if(!(full?.blob instanceof Blob))throw Error('Original workbook unavailable');
  const result=await wmUpgradeLegacyWorkbook(full.blob,{...profileFor(site),site,date:monday,type:'WEEKLY-MONITORING',pendingSnapshot});let output=source;
  if(!result.existing){const base=reportBase({site,date:monday,type:'WEEKLY-MONITORING'}),folder=source.parent,name=await wmTargetName(store,folder,base,null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
- const ref=r=>({path:r.path,name:r.name,id:r.id,modified:r.modified});week.legacyRecovery={source:ref(source),output:ref(output),version:WM_PENDING_VERSION};return result.existing?'already':'copied';
+ const ref=r=>({path:r.path,name:r.name,id:r.id,modified:r.modified});week.legacyRecovery={source:ref(source),output:ref(output),version:WM_PENDING_VERSION};delete week.recoveryState;return result.existing?'already':'copied';
 }
 async function wmMigrateSiteNames(site){
  if(busy||nrWorking||!root||!sites.includes(site))return;
@@ -2939,7 +2946,7 @@ async function wmMigrateSiteNames(site){
   const pending=Object.entries(initial.weeks).filter(([m,w])=>validDate(m)&&w?.file&&(!wmRangeName(w.file.name,reportBase({site,date:m,type:'WEEKLY-MONITORING'}))||(w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(initial,m))||w.pendingSheetVersion!==WM_PENDING_VERSION));
   if(!pending.length)return;
   const result=await browserTransaction('readwrite',async store=>{
-   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,recovered=0,legacyCopies=0,already=0;const skipped=[];let pendingSnapshot=null,records=null;
+   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,recovered=0,legacyCopies=0,already=0,referenceChanges=0;const skipped=[];let pendingSnapshot=null,records=null;
    for(const [m,w] of Object.entries(data.weeks)){
     if(!validDate(m)||!w?.file)continue;const q={site,date:m,type:'WEEKLY-MONITORING'},base=reportBase(q),rename=!wmRangeName(w.file.name,base),generate=w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(data,m);const upgrade=w.pendingSheetVersion!==WM_PENDING_VERSION;if(!rename&&!generate&&!upgrade)continue;
     const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);
@@ -2947,13 +2954,14 @@ async function wmMigrateSiteNames(site){
      if(await wmLegacyRecoveryCurrent(store,parent,w))continue;
      records??=await idbResult(store.getAll());const match=wmRecoveryMatch(records,parent,w,base),source=match.source;let reason=match.reason;
      if(source){try{pendingSnapshot??=await wmPendingSnapshot(store,site);const outcome=await wmRecoverLegacyWorkbook(store,site,data,m,parent,source,pendingSnapshot);if(outcome==='already')already++;else legacyCopies++;continue;}catch(e){reason=e.message;}}
-     try{records??=await idbResult(store.getAll());const staged=JSON.parse(JSON.stringify(data));const refreshed=await wmRefreshSources(store,site,staged,m,records);if(!source&&!wmRows(staged,m).length)reason+='; '+(refreshed.skipped.length?'some Daily Reports could not be read':'no saved report rows to rebuild');if(wmRows(staged,m).length){pendingSnapshot??=await wmPendingSnapshot(store,site);if(await wmRecoverUnverifiedWeek(store,site,staged,m,pendingSnapshot)){data.sources=staged.sources;data.weeks[m]=staged.weeks[m];recovered++;continue;}}}catch(e){reason=e.message;}
+     try{records??=await idbResult(store.getAll());const staged=JSON.parse(JSON.stringify(data));const refreshed=await wmRefreshSources(store,site,staged,m,records);const rows=wmRows(staged,m);if(match.kind==='missing'&&!rows.length&&!refreshed.skipped.length){if(wmInactiveReference(w,match,rows,refreshed))referenceChanges++;continue;}if(w.recoveryState){delete w.recoveryState;referenceChanges++;}if(!source&&!rows.length)reason+='; '+(refreshed.skipped.length?'some Daily Reports could not be read':'no saved report rows to rebuild');if(rows.length){pendingSnapshot??=await wmPendingSnapshot(store,site);if(await wmRecoverUnverifiedWeek(store,site,staged,m,pendingSnapshot)){data.sources=staged.sources;data.weeks[m]=staged.weeks[m];recovered++;continue;}}}catch(e){reason=e.message;}
      skipped.push(m+': '+reason);continue;
     }
+    if(w.recoveryState){delete w.recoveryState;referenceChanges++;}
     let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
     const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}if(generate||upgrade){w.pendingSheetVersion=WM_PENDING_VERSION;upgraded++;}
    }
-   if(renamed||generated||upgraded||recovered||legacyCopies||already)await wmSaveLedger(store,site,record,data);return {renamed,generated,upgraded,recovered,legacyCopies,already,skipped};
+   if(renamed||generated||upgraded||recovered||legacyCopies||already||referenceChanges)await wmSaveLedger(store,site,record,data);return {renamed,generated,upgraded,recovered,legacyCopies,already,skipped};
   });
   const updated=result.renamed||result.generated||result.upgraded||result.recovered||result.legacyCopies||result.already;
   if(updated)await refreshLibrary();
