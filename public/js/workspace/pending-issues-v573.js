@@ -21,20 +21,33 @@ async function taWorkspaceIncidents(mode){
  try{
   const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.replaceChildren();
   if(mode==='analytics'){taRenderAnalytics(host,items,site);return;}
-  const skipped=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available').length;
+  const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
   const pending=items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));
-  taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,skipped,owner,valid);
+  taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);
  }catch(e){if(valid())host.replaceChildren(element('p','Could not load reports: '+e.message));}
 }
-function taRenderPendingSplit(host,pending,site,skipped,owner,valid){
+function taOpenUnreadReports(items,site,owner,valid){
+ if(!valid()||owner!==taOwner()||busy||$('taUnreadReportsDialog'))return;
+ const dlg=element('dialog',undefined,'preset-dialog');dlg.id='taUnreadReportsDialog';dlg.setAttribute('aria-label','Unreadable reports');
+ const head=element('div',undefined,'location-header'),close=element('button','×','location-close');close.type='button';close.setAttribute('aria-label','Close unreadable reports');head.append(element('h2','Unreadable reports'),close);
+ const body=element('div',undefined,'preset-body');body.append(element('p',site+' · '+items.length+' report'+(items.length===1?'':'s'),'muted'));
+ if(!items.length)body.append(element('p','All report files were readable.','muted'));
+ for(const x of items){
+  const row=element('div',undefined,'ta-unread-row');row.append(element('strong',x.r.name),element('span',x.reason,'ta-unread-reason'),element('small',[x.date,x.r.path].filter(Boolean).join(' · ')));
+  const view=element('button','View report');view.type='button';view.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}dlg.close();if(!$('savedPreview').open)void showSavedPreview(current);};row.append(view);body.append(row);
+ }
+ dlg.append(head,body);document.body.append(dlg);close.onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());dlg.addEventListener('click',e=>{if(e.target!==dlg)return;const b=dlg.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dlg.close();});dlg.showModal();
+}
+function taRenderPendingSplit(host,pending,site,unreadable,owner,valid){
+ const skipped=unreadable.length;
  const overview=element('section',undefined,'ta-p7-overview');
  const title=$('taWorkspaceTitle'),overviewButton=element('button','Overview','ta-wc-overview-button');
  overviewButton.type='button';overviewButton.setAttribute('aria-label','Pending issues overview');
  title.replaceChildren(overviewButton);$('taWorkspaceSubtitle').textContent='';
  const stats=element('div',undefined,'ta-p7-stats');
- for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unread reports',skipped,'unread']]){
- const card=element('div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));stats.append(card);}
+ for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unreadable reports',skipped,'unread']]){
+ const card=element(kind==='unread'?'button':'div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));if(kind==='unread'){card.type='button';card.setAttribute('aria-label','Trace '+skipped+' unreadable reports');card.onclick=()=>taOpenUnreadReports(unreadable,site,owner,valid);}stats.append(card);}
  overview.append(stats);host.append(overview);
  const filter=element('div',undefined,'ta-pending-filter ta-pending-v504-filter'),search=element('input',undefined,'ta-pending-search');
  search.type='search';search.id='taPendingSearch';search.placeholder='Search pending issues…';search.setAttribute('aria-label','Search pending issues');search.autocomplete='off';

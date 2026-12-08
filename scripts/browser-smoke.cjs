@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.49');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.50');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -320,7 +320,7 @@ const server=http.createServer((req,res)=>{
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
-          taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,rows,'MCIA',3,'test',()=>false);
+          taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,rows,'MCIA',Array.from({length:3},(_,i)=>({r:{name:'unreadable-'+i+'.pdf'},reason:'No DOCX copy available'})),'test',()=>false);
           if(host.querySelector('.ta-age-panel,.ta-age-grid'))throw new Error('Pending Issue Aging panel must not be displayed');
           if(!host.textContent.includes('Age since service'))throw new Error('Individual issue age must remain available');
           const list=()=>[...host.querySelectorAll('.ta-p7-item')],visible=el=>getComputedStyle(el).display!=='none';
@@ -348,6 +348,15 @@ const server=http.createServer((req,res)=>{
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
         assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
+        const trace=await page.evaluate(()=>{
+          const oldOwner=taOwner,owner='trace-smoke',workspace=$('taWorkspaceDialog');
+          try{taOwner=()=>owner;const host=taWorkspaceOpen('Pending Issues','MCIA'),items=[{r:{name:'missing.docx.pdf',path:'MCIA/missing.docx.pdf'},reason:'No DOCX copy available',date:'2026-12-07'},{r:{name:'unreadable.docx',path:'MCIA/unreadable.docx'},reason:'Word details could not be read'}];
+          taRenderPendingSplit(host,[],'MCIA',items,owner,()=>workspace.open);host.querySelector('button.ta-p7-stat.unread').click();const dialog=$('taUnreadReportsDialog');
+          const rows=[...dialog.querySelectorAll('.ta-unread-row')].map(r=>[r.querySelector('strong').textContent,r.querySelector('.ta-unread-reason').textContent]);dialog.querySelector('.location-close').click();const returned=workspace.open&&!dialog.open;return {rows,returned};}
+          finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;}
+        });
+        assert.deepEqual(trace,{rows:[['missing.docx.pdf','No DOCX copy available'],['unreadable.docx','Word details could not be read']],returned:true});
+        console.log('PASS: '+name+' unreadable report trace with filenames and reasons.');
         const previewReturn=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),preview=$('savedPreview');
           const oldLibrary=library,oldOwner=taOwner,oldEdit=editLibraryWord;
@@ -355,7 +364,7 @@ const server=http.createServer((req,res)=>{
           try{
             library=[report];taOwner=()=> 'preview-test';
             const host=taWorkspaceOpen('Pending Issues','MCIA');
-            taRenderPendingSplit(host,[{issue:'Selected pending report',location:'T2',date:'2026-12-07',recommendation:'Test',status:'Pending',r:report}],'MCIA',0,'preview-test',()=>dialog.open);
+            taRenderPendingSplit(host,[{issue:'Selected pending report',location:'T2',date:'2026-12-07',recommendation:'Test',status:'Pending',r:report}],'MCIA',[],'preview-test',()=>dialog.open);
             host.querySelector('.ta-p7-item').click();
             const before=host.querySelector('.ta-p7-hero h3').textContent;
             host.querySelector('.ta-p7-commands .ta-p7-view').click();
