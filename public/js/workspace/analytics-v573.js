@@ -204,11 +204,17 @@ function taSmartReadKeys(owner,site){
  try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved))for(const id of saved)if(typeof id==='string')result.add(id);}catch{}
  return result;
 }
-function taSmartMarkRead(alert,owner,site){
- if(!owner||owner!==taOwner()||typeof alert?.key!=='string')return;
- const key=taSmartReadStorageKey(owner,site),read=taSmartReadKeys(owner,site);read.add(alert.key);taSmartReadMemory.set(key,read);
+function taSmartStoreReadKeys(keys,owner,site){
+ if(!owner||owner!==taOwner())return;
+ const key=taSmartReadStorageKey(owner,site),read=taSmartReadKeys(owner,site);
+ for(const id of keys)if(typeof id==='string')read.add(id);
+ taSmartReadMemory.set(key,read);
  try{localStorage.setItem(key,JSON.stringify([...read]));}catch{}
 }
+function taSmartMarkRead(alert,owner,site){taSmartStoreReadKeys([alert?.key],owner,site);}
+function taSmartClearedKey(key){return 'cleared:'+key;}
+function taSmartVisibleAlerts(alerts,owner,site){const read=taSmartReadKeys(owner,site);return alerts.filter(a=>!read.has(taSmartClearedKey(a.key)));}
+function taSmartClearAll(alerts,owner,site){taSmartStoreReadKeys(alerts.flatMap(a=>typeof a.key==='string'?[a.key,taSmartClearedKey(a.key)]:[]),owner,site);}
 function taSmartUnreadCount(alerts,owner,site){const read=taSmartReadKeys(owner,site);return new Set(alerts.filter(a=>!read.has(a.key)).map(a=>a.key)).size;}
 function taSmartBadge(count,site,owner){
  const b=$('taSmartBell');if(!b)return;
@@ -235,19 +241,21 @@ function taNotificationIcon(kind){
  for(const [tag,attrs] of shapes){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));svg.append(node);}return svg;
 }
 function taRenderNotificationInbox(host,alerts,site,owner,valid){
- const panel=element('section',undefined,'ta-notify-inbox'),filters=element('div',undefined,'ta-notify-filters'),list=element('div',undefined,'ta-notify-list');
+ const panel=element('section',undefined,'ta-notify-inbox'),toolbar=element('div',undefined,'ta-notify-toolbar'),filters=element('div',undefined,'ta-notify-filters'),list=element('div',undefined,'ta-notify-list'),clear=element('button','Clear all','ta-notify-clear');
+ clear.type='button';clear.setAttribute('aria-label','Clear all notifications for this site');clear.title='Clear all notifications without deleting reports';
  filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter notifications');list.setAttribute('aria-live','polite');
  const categories=[['all','All'],['pending','Pending'],['warranty','Warranty'],['recurring','Recurring']];
  let selected='all';
- const draw=()=>{for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.kind===selected));list.replaceChildren();const visible=alerts.filter(a=>selected==='all'||a.kind===selected);
+ const draw=()=>{const remaining=taSmartVisibleAlerts(alerts,owner,site);clear.disabled=remaining.length===0;for(const b of filters.children){b.setAttribute('aria-pressed',String(b.dataset.kind===selected));const count=b.dataset.kind==='all'?remaining.length:remaining.filter(a=>a.kind===b.dataset.kind).length;b.textContent=b.dataset.label+' · '+count;}list.replaceChildren();const visible=remaining.filter(a=>selected==='all'||a.kind===selected);
  if(!visible.length){list.append(element('p',selected==='all'?'No current alerts.':'No '+selected+' alerts.','ta-notify-empty'));return;}
  for(const a of visible){const row=element('button',undefined,'ta-notify-row');row.type='button';row.dataset.kind=a.kind;row.dataset.severity=a.severity;row.dataset.read=String(taSmartReadKeys(owner,site).has(a.key));
  const icon=element('span',undefined,'ta-notify-icon');icon.append(taNotificationIcon(a.kind));const copy=element('span',undefined,'ta-notify-copy');copy.append(element('strong',a.title,'ta-notify-title'),element('span',a.location||'Unknown location','ta-notify-location'),element('span',a.detail,'ta-notify-detail'));
  const indicator=element('span',undefined,'ta-notify-unread');indicator.setAttribute('aria-hidden','true');const arrow=element('span','›','ta-notify-arrow');arrow.setAttribute('aria-hidden','true');row.append(icon,copy,indicator,arrow);
  row.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartMarkRead(a,owner,site);row.dataset.read='true';taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);for(const other of list.querySelectorAll('.ta-notify-row'))if(other.dataset.alertKey===a.key)other.dataset.read='true';if(a.kind==='pending'){taEquipmentReportButton(a.reports[0],owner,valid).click();}else if(a.kind==='recurring'){taOpenUnclassifiedTrace(a.reports,site,'All','All',false,'Recurring issue');}else void taWorkspaceWarranty();};row.dataset.alertKey=a.key;list.append(row);}
  };
- for(const [kind,label] of categories){const count=kind==='all'?alerts.length:alerts.filter(a=>a.kind===kind).length;const b=element('button',label+' · '+count,'ta-notify-filter');b.type='button';b.dataset.kind=kind;b.setAttribute('aria-pressed',String(kind===selected));b.onclick=()=>{selected=kind;draw();};filters.append(b);}
- panel.append(filters,list);host.append(panel);draw();
+ for(const [kind,label] of categories){const count=kind==='all'?alerts.length:alerts.filter(a=>a.kind===kind).length;const b=element('button',label+' · '+count,'ta-notify-filter');b.type='button';b.dataset.kind=kind;b.dataset.label=label;b.setAttribute('aria-pressed',String(kind===selected));b.onclick=()=>{selected=kind;draw();};filters.append(b);}
+ clear.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartClearAll(alerts,owner,site);taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);selected='all';draw();};
+ toolbar.append(filters,clear);panel.append(toolbar,list);host.append(panel);draw();
 }
 async function taWorkspaceEquipment(mode='equipment'){
  const owner=taOwner(),site=$('taWorkspaceSite').value;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}

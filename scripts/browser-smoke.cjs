@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.48');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.49');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -126,6 +126,21 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(readState,{counts:[8,7,6,5,4,3,2,1,0],duplicate:0,persisted:0,newAlert:1,otherSite:8,otherAccount:8});
         console.log('PASS: '+name+' notification unread countdown, persistence and account/site isolation.');
+        const cleared=await page.evaluate(()=>{
+          const oldOwner=taOwner,owner='notify-clear-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key);
+          const make=i=>({key:'clear-'+i,kind:'pending',severity:'warning',title:'Issue '+i,location:'T2',detail:'Pending',reports:[]}),alerts=[make(1),make(2)],host=element('div');
+          try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
+          taRenderNotificationInbox(host,alerts,site,owner,()=>true);
+          const clear=host.querySelector('.ta-notify-clear');host.querySelector('[data-kind="warranty"].ta-notify-filter').click();clear.click();
+          const empty=host.querySelector('.ta-notify-empty')?.textContent,disabled=clear.disabled,unread=taSmartUnreadCount(alerts,owner,site),filters=[...host.querySelectorAll('.ta-notify-filter')].map(b=>b.textContent);
+          taSmartReadMemory.delete(key);const reopened=element('div');taRenderNotificationInbox(reopened,[...alerts,make(3)],site,owner,()=>true);
+          const fresh=[...reopened.querySelectorAll('.ta-notify-title')].map(x=>x.textContent),newUnread=taSmartUnreadCount([...alerts,make(3)],owner,site),otherSite=taSmartVisibleAlerts(alerts,owner,'OTHER').length;
+          taOwner=()=>owner+'-other';const otherAccount=taSmartVisibleAlerts(alerts,owner+'-other',site).length;
+          return {empty,disabled,unread,filters,fresh,newUnread,otherSite,otherAccount};
+          }finally{taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
+        });
+        assert.deepEqual(cleared,{empty:'No current alerts.',disabled:true,unread:0,filters:['All · 0','Pending · 0','Warranty · 0','Recurring · 0'],fresh:['Issue 3'],newUnread:1,otherSite:2,otherAccount:2});
+        console.log('PASS: '+name+' clear-all notifications, persistent dismissal and new alerts.');
         const indexed=await page.evaluate(async()=>{
           const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
           try{taOwner=()=>owner;const file=await nrBuild({type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'UPS defective',action:'',status:'Pending',remarks:'',recommendation:'Check UPS'}, {},null,null);
