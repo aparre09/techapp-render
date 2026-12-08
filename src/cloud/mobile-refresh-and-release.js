@@ -110,7 +110,7 @@ async function checkVersionAndOffer(force=false){
  if(versionChecking||!navigator.onLine||document.hidden||(!force&&Date.now()-lastVersionCheck<180000))return;
  if(!force&&!pullRefreshReady())return;
  versionChecking=true;lastVersionCheck=Date.now();if(versionButton)versionButton.disabled=true;versionState('Checking deployed version…');
- try{const latest=await checkMobileRelease();if(!latest){versionState('You are on the latest deployed version.');if(versionButton)versionButton.textContent='Refresh / Check updates';return;}
+ try{const latest=await checkMobileRelease();if(!latest){versionState('Up to date · '+(document.querySelector('.techapp-version')?.textContent||'').trim());if(versionButton)versionButton.textContent='Refresh / Check updates';return;}
  versionState('Update v'+latest+' is available.');if(versionButton)versionButton.textContent='Update to v'+latest;
  }catch(e){versionState(e.message||'Update check unavailable.');}finally{versionChecking=false;if(versionButton)versionButton.disabled=false;}
 }

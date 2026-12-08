@@ -1,7 +1,7 @@
 const DATABASE_ENDPOINT='https://dzvkfsxkaqjmgrvchcub.supabase.co/functions/v1/techapp-library', DATABASE_PUBLIC_KEY="sb_publishable_T8fpeh47qFci1_W4_hmovA_Dokr3dWE";
 let dbSession='',dbExpiry=0,driveBase='',legacyCheckedAt=0,legacyConflict=false;
 function clearDatabase(){dbSession='';dbExpiry=0;driveBase='';legacyCheckedAt=0;legacyConflict=false;}
-function databaseLabel(message){const el=document.getElementById('taDatabaseState');if(el)el.textContent=message;}
+function databaseLabel(message){const el=document.getElementById('taDatabaseState');if(el){const connected=message.startsWith('Primary database connected');el.textContent=connected?'Connected':message;el.title=message;el.dataset.connected=String(connected);}}
 async function databaseRequest(body,credential){
  let r;try{r=await fetch(DATABASE_ENDPOINT,{method:'POST',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+credential,apikey:DATABASE_PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(45000)});}catch(e){const err=Error('Database network request not confirmed. Reopen TechApp before retrying.');err.network=true;throw err;}
  let data;try{data=await r.json();}catch{data={};}
