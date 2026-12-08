@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.22');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.23');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1192,6 +1192,16 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(scopeTrace,{total:5,included:2,excluded:3,groups:[1,1,1,1,1],stats:3,rendered:true});
         console.log('PASS: '+name+' date-scoped technical report breakdown accounts for every report and traces automatic suggested-mode inclusion without changes.');
+        const installationAnalytics=await page.evaluate(()=>{
+          const owner='installation-analytics-test',site='MCIA',oldOwner=taOwner,d=$('taWorkspaceDialog'),make=(id,mode,suggestedMode,equipmentCategory,date='2026-12-08')=>({r:{name:id+'.docx',path:site+'/'+id+'.docx',handle:{id}},type:'TECHNICAL-REPORT',date,mode,suggestedMode,equipmentCategory,issue:id,location:'T2',status:'Resolved',verified:true});
+          const rows=[make('a','INSTALLATION','','GP60'),make('b','','INSTALLATION','UPS'),make('c','INSTALLATION','','GP60'),make('fault','DAMAGED','INSTALLATION','GP60'),make('unknown','','','GP60'),make('old','INSTALLATION','','UPS','2025-12-08')];
+          const today=localDate(),shift=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10),w=(id,source,days)=>({id,source,start:shift(-30),expiry:shift(days)});
+          const warranties=[w('w1',{fileId:'a',path:site+'/a.docx'},30),w('w2',{fileId:'a'},60),w('w3',{fileId:'b'},-1),w('w4',{fileId:'other',path:site+'/c.docx'},90),w('w5',null,30)];
+          const stats=taInstallationAnalytics(rows,'2026','12',warranties,today),unavailable=taInstallationAnalytics(rows,'2026','12',null,today),issues=taAnalyticsStats(rows,'2026','12');
+          try{taOwner=()=>owner;const host=taWorkspaceOpen('Equipment Analytics',site);taRenderAnalytics(host,rows,site,warranties);$('taAnalyticsYear').value='2026';$('taAnalyticsYear').dispatchEvent(new Event('change'));$('taAnalyticsMonth').value='12';$('taAnalyticsMonth').dispatchEvent(new Event('change'));const get=k=>host.querySelector('[data-installation-metric="'+k+'"]');get('covered').click();const trace=$('taUnclassifiedTraceDialog');const traced=trace.textContent.includes('a.docx')&&!trace.textContent.includes('b.docx');return {total:stats.reports.length,covered:stats.withWarranty.length,uncovered:stats.withoutWarranty.length,unknown:unavailable.unknownCoverage.length,equipment:stats.equipment.map(([label,rows])=>[label,rows.length]),trend:stats.trend[0].count,issues:issues.issueTotal,counts:['total','covered','uncovered'].map(k=>get(k).querySelector('strong').textContent),traced};}finally{const trace=$('taUnclassifiedTraceDialog');if(trace?.open)trace.close();trace?.remove();if(d.open)d.close();taOwner=oldOwner;}
+        });
+        assert.deepEqual(installationAnalytics,{total:3,covered:1,uncovered:2,unknown:3,equipment:[['GP60',2],['UPS',1]],trend:3,issues:1,counts:['3','1','2'],traced:true});
+        console.log('PASS: '+name+' separate installation analytics, unique linked active report coverage, period filters and clickable traces without modifying reports.');
         const analyticsFallback=await page.evaluate(async()=>{
           const site='MCIA',base={type:'TECHNICAL-REPORT',site,date:'2026-12-08',company:'Test',branch:'Test',location:'T2',equipmentCategory:'GP60',subject:'GP60 TEST',action:'Checked',causes:'Fault',status:'Resolved',subjectNaming:true};
           const make=async(id,mode,recorded,extra={})=>{const q={...base,mode,...extra},f=await nrBuild(q,{},recorded?q:null,null);return {name:'TR-2026-12-08-MCIA-T2-'+id+'.docx',site,category:'TECHNICAL-REPORT',path:site+'/2026/12/TECHNICAL-REPORT/'+id+'.docx',modified:1,handle:{id,getFile:async()=>f}};};

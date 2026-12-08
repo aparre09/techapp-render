@@ -905,10 +905,3 @@ html #reportDialog #library .ta-located-check svg{display:block;width:19px;heigh
 @media(max-width:760px){html #reportDialog #library .ta-located-check{width:17px;height:17px;flex-basis:17px}html #reportDialog #library .ta-located-check svg{width:16px;height:16px}}
 @media(max-width:760px){html #reportDialog .ta-search-match-dot{width:6px;height:6px;min-width:6px;flex-basis:6px}}
 
-
-/* Compact optional recording control in Edit Word, isolated from full-width text inputs. */
-#wordEditor .edit-mode-panel .ta-mode-options{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:7px;min-width:0}
-#wordEditor .edit-mode-panel .ta-mode-record{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:30px;margin:0;padding:0;color:#20344f;font-size:13px;line-height:1.4;cursor:pointer;text-align:left;max-width:100%}
-#wordEditor .edit-mode-panel .ta-mode-record input[type=checkbox]{appearance:auto;display:block;width:16px;height:16px;min-width:16px;min-height:16px;flex:0 0 16px;margin:0;padding:0;accent-color:#20344f;cursor:pointer}
-#wordEditor .edit-mode-panel .ta-mode-record span{min-width:0;overflow-wrap:anywhere}
-#wordEditor .edit-mode-panel .ta-mode-hint{display:block;font-size:12px;line-height:1.4;margin:0;overflow-wrap:anywhere}
