@@ -892,7 +892,9 @@ function upDirectToolbar(s){
  const bar=$('editorDirectTools'),state=s.uploadPictures;if(!s.pictureOnly||!state?.direct){bar.hidden=true;return;}bar.hidden=false;bar.replaceChildren();
  const index=state.selected,item=state.direct.get(index),image=s.directImage;
  if(!item||state.removed.has(index)||!image?.isConnected){
-  bar.append(element('span',s.directBound===false?'No editable pictures visible.':state.direct.size?'Tap a picture to edit it.':'No editable pictures found.','up-direct-hint'));
+  const canSelect=s.directBound!==false&&state.direct.size>0;const hint=element('span',s.directBound===false?'No editable pictures visible.':canSelect?'Tap a picture to edit it.':'No editable pictures found.','up-direct-hint'+(canSelect?' up-direct-hint-action':''));
+  if(canSelect){const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');icon.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M12 20H4V4h16v7M14 16l5-5 3 3-5 5-4 1z');icon.append(path);hint.prepend(icon);}
+  bar.append(hint);
   if(state.lastRemoved!=null&&state.removed.has(state.lastRemoved)){const undo=element('button','Undo removal','small');undo.type='button';undo.disabled=editorWorking;undo.onclick=()=>{if(editSession!==s||editorWorking)return;state.removed.delete(state.lastRemoved);state.selected=state.lastRemoved;state.lastRemoved=null;updateEditorCount();queueLivePreview(s,0);upDirectToolbar(s);};bar.append(undo);}return;
  }
  const value=upDirectCurrent(s,index),label=element('strong','Picture '+(index+1),'up-direct-label');
