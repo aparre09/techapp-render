@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.37');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.38');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -68,7 +68,7 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(uploadPictureAdjustments.rotation,[40,80]);assert.deepEqual(uploadPictureAdjustments.size,uploadPictureAdjustments.expected);assert.deepEqual(uploadPictureAdjustments.other,uploadPictureAdjustments.expectedOther);assert.deepEqual(uploadPictureAdjustments.original,uploadPictureAdjustments.expectedOriginal);assert.deepEqual(uploadPictureAdjustments.rebuilt,uploadPictureAdjustments.expected);assert.equal(uploadPictureAdjustments.newRelationship,true);assert.equal(uploadPictureAdjustments.otherRelationship,true);
         console.log('PASS: '+name+' upload Word picture rotation and proportional resize survive standard transformation; other pictures and original are unchanged.');
 
-        const liveReview=await page.evaluate(async()=>{
+        const uploadLiveReview=await page.evaluate(async()=>{
           const originalQueue=queue,originalStep=taUploadStep,originalRender=renderDocument,originalOwner=taOwner;
           const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'Test',location:'T2',status:'Pending',causes:'Test',action:'Test',remarks:'',recommendation:''};
           const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;canvas.getContext('2d').fillRect(0,0,80,40);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
@@ -77,12 +77,12 @@ const server=http.createServer((req,res)=>{
           try{
             queue=[q];taUploadStep=2;taOwner=()=> 'fixture';renderDocument=async(f,host)=>{const x=await upPictureDraft(f,new Set()),g=upPictureGeometry(x.targets[0]?.node);const wrap=element('div',undefined,'filedoc-wrapper'),p=element('section',undefined,'filedoc');p.dataset.width=String(g?.width||0);p.dataset.height=String(g?.height||0);wrap.append(p);host.replaceChildren(wrap);};
             await upPreviewFile(q);const dialog=$('wordEditor'),host=$('editorPreviewHost'),button=$('editorPictureToggle');const initial=await waitFor(()=>!!host.querySelector('.filedoc'));const page=host.querySelector('.filedoc'),before=Number(page?.dataset.width),height=Number(page?.dataset.height);
-            const opened=dialog.open&&dialog.dataset.picturesOpen==='false'&&getComputedStyle($('editorPreviewPane')).display!=='none';button.click();const panel=dialog.dataset.picturesOpen==='true'&&getComputedStyle(dialog.querySelector('.editor-fields')).display!=='none';const zoom=getComputedStyle($('editorZoomPercent')).display==='none'&&getComputedStyle($('editorZoomOut')).display!=='none'&&getComputedStyle($('editorZoomIn')).display!=='none';
+            const visible=el=>{const b=el.getBoundingClientRect(),c=getComputedStyle(el);return b.width>0&&b.height>0&&c.display!=='none'&&c.visibility==='visible';};const opened=dialog.open&&dialog.dataset.picturesOpen==='false'&&visible($('editorPreviewPane'))&&visible(host)&&visible(button)&&visible($('editorZoomOut'))&&visible($('editorZoomIn'));button.click();const panel=dialog.dataset.picturesOpen==='true'&&visible(dialog.querySelector('.editor-fields'))&&visible(host)&&visible(button);const zoom=getComputedStyle($('editorZoomPercent')).display==='none'&&getComputedStyle($('editorZoomOut')).display!=='none'&&getComputedStyle($('editorZoomIn')).display!=='none';
             dialog.querySelector('[aria-label="Rotate picture 1 right"]').click();const rotated=await waitFor(()=>Number(host.querySelector('.filedoc')?.dataset.width)===height&&Number(host.querySelector('.filedoc')?.dataset.height)===before);
             return {initial,opened,panel,zoom,rotated,original:q.wordFile===file};
           }finally{await closeWordEditor(true);queue=originalQueue;taUploadStep=originalStep;renderDocument=originalRender;taOwner=originalOwner;}
         });
-        assert.deepEqual(liveReview,{initial:true,opened:true,panel:true,zoom:true,rotated:true,original:true});
+        assert.deepEqual(uploadLiveReview,{initial:true,opened:true,panel:true,zoom:true,rotated:true,original:true});
         console.log('PASS: '+name+' eye opens live upload review, picture icon toggles inline controls, and rotation refreshes the DOCX preview without saving.');
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
