@@ -21,13 +21,14 @@ function taLiveWorkspaceCanRefresh(){
  return ![...document.querySelectorAll('dialog[open]')].some(x=>x.id!=='reportDialog'&&!(d.open&&([d.id,'taUnreadReportsDialog'].includes(x.id)||(x.id==='taUnclassifiedTraceDialog'&&x.taLiveReview?.owner===taOwner()&&x.taLiveReview?.site===$('taWorkspaceSite').value))));
 }
 window.taLiveWorkspaceCanRefresh=taLiveWorkspaceCanRefresh;
-let taLiveTimer=0,taLiveRunning=false,taLiveAgain=false;
+let taLiveTimer=0,taLiveRunning=false,taLiveAgain=false,taLiveForced=false;
 function taLiveSchedule(){clearTimeout(taLiveTimer);taLiveTimer=setTimeout(()=>void taLiveRefresh(),120);}
-async function taLiveRefresh(){
+async function taLiveRefresh(force=false){
+ if(force)taLiveForced=true;
  if(taLiveRunning){taLiveAgain=true;return;}
  const d=$('taWorkspaceDialog'),host=$('taWorkspaceBody'),view=d.dataset.view,site=$('taWorkspaceSite').value,owner=taOwner();
  if(!d.open||!['pending','analytics','notifications','equipment'].includes(view)||!owner||busy||editSession||!taLiveWorkspaceCanRefresh())return;
- const key=taLiveWorkspaceKey(site);if(!key||key===d.dataset.liveKey)return;
+ const key=taLiveWorkspaceKey(site);if(!key||(!taLiveForced&&key===d.dataset.liveKey))return;taLiveForced=false;
  const nextEpoch=taWorkspaceEpoch+1;
  const inputs=[...host.querySelectorAll('input[type="search"],select')].map(el=>({id:el.id,label:el.getAttribute('aria-label'),value:el.value})).filter(x=>x.id||x.label);
  const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[],review=$('taUnclassifiedTraceDialog'),reviewContext=review?.taLiveReview,reviewSearch=reviewContext?review.querySelector('input[type="search"]')?.value||'':'';
@@ -52,6 +53,24 @@ async function taLiveRefresh(){
  }catch(e){console.warn('Live workspace refresh:',e.message);}
  finally{taLiveRunning=false;if(taLiveAgain){taLiveAgain=false;taLiveSchedule();}}
 }
+window.taVerifyReviewAfterSave=async(site,path,id,owner)=>{
+ if(!owner||owner!==taOwner()||!sites.includes(site))return null;
+ try{
+  const row=library.find(r=>r.site===site&&r.path===path&&(!id||r.handle?.id===id));
+  if(!row)return {reason:'Saved report could not yet be located for verification'};
+  const revision=taReportIndexRevision(row),valid=()=>owner===taOwner()&&library.some(r=>r.path===path&&r.site===site&&taReportIndexRevision(r)===revision);
+  const result=await taVerifyReviewRecord(row,owner,valid);if(!result||!valid())return null;
+  const workspace=$('taWorkspaceDialog'),active=workspace.open&&$('taWorkspaceSite').value===site&&['pending','analytics','notifications','equipment'].includes(workspace.dataset.view);
+  if(active)await taLiveRefresh(true);
+  // The bell is independent of the workspace: update it even when the user edits from Home.
+  if(valid()&&$('filter').value===site){
+   const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
+   const snapshot=taAnalyticsSnapshotKey(rows,owner),stillCurrent=()=>valid()&&$('filter').value===site&&taAnalyticsSnapshotKey(library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path)),owner)===snapshot;
+   const items=await taAnalyticsCollect(rows,owner,stillCurrent);if(stillCurrent())await taSmartRefreshBadge(items,site,owner,stillCurrent);
+  }
+  return result;
+ }catch(e){console.warn('Saved report review verification:',e.message);return {reason:'Could not verify the saved report; existing alerts retained'};}
+};
 window.addEventListener('ta-library-rows-updated',taLiveSchedule);
 window.addEventListener('techapp-workspace-ready',taLiveSchedule);
 window.addEventListener('ta-warranty-updated',taLiveSchedule);

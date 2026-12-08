@@ -104,7 +104,7 @@ function taReportIndexDB(){
  }).catch(()=>null);
  return taReportIndexDBPromise;
 }
-function taReportIndexRevision(r){return JSON.stringify(['recorded-mode-v715',r.handle?.id||'',r.modified,r.handle?.cloudId||'']);}
+function taReportIndexRevision(r){return JSON.stringify(['review-readback-v717',r.handle?.id||'',r.modified,r.handle?.cloudId||'']);}
 async function taReportIndexGet(owner,r,revision){
  try{const db=await taReportIndexDB();if(!db||owner!==taOwner())return null;const row=await idbResult(db.transaction('reports').objectStore('reports').get([owner,r.path]));return owner===taOwner()&&row?.revision===revision&&row.data?.fields?row.data:null;}catch{return null;}
 }
@@ -272,15 +272,26 @@ function taRecurringIncidents(items,today=localDate()){
  const key=JSON.stringify([taEquipmentKey(x.equipmentCategory,x.location),fault]);let g=groups.get(key);if(!g){g={key,category:x.equipmentCategory,location:x.location,issue:x.issue,dates:new Set(),reports:[]};groups.set(key,g);}g.dates.add(x.date);g.reports.push(x);}
  return [...groups.values()].filter(g=>g.dates.size>=3).sort((a,b)=>b.dates.size-a.dates.size||a.issue.localeCompare(b.issue));
 }
+function taReviewReason(x){return x.reason||(taTechnicalModeReview(x)?'Technical report mode not recorded':'');}
 function taNeedsReview(x){return !taAnalyticsConfirmedNoIssue(x)&&(taTechnicalModeReview(x)||(!x.verified&&!taAnalyticsInNoIssueGroup(x)))&&x.reason!=='Word details could not be read'&&x.reason!=='No DOCX copy available';}
 function taLiveReviewItems(items,context){return items.filter(x=>taNeedsReview(x)&&taAnalyticsPeriodMatch(x,context.year,context.month)&&context.refs.some(ref=>ref.id&&x.r?.handle?.id?ref.id===x.r.handle.id:ref.path===x.r?.path));}
+// Re-read the committed report from storage rather than trusting a stale analytics snapshot.
+async function taVerifyReviewRecord(r,owner,valid){
+ if(!r||!valid()||owner!==taOwner())return null;
+ const revision=taReportIndexRevision(r),key=JSON.stringify([owner,r.path,revision]);
+ // A fresh parsing result is shared with subsequent workspace and bell scans.
+ const items=await taAnalyticsScan([r],owner,valid,null,taAnalyticsLogicalRows([r]),async(word)=>{const data=await taParseIndexedReport(word);if(!valid()||owner!==taOwner())throw Error('Report changed during verification.');taReportIndexRemember(key,data);await taReportIndexPut(owner,word,revision,data);return data;});
+ if(!valid()||owner!==taOwner()||!items.length)return null;
+ const item=items[0];taAnalyticsSnapshots.clear();
+ return {item,verified:!taNeedsReview(item)&&!item.reason,reason:taReviewReason(item)};
+}
 function taSmartAlerts(items,warranties,today=localDate()){
  const alerts=[];
  for(const x of items){
   const unreadable=x.reason==='Word details could not be read'||x.reason==='No DOCX copy available';
   const review=taNeedsReview(x);
   if(taAnalyticsConfirmedNoIssue(x)||(!unreadable&&!review)||!x.r?.name)continue;
-  const kind=unreadable?'unreadable':'review',reason=x.reason||(taTechnicalModeReview(x)?'Technical report mode not recorded':'Report needs review');
+  const kind=unreadable?'unreadable':'review',reason=taReviewReason(x)||'Report needs review';
   alerts.push({kind,severity:unreadable?'high':'warning',key:JSON.stringify([kind,x.r.handle?.id||x.r.path||x.r.name,x.r.modified||0,x.date,reason]),location:x.location||x.date||'Location not recorded',title:x.r.name,detail:(unreadable?'Unreadable report · ':'Needs review · ')+(reason==='No DOCX copy available'?'No Word copy available':reason),reports:[x]});
  }
  for(const x of items){if(!x.verified||x.noIssue||!/^pending$/i.test(String(x.status||'').trim()))continue;const age=taIssueAge(x.date,today);if(age!==null&&age>=7)alerts.push({kind:'pending',severity:age>=15?'high':'warning',key:JSON.stringify(['pending',x.r?.handle?.id||x.r?.path||'',x.date,x.issue,x.location]),age,location:x.location||'Unknown location',title:x.issue,detail:age+' days open',reports:[x]});}
