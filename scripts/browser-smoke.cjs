@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.49');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.50');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1176,6 +1176,30 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyReport,{info:[['Subject','UPS installation'],['Type of Report','Technical Report']],opened:true,bothOpen:true,returned:true,unknown:[['Subject','—'],['Type of Report','—']]});
         console.log('PASS: '+name+' warranty report metadata and nested report preview.');
+        const locateReturn=await page.evaluate(()=>{
+          const parent=$('taWorkspaceDialog'),report=$('reportDialog'),old={library,cloudBrowseBlocked,showPage,selectLibrarySite,openReportFolder,taDailySearchOpenFolder,taReportSearchFileFolder};
+          const row={site:'MCIA',path:'MCIA/TECHNICAL-REPORT/fixture.docx',name:'fixture.docx',category:'TECHNICAL-REPORT',handle:{id:'history-locate'}};
+          const detail=element('dialog');
+          try{
+            library=[row];cloudBrowseBlocked=()=>false;showPage=()=>{};selectLibrarySite=()=>{};openReportFolder=()=>report.showModal();taDailySearchOpenFolder=()=>{};taReportSearchFileFolder=()=>({});
+            taWorkspaceOpen('Warranty','MCIA').append(detail);detail.showModal();
+            taWarrantyLocate('MCIA',{fileId:'history-locate',path:row.path},true,detail);
+            const located=parent.open&&detail.open&&report.open;
+            report.close();return {located,returned:parent.open&&detail.open&&!report.open};
+          }finally{if(report.open)report.close();if(detail.open)detail.close();detail.remove();if(parent.open)parent.close();({library,cloudBrowseBlocked,showPage,selectLibrarySite,openReportFolder,taDailySearchOpenFolder,taReportSearchFileFolder}=old);}
+        });
+        assert.deepEqual(locateReturn,{located:true,returned:true});
+        const weeklyDots=await page.evaluate(()=>{
+          const s={unread:{}},key=taFolderNoticeKey('MCIA','WEEKLY-MONITORING'),ids=()=>[...(s.unread[key]||[])];
+          taFolderNoticeWeeklyPending(s,'MCIA','f:baseline',{pending:null},true);const baseline=ids();
+          taFolderNoticeWeeklyPending(s,'MCIA','f:new',{pending:null,newPendingCandidate:true},true);const added=ids();
+          taFolderNoticeWeeklyPending(s,'MCIA','f:other',{pending:true},false);const otherRemoved=ids();
+          taFolderNoticeWeeklyPending(s,'MCIA','f:new',{pending:true},false);const removed=ids();
+          taFolderNoticeWeeklyPending(s,'MCIA','f:changed',{pending:false},true);const changed=ids();
+          taFolderNoticeWeeklyPending(s,'MCIA','f:changed',{pending:true},true);return {baseline,added,otherRemoved,removed,changed,unchanged:ids()};
+        });
+        assert.deepEqual(weeklyDots,{baseline:[],added:['p:new'],otherRemoved:['p:new'],removed:[],changed:['p:changed'],unchanged:['p:changed']});
+        console.log('PASS: '+name+' warranty locate return and addition-only weekly pending indicators.');
         const duplicateCheck=await page.evaluate(()=>{
           const q={type:'TECHNICAL-REPORT',mode:'DAMAGED',site:'MCIA',date:'2026-12-08',location:'T2 Entrance',subject:'GP60 not responding to cards',equipmentCategory:'GP60'};
           const incident={r:{site:'MCIA',name:'pending.docx'},verified:true,noIssue:false,type:'TECHNICAL-REPORT',mode:'DAMAGED',location:'T2 Entrance',issue:'GP60 unable to read cards',date:'2026-12-01',status:'Pending',equipmentCategory:'GP60'};

@@ -1717,12 +1717,18 @@ function taFolderNoticePersist(owner,s){if(owner!==taFolderNoticeOwner||s!==taFo
 function taFolderNoticeAdd(s,site,type,id){
  const key=taFolderNoticeKey(site,type),items=s.unread[key]||(s.unread[key]=[]);if(!items.includes(id))items.push(id);
 }
+function taFolderNoticeWeeklyPending(s,site,id,entry,pending){
+ const key=taFolderNoticeKey(site,'WEEKLY-MONITORING'),marker='p:'+id.slice(2);
+ if(pending&&(entry.pending===false||entry.newPendingCandidate))taFolderNoticeAdd(s,site,'WEEKLY-MONITORING',marker);
+ if(!pending&&s.unread[key]){s.unread[key]=s.unread[key].filter(x=>x!==marker);if(!s.unread[key].length)delete s.unread[key];}
+ entry.newPendingCandidate=false;
+}
 function taFolderNoticeClear(site,type){const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;delete s.unread[taFolderNoticeKey(site,type)];taFolderNoticePersist(owner,s);taFolderNoticePaint();}
 function taFolderNoticeClearScope(site,type,scope){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
  const key=taFolderNoticeKey(site,type),unread=s.unread[key];if(!unread?.length)return;
  const matching=new Set(library.filter(r=>r.site===site&&savedReportType(r)===type&&folderMatches(r,scope)).map(r=>'f:'+r.handle?.id));
- s.unread[key]=unread.filter(id=>!matching.has(id));if(!s.unread[key].length)delete s.unread[key];taFolderNoticePersist(owner,s);taFolderNoticePaint();
+ s.unread[key]=unread.filter(id=>!matching.has(id)&&!(type==='WEEKLY-MONITORING'&&id.startsWith('p:')&&scope.site===site));if(!s.unread[key].length)delete s.unread[key];taFolderNoticePersist(owner,s);taFolderNoticePaint();
 }
 function taFolderNoticeClearParking(site,location){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
@@ -1739,7 +1745,7 @@ function taFolderNoticePaint(){
  for(const type of ['pending','parking']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
  for(const button of document.querySelectorAll('[data-notice-scope]')){
   const {site,type,scope}=JSON.parse(button.dataset.noticeScope),ids=new Set(s?.unread[taFolderNoticeKey(site,type)]||[]);
-  paint(button,type==='parking'?ids.has('l:'+scope.location):library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
+  paint(button,type==='parking'?ids.has('l:'+scope.location):(type==='WEEKLY-MONITORING'&&[...ids].some(id=>id.startsWith('p:')))||library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
  }
 }
 function taFolderNoticeObserve(){
@@ -1747,12 +1753,12 @@ function taFolderNoticeObserve(){
  const previous=s.files,next={},locs={};
  for(const r of library){const type=savedReportType(r),id=r.handle?.id;if(!id||!Object.hasOwn(reportTypes,type)||fileFormat(r.name)==='Other')continue;
   const key='f:'+id,old=previous[key];const incident=['DAILY-REPORT','TECHNICAL-REPORT'].includes(type)&&/\.docx$/i.test(r.name);
-  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,scan:!!(incident&&s.initialized&&(!old||old.modified!==r.modified||old.scan))};
+  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
   if(s.initialized&&!old)taFolderNoticeAdd(s,r.site,type,key);
  }
  for(const site of sites){const ids=siteLocationFolders(site).map(x=>x.key);locs[site]=ids;if(s.initialized&&Object.hasOwn(s.locations,site)){const old=new Set(s.locations[site]);for(const id of ids)if(!old.has(id))taFolderNoticeAdd(s,site,'parking','l:'+id);}}
  for(const key of Object.keys(s.unread)){let group;try{group=JSON.parse(key);}catch{delete s.unread[key];continue;}const [site,type]=group;
-  s.unread[key]=s.unread[key].filter(id=>type==='parking'?(locs[site]||[]).includes(id.slice(2)):!!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:next[id].type===type));if(!s.unread[key].length)delete s.unread[key];
+  s.unread[key]=s.unread[key].filter(id=>{if(type==='parking')return (locs[site]||[]).includes(id.slice(2));if(type==='WEEKLY-MONITORING'&&id.startsWith('p:')){const entry=next['f:'+id.slice(2)];return !!entry&&entry.site===site&&entry.pending===true;}return !!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:next[id].type===type);});if(!s.unread[key].length)delete s.unread[key];
  }
  s.files=next;s.locations=locs;s.initialized=true;taFolderNoticePersist(owner,s);taFolderNoticePaint();void taFolderNoticeCheckPending();
 }
@@ -1762,8 +1768,8 @@ async function taFolderNoticeCheckPending(){
  for(const r of candidates){if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const id='f:'+r.handle.id,before=s.files[id];if(!before?.scan)continue;
   let pending;try{const {fields,naming}=await taReadAnalyticsReport(r,owner);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));}catch{continue;}
   if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const current=s.files[id];if(!current||current.modified!==before.modified)continue;
-  if(pending&&current.pending!==true)taFolderNoticeAdd(s,r.site,'pending',id);
-  current.pending=pending;current.scan=false;
+  if(pending&&current.pending!==true&&current.notifyPending)taFolderNoticeAdd(s,r.site,'pending',id);
+  taFolderNoticeWeeklyPending(s,r.site,id,current,pending);current.pending=pending;current.scan=false;current.notifyPending=false;
   if(!pending){const key=taFolderNoticeKey(r.site,'pending');if(s.unread[key]){s.unread[key]=s.unread[key].filter(x=>x!==id);if(!s.unread[key].length)delete s.unread[key];}}
   taFolderNoticePersist(owner,s);taFolderNoticePaint();
  }
@@ -1771,7 +1777,7 @@ async function taFolderNoticeCheckPending(){
 }
 function taFolderNoticeReadPending(site,items){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
- for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){entry.pending=/^pending$/i.test(String(x.status||'').trim());entry.scan=false;}}
+ for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){const pending=/^pending$/i.test(String(x.status||'').trim())&&!x.noIssue;taFolderNoticeWeeklyPending(s,site,id,entry,pending);entry.pending=pending;entry.scan=false;entry.notifyPending=false;}}
  taFolderNoticeClear(site,'pending');
 }
 
