@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.60');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.61');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -287,6 +287,36 @@ const server=http.createServer((req,res)=>{
         }
         console.log('PASS: '+name+' actual Word and PDF downloads retain active page and URL.');
         await page.evaluate(()=>showPage('saved'));
+        const conversionNav=await page.evaluate(async()=>{
+          const filter=$('filter'),dialog=$('reportDialog'),oldOptions=[...filter.children],oldFilter=filter.value,oldSite=sites,oldRoot=root,oldOwner=taOwner,oldTx=browserTransaction,oldConfirm=confirmWordAction,oldBuild=pdfWordBuild,oldRefresh=refreshLibrary,oldRender=renderLibrary,oldArchive=taArchiveFinish,oldOffline=window.techOfflineReadOnly;
+          const oldFolder=[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter,$('search').value];
+          const parent='MCIA/2026/12/DAILY-REPORT',name='TR-2026-12-07-MCIA-DAILY-REPORT.pdf',path=parent+'/'+name,source={kind:'file',parent,name,path,id:'test-pdf',modified:1},directory={kind:'directory',path:parent,id:'test-parent',modified:1};
+          const r={site:'MCIA',name,path,category:'DAILY-REPORT',modified:1,handle:{id:'test-pdf',modified:1,getFile:async()=>new File(['pdf fixture'],name)}};
+          const request=result=>{const q={};queueMicrotask(()=>{q.result=result;q.onsuccess?.();});return q;};
+          let accepted=false,fail=false,added=0,refreshes=0;
+          try{
+            root={};sites=['MCIA'];filter.replaceChildren(new Option('MCIA','MCIA'));filter.value='MCIA';taOwner=()=> 'conversion-nav-fixture';window.techOfflineReadOnly=()=>false;
+            reportFilter='DAILY-REPORT';folderYear='2026';folderMonth='12';folderLocation='';categoryFilter='PDF';$('search').value='TR-2026';
+            renderLibrary=()=>syncReportPopup();syncReportPopup();
+            confirmWordAction=async()=>accepted;pdfWordBuild=async()=>{if(fail)throw Error('Conversion failure fixture');return {blob:new Blob(['word fixture'])};};
+            browserTransaction=async(mode,work)=>work({getMeta:p=>request(p===path?source:directory),index:()=>({getAll:()=>request([source])}),add:value=>{added++;return request(value);}});
+            taArchiveFinish=async()=>{};refreshLibrary=async()=>{refreshes++;syncReportPopup();};
+            const state=()=>({open:dialog.open,site:filter.value,type:reportFilter,year:folderYear,month:folderMonth,format:categoryFilter,query:$('search').value,page:document.querySelector('.page:not([hidden])').dataset.page,busy});
+            const before=state();await savePdfAsWord(r);const cancelled=state();
+            accepted=true;fail=true;await savePdfAsWord(r);const failed=state();
+            fail=false;await savePdfAsWord(r);const saved=state();
+            taFileSaveBegin({preserveFolder:true});const pdfBegin=dialog.open;taFileSaveEnd();
+            return {before,cancelled,failed,saved,pdfBegin,added,refreshes};
+          }finally{
+            if(busy)taFileSaveEnd();if(dialog.open)dialog.close();root=oldRoot;sites=oldSite;filter.replaceChildren(...oldOptions);filter.value=oldFilter;taOwner=oldOwner;browserTransaction=oldTx;confirmWordAction=oldConfirm;pdfWordBuild=oldBuild;refreshLibrary=oldRefresh;renderLibrary=oldRender;taArchiveFinish=oldArchive;window.techOfflineReadOnly=oldOffline;
+            [reportFilter,folderYear,folderMonth,folderLocation,categoryFilter]=oldFolder;
+            $('search').value=oldFolder[5];buttons();
+          }
+        });
+        const retained={open:true,site:'MCIA',type:'DAILY-REPORT',year:'2026',month:'12',format:'PDF',query:'TR-2026',page:'saved',busy:false};
+        assert.deepEqual(conversionNav.before,retained);assert.deepEqual(conversionNav.cancelled,retained);assert.deepEqual(conversionNav.failed,retained);assert.deepEqual(conversionNav.saved,retained);assert.equal(conversionNav.pdfBegin,true);assert.equal(conversionNav.added,1);assert.equal(conversionNav.refreshes,1);
+        console.log('PASS: '+name+' Save as Word retains report folder, filters and page on success, cancellation and failure; Save as PDF guard retained.');
+
 
         const sharp=await page.evaluate(async()=>{
           const canvas=document.createElement('canvas'),st={doc:{numPages:1,getPage:async()=>({getViewport:()=>({width:480,height:640}),render:()=>({promise:Promise.resolve()})})},page:1,zoom:.7,fit:false,stage:document.createElement('div'),canvas,rendering:false};

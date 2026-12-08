@@ -10,9 +10,9 @@ let nrToken=0,nrWorking=false,nrBackgroundSave=false,taFileSaveActive=false,nrDe
 function nrSaveInProgress(){return nrBackgroundSave||taFileSaveActive;}
 function nrFormBlocked(){return (busy||nrWorking)&&!nrSaveInProgress();}
 function nrPageVisible(){return !document.querySelector('[data-page="new-report"]').hidden;}
-function taFileSaveBegin(){
+function taFileSaveBegin({preserveFolder=false}={}){
  taFileSaveActive=true;setBusy(true);
- if($('reportDialog').open){backToReportTypes(false);if($('reportDialog').open)$('reportDialog').close();}
+ if(!preserveFolder&&$('reportDialog').open){backToReportTypes(false);if($('reportDialog').open)$('reportDialog').close();}
  buttons();
 }
 function taFileSaveEnd(){taFileSaveActive=false;setBusy(false);}

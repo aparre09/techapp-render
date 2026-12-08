@@ -333,7 +333,7 @@ async function reportBulkSavePDF(site,key,folder=null){
  if(!eligible.length){notice('No eligible reports. Supported sources are DOCX and Weekly Monitoring XLSX.','error');return;}
  if(!await techConfirm({title:'Save all '+eligible.length+' report'+(eligible.length===1?'':'s')+' as PDF?',name:site+' · '+reportTypes[key],type:'PDF conversion',message:'Create PDF copies of all supported reports in '+(folder?'this folder':'this site’s '+reportTypes[key])+'? PDFs remain in their original folders.',notes:['Original Word and Excel files remain unchanged. Existing PDFs will be skipped, not overwritten.',...(unsupported?[unsupported+' unsupported file(s) will be skipped.']:[])],accept:'Save as PDF',tone:'info'}))return;
  if(busy||taDeleteActive()||scope!==reportSelectionKey()||owner!==taOwner())return;
- taFileSaveBegin();reportBulkControls();let saved=0,skipped=unsupported,failed=0,errors=[],processed=0;
+ taFileSaveBegin({preserveFolder:true});reportBulkControls();let saved=0,skipped=unsupported,failed=0,errors=[],processed=0;
  const unchanged=(current,r)=>current?.kind==='file'&&current.id===r.handle.id&&current.modified===r.handle.modified&&(!r.handle.cloudId||current.cloudId===r.handle.cloudId);
  try{
   for(const r of eligible){

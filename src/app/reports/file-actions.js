@@ -261,7 +261,7 @@ async function saveDailyPdfAsWord(r){
  const reportType=savedReportType(r),reportLabel=reportTypes[reportType]||reportType;
  if(busy||!root||r.pending)return;
  if(!navigator.onLine||window.techOfflineReadOnly?.()){notice('Reconnect to save a Word report to the library.','error');return;}
- const owner=taOwner();if(!owner)return;taFileSaveBegin();let committed=false;
+ const owner=taOwner();if(!owner)return;taFileSaveBegin({preserveFolder:true});let committed=false;
  try{
   const before=await browserTransaction('readonly',async store=>{
    const source=await idbResult(store.getMeta(r.path));if(source?.kind!=='file'||source.id!==r.handle.id||source.modified!==r.handle.modified)throw Error('PDF changed. Refresh and try again.');
@@ -374,7 +374,7 @@ async function convertWeeklyExcelPDF(f){
 async function saveLibraryAsPDF(r){
  const excel=extOf(r.name).toLowerCase()==='.xlsx'&&savedReportType(r)==='WEEKLY-MONITORING';
  if(busy||!root||!library.includes(r)||(!excel&&extOf(r.name).toLowerCase()!=='.docx'))return;
- taFileSaveBegin();let writer=null,created=false,target=null,targetName=stem(r.name)+'.pdf',saved=false;
+ taFileSaveBegin({preserveFolder:true});let writer=null,created=false,target=null,targetName=stem(r.name)+'.pdf',saved=false;
  try{
   const current=await r.parent.getFileHandle(r.name);if(current.isSameEntry&&!(await current.isSameEntry(r.handle)))throw Error('File changed. Refresh the library and try again.');
   const source=await current.getFile();

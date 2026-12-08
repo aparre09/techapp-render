@@ -1336,7 +1336,7 @@ async function reportBulkSavePDF(site,key,folder=null){
  if(!eligible.length){notice('No eligible reports. Supported sources are DOCX and Weekly Monitoring XLSX.','error');return;}
  if(!await techConfirm({title:'Save all '+eligible.length+' report'+(eligible.length===1?'':'s')+' as PDF?',name:site+' · '+reportTypes[key],type:'PDF conversion',message:'Create PDF copies of all supported reports in '+(folder?'this folder':'this site’s '+reportTypes[key])+'? PDFs remain in their original folders.',notes:['Original Word and Excel files remain unchanged. Existing PDFs will be skipped, not overwritten.',...(unsupported?[unsupported+' unsupported file(s) will be skipped.']:[])],accept:'Save as PDF',tone:'info'}))return;
  if(busy||taDeleteActive()||scope!==reportSelectionKey()||owner!==taOwner())return;
- taFileSaveBegin();reportBulkControls();let saved=0,skipped=unsupported,failed=0,errors=[],processed=0;
+ taFileSaveBegin({preserveFolder:true});reportBulkControls();let saved=0,skipped=unsupported,failed=0,errors=[],processed=0;
  const unchanged=(current,r)=>current?.kind==='file'&&current.id===r.handle.id&&current.modified===r.handle.modified&&(!r.handle.cloudId||current.cloudId===r.handle.cloudId);
  try{
   for(const r of eligible){
@@ -2111,7 +2111,7 @@ async function saveDailyPdfAsWord(r){
  const reportType=savedReportType(r),reportLabel=reportTypes[reportType]||reportType;
  if(busy||!root||r.pending)return;
  if(!navigator.onLine||window.techOfflineReadOnly?.()){notice('Reconnect to save a Word report to the library.','error');return;}
- const owner=taOwner();if(!owner)return;taFileSaveBegin();let committed=false;
+ const owner=taOwner();if(!owner)return;taFileSaveBegin({preserveFolder:true});let committed=false;
  try{
   const before=await browserTransaction('readonly',async store=>{
    const source=await idbResult(store.getMeta(r.path));if(source?.kind!=='file'||source.id!==r.handle.id||source.modified!==r.handle.modified)throw Error('PDF changed. Refresh and try again.');
@@ -2224,7 +2224,7 @@ async function convertWeeklyExcelPDF(f){
 async function saveLibraryAsPDF(r){
  const excel=extOf(r.name).toLowerCase()==='.xlsx'&&savedReportType(r)==='WEEKLY-MONITORING';
  if(busy||!root||!library.includes(r)||(!excel&&extOf(r.name).toLowerCase()!=='.docx'))return;
- taFileSaveBegin();let writer=null,created=false,target=null,targetName=stem(r.name)+'.pdf',saved=false;
+ taFileSaveBegin({preserveFolder:true});let writer=null,created=false,target=null,targetName=stem(r.name)+'.pdf',saved=false;
  try{
   const current=await r.parent.getFileHandle(r.name);if(current.isSameEntry&&!(await current.isSameEntry(r.handle)))throw Error('File changed. Refresh the library and try again.');
   const source=await current.getFile();
@@ -2459,9 +2459,9 @@ let nrToken=0,nrWorking=false,nrBackgroundSave=false,taFileSaveActive=false,nrDe
 function nrSaveInProgress(){return nrBackgroundSave||taFileSaveActive;}
 function nrFormBlocked(){return (busy||nrWorking)&&!nrSaveInProgress();}
 function nrPageVisible(){return !document.querySelector('[data-page="new-report"]').hidden;}
-function taFileSaveBegin(){
+function taFileSaveBegin({preserveFolder=false}={}){
  taFileSaveActive=true;setBusy(true);
- if($('reportDialog').open){backToReportTypes(false);if($('reportDialog').open)$('reportDialog').close();}
+ if(!preserveFolder&&$('reportDialog').open){backToReportTypes(false);if($('reportDialog').open)$('reportDialog').close();}
  buttons();
 }
 function taFileSaveEnd(){taFileSaveActive=false;setBusy(false);}
