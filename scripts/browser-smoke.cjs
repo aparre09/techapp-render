@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.21');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.22');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1155,6 +1155,12 @@ const server=http.createServer((req,res)=>{
         });
         assert.equal(fixedWarrantyDates.start,'2026-04-17');assert.equal(fixedWarrantyDates.expiry,'2027-04-17');assert.equal(fixedWarrantyDates.service,'2026-12-08');assert.ok(fixedWarrantyDates.unchanged&&fixedWarrantyDates.rejectStart&&fixedWarrantyDates.rejectExpiry&&fixedWarrantyDates.rejectMissing);
         console.log('PASS: '+name+' warranty start and expiry are protected from troubleshooting service dates.');
+        const compactMode=await page.evaluate(()=>{
+          const dlg=$('wordEditor'),host=$('editorFields'),panel=element('div',undefined,'editor-field edit-mode-panel'),options=element('div',undefined,'ta-mode-options'),label=element('label',undefined,'ta-mode-record'),check=element('input'),copy=element('span','Record mode (optional)'),hint=element('small','Suggested from report layout. No save required.','muted ta-mode-hint');check.type='checkbox';label.append(check,copy);options.append(label,hint);panel.append(options);host.append(panel);
+          try{dlg.showModal();const c=check.getBoundingClientRect(),l=copy.getBoundingClientRect(),r=label.getBoundingClientRect();copy.click();return {width:c.width,height:c.height,aligned:Math.abs(c.y+c.height/2-l.y-l.height/2)<2,adjacent:l.x-c.right>=4&&l.x-c.right<=12,within:l.right<=r.right+1,checked:check.checked};}finally{if(dlg.open)dlg.close();panel.remove();}
+        });
+        assert.deepEqual(compactMode,{width:16,height:16,aligned:true,adjacent:true,within:true,checked:true});
+        console.log('PASS: '+name+' compact mode checkbox aligned with its clickable label at desktop and Android viewport.');
         const modeRepair=await page.evaluate(async()=>{
           const q={type:'TECHNICAL-REPORT',mode:'INSTALLATION',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'TEST INSTALLATION',action:'Installed and tested',status:'Resolved',subjectNaming:true};
           const original=await nrBuild(q,{},null,null),zip=await JSZip.loadAsync(await original.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),groups=fieldGroups(xml).groups;
