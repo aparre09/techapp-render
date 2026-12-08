@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.04');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.05');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -129,6 +129,19 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(presetModeFilter,{all:4,install:['GP20 INSTALLATION'],troubleshoot:['GP20 FAULT','UPS FAULT'],combined:['UPS FAULT'],empty:true,options:['All Modes','Installation','Troubleshoot'],sideBySide:true});
         console.log('PASS: '+name+' premade subject side-by-side mode filter, combined search, counts and legacy compatibility.');
+        const retainPreset=await page.evaluate(async()=>{
+          const oldRows=ntRows,oldReady=ntReady,oldSite=ntSite,oldWrite=ntWrite,oldRead=taCategoryRead,oldSearch=$('ntSearch').value,oldFilter=$('ntModeFilter').value;
+          const p=ntNormalize({subject:'GP20 FAULT',mode:'DAMAGED',equipmentCategory:'GP20',action:'Checked'});let calls=0,baseline='';
+          try{
+            taCategoryRead=async()=>({rows:[{name:'GP20',keywords:[]}]});ntReady=true;ntSite='MCIA';ntRows=[p];$('ntSearch').value='GP20';$('ntModeFilter').value='DAMAGED';ntEditorOpen(p);
+            ntWrite=async(site,entries,mode,remove,expected)=>{calls++;baseline=expected.action;return entries.map(x=>({...x,subject:x.subject.toUpperCase()}));};
+            $('ntEditAction').value='First edit';await $('ntForm').onsubmit(new Event('submit'));const open=!$('ntEditorDialog').hidden&&ntEditing.action==='First edit';
+            $('ntEditAction').value='Second edit';await $('ntForm').onsubmit(new Event('submit'));
+            return {open,calls,baseline,search:$('ntSearch').value,mode:$('ntModeFilter').value,action:ntEditing.action};
+          }finally{ntEditorClose();ntRows=oldRows;ntReady=oldReady;ntSite=oldSite;ntWrite=oldWrite;taCategoryRead=oldRead;$('ntSearch').value=oldSearch;$('ntModeFilter').value=oldFilter;ntRender();}
+        });
+        assert.deepEqual(retainPreset,{open:true,calls:2,baseline:'First edit',search:'GP20',mode:'DAMAGED',action:'Second edit'});
+        console.log('PASS: '+name+' Premade Subject stays open and supports consecutive saves with refreshed revision baseline.');
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),location:value('B7'),locationStyle:cells.find(c=>c.getAttribute('r')==='B7')?.getAttribute('s'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',locationStyle:'6',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
