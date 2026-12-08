@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.77');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.78');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -879,20 +879,22 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' warranty report metadata and nested report preview.');
         const warrantyMenu=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dialog.dataset.view='warranty';
-          let edit=0,deleted=0,locked=false;
-          const button=taWarrantyActionButton('UPS',()=>locked,()=>edit++,()=>deleted++);host.append(button);
+          let edit=0,deleted=0,viewed=0,locked=false,canView=true;
+          const button=taWarrantyActionButton('UPS',()=>locked,()=>edit++,()=>deleted++,()=>viewed++,()=>canView);host.append(button);
           button.click();
           const menu=dialog.querySelector('.action-menu'),items=[...menu.querySelectorAll('[role="menuitem"]')];
-          const labels=items.map(b=>b.textContent),danger=items[1].classList.contains('danger'),shared=button.classList.contains('more-action'),alignment=items.map(b=>getComputedStyle(b).justifyContent),height=items.map(b=>Math.round(b.getBoundingClientRect().height));
-          items[0].click();const editClosed=!dialog.querySelector('.action-menu');
-          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[1].click();
+          const labels=items.map(b=>b.textContent),danger=items[2].classList.contains('danger'),icons=items.every(b=>!!b.querySelector('svg path')),shared=button.classList.contains('more-action'),alignment=items.map(b=>getComputedStyle(b).justifyContent),height=items.map(b=>Math.round(b.getBoundingClientRect().height));
+          items[0].click();const viewClosed=!dialog.querySelector('.action-menu');
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[1].click();const editClosed=!dialog.querySelector('.action-menu');
+          button.click();dialog.querySelectorAll('.action-menu [role="menuitem"]')[2].click();
           const deleteClosed=!dialog.querySelector('.action-menu');
           button.click();button.click();const toggleClosed=!dialog.querySelector('.action-menu');
+          canView=false;button.click();const missingBlocked=dialog.querySelector('.action-menu [role="menuitem"]').disabled;closeActionMenu();
           locked=true;button.click();const blocked=[...dialog.querySelectorAll('.action-menu [role="menuitem"]')].every(b=>b.disabled);closeActionMenu();
-          dialog.close();return {labels,danger,shared,alignment,height,edit,deleted,editClosed,deleteClosed,toggleClosed,blocked};
+          dialog.close();return {labels,danger,icons,shared,alignment,height,edit,deleted,viewed,viewClosed,missingBlocked,editClosed,deleteClosed,toggleClosed,blocked};
         });
-        assert.deepEqual(warrantyMenu.labels,['Edit','Delete']);
-        assert.deepEqual(warrantyMenu.alignment,['flex-start','flex-start']);
+        assert.deepEqual(warrantyMenu.labels,['View Word','Edit Warranty','Delete']);assert.ok(warrantyMenu.icons&&warrantyMenu.viewClosed&&warrantyMenu.missingBlocked);assert.equal(warrantyMenu.viewed,1);
+        assert.deepEqual(warrantyMenu.alignment,['flex-start','flex-start','flex-start']);
         assert.ok(warrantyMenu.height.every(h=>h>0&&h<=56),'Compact warranty menu rows');
         assert.ok(warrantyMenu.danger&&warrantyMenu.shared&&warrantyMenu.editClosed&&warrantyMenu.deleteClosed&&warrantyMenu.toggleClosed&&warrantyMenu.blocked);
         assert.equal(warrantyMenu.edit,1);assert.equal(warrantyMenu.deleted,1);
