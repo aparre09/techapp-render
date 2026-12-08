@@ -31,7 +31,7 @@ async function taLiveRefresh(force=false){
  const key=taLiveWorkspaceKey(site);if(!key||(!taLiveForced&&key===d.dataset.liveKey))return;taLiveForced=false;
  const nextEpoch=taWorkspaceEpoch+1;
  const inputs=[...host.querySelectorAll('input[type="search"],select')].map(el=>({id:el.id,label:el.getAttribute('aria-label'),value:el.value})).filter(x=>x.id||x.label);
- const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[],review=$('taUnclassifiedTraceDialog'),reviewContext=review?.taLiveReview,reviewSearch=reviewContext?review.querySelector('input[type="search"]')?.value||'':'';
+ const filter=host.querySelector('.ta-notify-filters')?.value||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[],review=$('taUnclassifiedTraceDialog'),reviewContext=review?.taLiveReview,reviewSearch=reviewContext?review.querySelector('input[type="search"]')?.value||'':'';
  taLiveRunning=true;
  try{
   if(unread?.open){unread.close();unread.remove();}
@@ -77,3 +77,6 @@ window.addEventListener('ta-warranty-updated',taLiveSchedule);
 window.addEventListener('online',taLiveSchedule);
 document.addEventListener('close',taLiveSchedule,true);
 $('taWorkspaceSite').addEventListener('change',taLiveSchedule);
+
+// A downward swipe on the notification header closes only the notification sheet.
+(()=>{const d=$('taWorkspaceDialog'),h=d.querySelector('.ta-w-head');let start=null;const mobile=()=>matchMedia('(max-width:760px)').matches||document.documentElement.classList.contains('ta-mobile-installed');h.addEventListener('touchstart',e=>{start=d.open&&d.dataset.view==='notifications'&&mobile()&&e.touches.length===1&&!e.target.closest('button')?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});h.addEventListener('touchend',e=>{const p=e.changedTouches[0],s=start;start=null;if(s&&p&&d.open&&d.dataset.view==='notifications'&&p.clientY-s.y>65&&Math.abs(p.clientX-s.x)<45)$('taWorkspaceClose').click();},{passive:true});h.addEventListener('touchcancel',()=>{start=null;});})();

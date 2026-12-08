@@ -468,10 +468,10 @@ const server=http.createServer((req,res)=>{
           const alerts=taSmartAlerts([make('2026-11-20','Newer fault'),make('2026-10-01','Older fault')],[{equipment:'UPS',location:'T1',expiry:'2026-12-15'}],today);
           taRenderNotificationInbox(host,alerts,'MCIA','test',()=>false);
           const getTitles=()=>[...host.querySelectorAll('.ta-notify-title')].map(x=>x.textContent);
-          const initial=getTitles(),filters=[...host.querySelectorAll('.ta-notify-filter')].map(x=>x.textContent);
+          const initial=getTitles(),filters=[...host.querySelectorAll('.ta-notify-filter')].map(x=>x.textContent);if(host.querySelector('.ta-notify-filters').tagName!=='SELECT'||!host.querySelector('.ta-notify-mark'))throw Error('Premium notification controls missing');
           const row=host.querySelector('.ta-notify-row'),clickable=row.tagName==='BUTTON'&&typeof row.onclick==='function'&&!row.querySelector('button');
-          host.querySelector('[data-kind="warranty"].ta-notify-filter').click();const warranty=getTitles();
-          host.querySelector('[data-kind="recurring"].ta-notify-filter').click();const empty=!!host.querySelector('.ta-notify-empty');
+          (host.querySelector('.ta-notify-filters').value='warranty',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));const warranty=getTitles();
+          (host.querySelector('.ta-notify-filters').value='recurring',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));const empty=!!host.querySelector('.ta-notify-empty');
           return {initial,filters,clickable,warranty,empty};
         });
         assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0','Needs review · 0','Unreadable · 0'],clickable:true,warranty:['UPS'],empty:true});
@@ -483,8 +483,8 @@ const server=http.createServer((req,res)=>{
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
             const alerts=taSmartAlerts([missing,broken,review,excluded,unknown,fixed],[],'2026-12-08'),kinds=alerts.map(a=>[a.kind,a.title]);
             const host=taWorkspaceOpen('Notifications',site);taRenderNotificationInbox(host,alerts,site,owner,()=>workspace.open);
-            host.querySelector('[data-kind="review"].ta-notify-filter').click();host.querySelector('.ta-notify-row').click();const reviewDialog=$('taUnclassifiedTraceDialog'),reviewOpened=!!reviewDialog?.open;reviewDialog?.close();reviewDialog?.remove();
-            host.querySelector('[data-kind="unreadable"].ta-notify-filter').click();host.querySelector('.ta-notify-row').click();const unreadableDialog=$('taUnreadReportsDialog'),unreadableOpened=!!unreadableDialog?.open;unreadableDialog?.close();unreadableDialog?.remove();
+            (host.querySelector('.ta-notify-filters').value='review',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));host.querySelector('.ta-notify-row').click();const reviewDialog=$('taUnclassifiedTraceDialog'),reviewOpened=!!reviewDialog?.open;reviewDialog?.close();reviewDialog?.remove();
+            (host.querySelector('.ta-notify-filters').value='unreadable',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));host.querySelector('.ta-notify-row').click();const unreadableDialog=$('taUnreadReportsDialog'),unreadableOpened=!!unreadableDialog?.open;unreadableDialog?.close();unreadableDialog?.remove();
             const unread=taSmartUnreadCount(alerts,owner,site),repaired=taSmartAlerts([fixed],[],'2026-12-08').length;
             return {kinds,reviewOpened,unreadableOpened,unread,repaired};
           }finally{for(const id of ['taUnreadReportsDialog','taUnclassifiedTraceDialog']){const d=$(id);if(d?.open)d.close();d?.remove();}if(workspace.open)workspace.close();taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
@@ -565,8 +565,8 @@ const server=http.createServer((req,res)=>{
           const make=i=>({key:'clear-'+i,kind:'pending',severity:'warning',title:'Issue '+i,location:'T2',detail:'Pending',reports:[]}),alerts=[make(1),make(2)],host=element('div');
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
           taRenderNotificationInbox(host,alerts,site,owner,()=>true);
-          const clear=host.querySelector('.ta-notify-clear');host.querySelector('[data-kind="warranty"].ta-notify-filter').click();clear.click();
-          const empty=host.querySelector('.ta-notify-empty')?.textContent,disabled=clear.disabled,unread=taSmartUnreadCount(alerts,owner,site),filters=[...host.querySelectorAll('.ta-notify-filter')].map(b=>b.textContent);
+          const clear=host.querySelector('.ta-notify-clear');(host.querySelector('.ta-notify-filters').value='warranty',host.querySelector('.ta-notify-filters').dispatchEvent(new Event('change')));clear.click();
+          const empty=host.querySelector('.ta-notify-empty>span:last-child')?.textContent,disabled=clear.disabled,unread=taSmartUnreadCount(alerts,owner,site),filters=[...host.querySelectorAll('.ta-notify-filter')].map(b=>b.textContent);
           taSmartReadMemory.delete(key);const reopened=element('div');taRenderNotificationInbox(reopened,[...alerts,make(3)],site,owner,()=>true);
           const fresh=[...reopened.querySelectorAll('.ta-notify-title')].map(x=>x.textContent),newUnread=taSmartUnreadCount([...alerts,make(3)],owner,site),otherSite=taSmartVisibleAlerts(alerts,owner,'OTHER').length;
           taOwner=()=>owner+'-other';const otherAccount=taSmartVisibleAlerts(alerts,owner+'-other',site).length;
