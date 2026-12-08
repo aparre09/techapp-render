@@ -44,12 +44,17 @@ function taOpenUnreadReports(items,site,owner,valid,onRescan=null){
   icon.append(actionMenuIcon('Save as PDF'));title.title=x.r.name;copy.append(title);if(x.location)copy.append(element('small',x.location));const meta=element('small',[x.date,format==='PDF'?'PDF':extOf(x.r.name).slice(1).toUpperCase()].filter(Boolean).join(' · '));meta.title=x.r.path||x.r.name;copy.append(meta,element('span',x.reason==='No DOCX copy available'?'No Word copy available':x.reason,'ta-unread-reason'));
   const menu=element('div',undefined,'ta-unread-menu');menu.hidden=true;menu.setAttribute('role','menu');
   const trigger=moreButton('Actions for '+x.r.name,()=>{if(active?.trigger===trigger){hideMenu(true);return;}hideMenu();active={menu,trigger};menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.querySelector('button:not(:disabled)')?.focus();});trigger.classList.add('ta-unread-more');
-  const run=async action=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}hideMenu();dlg.close();
+  const run=async action=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}if(action==='locate'){
+    const type=savedReportType(current),format=fileFormat(current.name);
+    if(!sites.includes(current.site)||!Object.hasOwn(reportTypes,type)||!['Word','PDF','Excel'].includes(format)||current.pending||taDeletePathPending(current.path)||cloudBrowseBlocked()){techToast('File location is unavailable. Refresh the library and try again.','error');return;}
+    const folder=taReportSearchFileFolder(type,current);hideMenu();dlg.close();$('taWorkspaceDialog').close();showPage('saved');selectLibrarySite(current.site);openReportFolder(type);taDailySearchOpenFolder(folder,format,current);return;
+   }
+   hideMenu();dlg.close();
    if(action==='view'){if(!$('savedPreview').open)void showSavedPreview(current);return;}
    if(action==='word'){if(format==='PDF'){await savePdfAsWord(current);if(valid()&&owner===taOwner()&&$('taWorkspaceSite').value===site){if(onRescan)await onRescan();else await taWorkspaceIncidents('pending');}}else await downloadLibraryFile(current);return;}
    if(format==='PDF')await downloadLibraryFile(current);else await saveLibraryAsPDF(current);
   };
-  for(const [action,label,disabled] of [['view','View report',false],['word','Save as Word',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx'],['pdf','Save as PDF',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx']]){const b=element('button');b.type='button';b.dataset.action=action;b.setAttribute('role','menuitem');b.disabled=disabled;b.append(actionMenuIcon(label),element('span',label));b.onclick=()=>void run(action);menu.append(b);}
+  for(const [action,label,disabled] of [['view','View report',false],['locate','Locate file',false],['word','Save as Word',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx'],['pdf','Save as PDF',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx']]){const b=element('button');b.type='button';b.dataset.action=action;b.setAttribute('role','menuitem');b.disabled=disabled;b.append(actionMenuIcon(action==='locate'?'Open file location':label),element('span',label));b.onclick=()=>void run(action);menu.append(b);}
   row.append(icon,copy,trigger,menu);body.append(row);
  }
  body.append(element('p',items.length+' report'+(items.length===1?' requires':'s require')+' attention','ta-unread-footer'));

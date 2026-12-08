@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.54');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.55');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -405,8 +405,18 @@ const server=http.createServer((req,res)=>{
           const rows=[...dialog.querySelectorAll('.ta-unread-row')].map(r=>[r.querySelector('strong').title,r.querySelector('.ta-unread-reason').textContent]);const triggers=[...dialog.querySelectorAll('.ta-unread-more')];triggers[0].click();const menu=dialog.querySelector('.ta-unread-menu:not([hidden])'),actions=[...menu.querySelectorAll('button')].map(b=>b.textContent);triggers[1].click();const single=dialog.querySelectorAll('.ta-unread-menu:not([hidden])').length===1;dialog.querySelector('.location-close').click();const returned=workspace.open&&!dialog.open;return {rows,returned,actions,single};}
           finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;}
         });
-        assert.deepEqual(trace,{rows:[['missing.docx.pdf','No Word copy available'],['unreadable.docx','Word details could not be read']],returned:true,actions:['View report','Save as Word','Save as PDF'],single:true});
+        assert.deepEqual(trace,{rows:[['missing.docx.pdf','No Word copy available'],['unreadable.docx','Word details could not be read']],returned:true,actions:['View report','Locate file','Save as Word','Save as PDF'],single:true});
         console.log('PASS: '+name+' unreadable report trace with filenames and reasons.');
+        const locateUnreadable=await page.evaluate(()=>{
+          const owner='locate-unreadable-smoke',site='MCIA',workspace=$('taWorkspaceDialog'),oldOwner=taOwner,oldLibrary=library,oldSites=sites,oldPage=showPage,oldSelect=selectLibrarySite,oldOpen=openReportFolder,oldFolder=taDailySearchOpenFolder,oldBlocked=cloudBrowseBlocked;
+          const calls=[],r={name:'TR-2026-12-07-MCIA-DAILY-REPORT.pdf',path:'MCIA/2026/12/DAILY-REPORT/TR-2026-12-07-MCIA-DAILY-REPORT.pdf',category:'DAILY-REPORT',site,handle:{id:'locate-pdf'}};
+          try{taOwner=()=>owner;library=[r];sites=[site];cloudBrowseBlocked=()=>false;
+            showPage=page=>calls.push(['page',page]);selectLibrarySite=s=>calls.push(['site',s]);openReportFolder=type=>calls.push(['type',type]);taDailySearchOpenFolder=(folder,format,target)=>calls.push(['folder',folder.year,folder.month,format,target.path]);
+            taWorkspaceOpen('Pending Issues',site);taOpenUnreadReports([{r,date:'2026-12-07',reason:'No DOCX copy available'}],site,owner,()=>workspace.open);const d=$('taUnreadReportsDialog');d.querySelector('.ta-unread-more').click();d.querySelector('[data-action="locate"]').click();return {calls,closed:!workspace.open&&!d.open,preview:$('savedPreview').open};
+          }finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;library=oldLibrary;sites=oldSites;showPage=oldPage;selectLibrarySite=oldSelect;openReportFolder=oldOpen;taDailySearchOpenFolder=oldFolder;cloudBrowseBlocked=oldBlocked;}
+        });
+        assert.deepEqual(locateUnreadable,{calls:[['page','saved'],['site','MCIA'],['type','DAILY-REPORT'],['folder','2026','12','PDF','MCIA/2026/12/DAILY-REPORT/TR-2026-12-07-MCIA-DAILY-REPORT.pdf']],closed:true,preview:false});
+        console.log('PASS: '+name+' locate unreadable file routes directly to original folder and format.');
         const previewReturn=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),preview=$('savedPreview');
           const oldLibrary=library,oldOwner=taOwner,oldEdit=editLibraryWord;
