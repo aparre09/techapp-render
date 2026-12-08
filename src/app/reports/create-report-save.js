@@ -10,7 +10,7 @@ async function nrCreate(tech){
   if(!root||!sites.includes(data.site)||taDeleteJob?.site===data.site||!validDate(data.date))throw Error('Select an available registered site and a valid date.');
   const q={...data,createdFromTemplate:true};if(reportBase(q).length>225)throw Error('Shorten the filename details (maximum 225 characters).');
   window.techCloudPrime?.();presentPendingReport(pathFor(q),reportBase(q),[{ext:reportExt}],data.type,false);
-  const photos={...nrPhotos},signature=$('sigInclude').checked?sigCurrent:null,storage=root;
+  const photos=nrPhotoSnapshot(),signature=$('sigInclude').checked?sigCurrent:null,storage=root;
   const build=()=>weekly?wmBuildWorkbook(data):(tech||data.type==='DAILY-REPORT')?nrBuild(data,photos,tech&&data.type==='TECHNICAL-REPORT'?q:null,signature):(async()=>{const d=await (await storage.getDirectoryHandle(data.site)).getDirectoryHandle('.fileorg-templates');return (await d.getFileHandle(data.type+reportExt)).getFile();})();
   controls.forEach((x,i)=>x.disabled=disabled[i]);nrBackgroundSave=true;if(submittedOwner===taOwner()&&submittedToken===nrToken&&taCommandFormSnapshot()===submittedForm)taCommandBaseline();
   reportFilter='';resetReportFilters();showPage('saved');selectLibrarySite(data.site);cloudUi.message='Preparing your report…';paintCloudPending();buttons();

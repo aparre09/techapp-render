@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.65');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.66');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -66,6 +66,26 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(recBullet.installed,recBullet.created);assert.equal(recBullet.blank,null);
         assert.deepEqual(recBullet.edited,{heading:'Recommendation:',bold:'1',lines:[expectedBullet('First revised action'),expectedBullet('Second revised action')]});
         console.log('PASS: '+name+' Technical Report recommendation uses bold heading and actual circular Word bullets on create and legacy edit, including multiline and blank sections.');
+        const photoLayout=await page.evaluate(async()=>{
+          const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'UPS fault',location:'T2',status:'Pending',causes:'Inspect UPS',action:'Check connection',recommendation:'Monitor UPS',remarks:'',emptyReport:false};
+          const c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg')),photo={blob,width:120,height:80};
+          const inspect=async file=>{const z=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await z.file('word/document.xml').async('string')),info=nrEvidenceInfo(xml),groups=fieldGroups(xml).groups;return {mode:info?.mode,heading:info?.heading?nrWordText(info.heading):'',cells:info?.cells.length,pictures:info?.cells.reduce((n,c)=>n+c.getElementsByTagNameNS(WORD_NS,'drawing').length,0),editable:groups.some(g=>g.field==='Action Taken'),text:info?.table?nrWordText(info.table):''};};
+          $('nrPhotoChoices').querySelector('[data-photo-layout="single"]').click();const singleUI=nrPhotoMode()==='single'&&$('nrPairPhotos').hidden&&!$('nrSinglePhoto').hidden;
+          $('nrPhotoChoices').querySelector('[data-photo-layout="pair"]').click();const pairUI=nrPhotoMode()==='pair'&&!$('nrPairPhotos').hidden&&$('nrSinglePhoto').hidden;
+          const pair=await nrBuild(data,{layout:'pair',before:photo,after:photo,single:photo},null,null),single=await nrBuild(data,{layout:'single',before:photo,single:photo},null,null),none=await nrBuild(data,{layout:'single',before:photo},null,null);
+          const partial=await nrBuild(data,{layout:'pair',before:photo},null,null);
+          const zip=await JSZip.loadAsync(await pair.arrayBuffer()),raw=await zip.file('word/document.xml').async('string'),xml=xmlDoc(raw),groups=fieldGroups(xml).groups;
+          for(const g of groups){g.label=g.field;g.input={value:g.original.slice((g.prefix||'').length),validity:{valid:true}};}
+          const edited=await editedFile({original:pair,parts:[{path:'word/document.xml',raw,xml,groups}],tech:{mode:'DAMAGED',initialMode:'DAMAGED',photoLayout:'single',initialPhotoLayout:'pair',photos:{single:photo},originalPhotos:{before:photo,after:photo,single:null},extra:{}}});
+          return {singleUI,pairUI,pair:await inspect(pair),single:await inspect(single),none:await inspect(none),partial:await inspect(partial),edited:await inspect(edited)};
+        });
+        assert.equal(photoLayout.singleUI,true);assert.equal(photoLayout.pairUI,true);
+        assert.deepEqual(photoLayout.pair,{mode:'pair',heading:'Please see the Attached Pictures',cells:2,pictures:2,editable:true,text:'BEFOREAFTER'});
+        assert.deepEqual(photoLayout.single,{mode:'single',heading:'Please see the Attached Picture',cells:1,pictures:1,editable:true,text:''});
+        assert.deepEqual(photoLayout.none,{mode:'pair',heading:'',cells:0,pictures:0,editable:true,text:''});
+        assert.equal(photoLayout.partial.pictures,1);assert.equal(photoLayout.partial.cells,2);assert.deepEqual(photoLayout.edited,photoLayout.single);
+        console.log('PASS: '+name+' photo layout cards, before/after and single DOCX evidence, empty section omission and edit layout switching.');
+
 
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',formLabel:'Status'});

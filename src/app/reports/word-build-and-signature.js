@@ -39,5 +39,40 @@ const p=nrW(xml,'p'),pr=nrW(xml,'pPr'),spacing=nrW(xml,'spacing'),jc=nrW(xml,'jc
 // Reuse the blank space above the name so the added image does not unnecessarily extend the page.
 const height=header.getElementsByTagNameNS(WORD_NS,'trHeight')[0];if(height&&Number(height.getAttributeNS(WORD_NS,'val'))>340)height.setAttributeNS(WORD_NS,'w:val','340');const ser=new XMLSerializer();zip.file('word/document.xml',ser.serializeToString(xml));zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
 }
-async function nrBuild(data,photos=nrPhotos,naming=null,signature=$('sigInclude').checked?sigCurrent:null){const zip=await nrBuildUnsignedZip(data,data.emptyReport?{before:null,after:null}:photos);if(data.type==='TECHNICAL-REPORT'&&!data.emptyReport&&(String(data.remarks??'').trim()||String(data.recommendation??'').trim()))await upFormatRemarksRecommendation(zip,{remarks:data.remarks,recommendation:data.recommendation},false);await nrApplySavedSignature(zip,signature);if(naming)await applyReportNamingToZip(zip,naming);if(data.type==='DAILY-REPORT'&&data.emptyReport===true)await applyReportNamingToZip(zip,true,TA_DAILY_NO_ISSUE_PROP);if(data.equipmentCategory)await applyReportNamingToZip(zip,String(data.equipmentCategory),'TechAppEquipmentCategoryV1');const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return new File([blob],data.type==='DAILY-REPORT'?'Daily Report.docx':'Technical Report.docx',{type:DOCX_MIME});}
+function nrEvidenceInfo(xml){
+ const body=childNS(xml,WORD_NS,'body'),tables=[...body.children].filter(n=>n.localName==='tbl'),pair=techEvidence(xml),pairTable=pair&&nearestWord(pair[0],'tbl');
+ const caption=t=>t.getElementsByTagNameNS(WORD_NS,'tblCaption')[0]?.getAttributeNS(WORD_NS,'val'),singleTables=tables.filter(t=>caption(t)==='TechApp single picture'),extra=tables.filter(t=>caption(t)==='TechApp uploaded pictures');
+ const headings=[...body.children].filter(p=>p.localName==='p'&&/^Please see the Attached Pictures?$/i.test(nrWordText(p).trim()));
+ if(extra.length||singleTables.length>1||(pairTable&&singleTables.length)||headings.length>1)return null;
+ const table=pairTable||singleTables[0]||null,mode=singleTables.length?'single':'pair';
+ if(!table&&headings.length)return null;
+ const cells=pair|| (table?[...table.getElementsByTagNameNS(WORD_NS,'tc')]:[]);
+ if(table&&(!headings.length||(mode==='single'&&cells.length!==1)||cells.some(c=>nrWordText(c).trim()||['object','bookmarkStart','bookmarkEnd','sdt','fldChar','instrText','hyperlink'].some(k=>c.getElementsByTagNameNS(WORD_NS,k).length))))return null;
+ return {body,table,heading:headings[0]||null,mode,cells};
+}
+async function nrApplyPhotoLayout(zip,layout,photos){
+ const xml=xmlDoc(await zip.file('word/document.xml').async('string')),rels=xmlDoc(await zip.file('word/_rels/document.xml.rels').async('string')),ct=xmlDoc(await zip.file('[Content_Types].xml').async('string')),info=nrEvidenceInfo(xml);
+ if(!info)throw Error('This picture section contains an unsupported layout. Existing evidence was preserved.');
+ const {body,table,heading}=info,status=techLabel(xml,'Status:');if(!status)throw Error('Technical Report status section not found.');
+ const keys=layout==='single'?['single']:['before','after'];
+ if(!keys.some(k=>photos[k])){heading?.remove();table?.remove();}
+ else{
+  const template=await JSZip.loadAsync(NEW_TECH_TEMPLATE,{base64:true}),tx=xmlDoc(await template.file('word/document.xml').async('string')),base=nrEvidenceInfo(tx);
+  if(!base?.table||!base.heading)throw Error('Picture template unavailable.');
+  const title=xml.importNode(base.heading,true);
+  if(layout==='single'){const style=title.getElementsByTagNameNS(WORD_NS,'rPr')[0];for(const n of [...title.children])if(n.localName!=='pPr')n.remove();title.append(nrRun(xml,'Please see the Attached Picture',style));}
+  for(const a of [...title.attributes])if(['paraId','textId'].includes(a.localName))title.removeAttributeNode(a);
+  let next,cells;
+  if(layout==='single'){
+   const width=upPhotoPageWidth(body);next=nrW(xml,'tbl');const pr=nrW(xml,'tblPr'),grid=nrW(xml,'tblGrid'),tr=nrW(xml,'tr'),trPr=nrW(xml,'trPr'),tc=nrW(xml,'tc'),tcPr=nrW(xml,'tcPr');
+   pr.append(upWordNode(xml,'tblW',{w:width,type:'dxa'}),upWordNode(xml,'jc',{val:'center'}),upWordNode(xml,'tblLayout',{type:'fixed'}),upWordNode(xml,'tblCaption',{val:'TechApp single picture'}));grid.append(upWordNode(xml,'gridCol',{w:width}));trPr.append(nrW(xml,'cantSplit'));tcPr.append(upWordNode(xml,'tcW',{w:width,type:'dxa'}),upWordNode(xml,'vAlign',{val:'center'}));tc.append(tcPr,upPhotoParagraph(xml));tr.append(trPr,tc);next.append(pr,grid,tr);cells=[tc];
+  }else{next=xml.importNode(base.table,true);cells=[...next.getElementsByTagNameNS(WORD_NS,'tr')[1].children].filter(n=>n.localName==='tc');}
+  for(const n of [next,...next.getElementsByTagName('*')])for(const a of [...n.attributes])if(['paraId','textId'].includes(a.localName))n.removeAttributeNode(a);
+  const ids=[...xml.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing','docPr')].map(n=>Number(n.getAttribute('id'))||0);let id=Math.max(102,...ids)+1;
+  for(const [i,key] of keys.entries()){const photo=photos[key];if(!photo)continue;let name='evidence-'+key+'-'+id;while([...rels.documentElement.children].some(n=>n.getAttribute('Id')==='rIdFileOrg'+name)||zip.file('word/media/fileorg-'+name+'.'+(photo.extension||'jpeg')))name+='-2';await nrInsertPhoto(zip,xml,rels,ct,cells[i],photo,name,id++,{extension:photo.extension||'jpeg',width:layout==='single'?Math.min(5100000,(upPhotoPageWidth(body)-240)*635):3010000,height:layout==='single'?3300000:1470000});}
+  const anchor=heading||table||status;body.insertBefore(title,anchor);body.insertBefore(next,anchor);heading?.remove();table?.remove();
+ }
+ const ser=new XMLSerializer();zip.file('word/document.xml',ser.serializeToString(xml));zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
+}
+async function nrBuild(data,photos=nrPhotoSnapshot(),naming=null,signature=$('sigInclude').checked?sigCurrent:null){const zip=await nrBuildUnsignedZip(data,{});if(data.type==='TECHNICAL-REPORT')await nrApplyPhotoLayout(zip,photos.layout==='single'?'single':'pair',data.emptyReport?{}:photos);if(data.type==='TECHNICAL-REPORT'&&!data.emptyReport&&(String(data.remarks??'').trim()||String(data.recommendation??'').trim()))await upFormatRemarksRecommendation(zip,{remarks:data.remarks,recommendation:data.recommendation},false);await nrApplySavedSignature(zip,signature);if(naming)await applyReportNamingToZip(zip,naming);if(data.type==='DAILY-REPORT'&&data.emptyReport===true)await applyReportNamingToZip(zip,true,TA_DAILY_NO_ISSUE_PROP);if(data.equipmentCategory)await applyReportNamingToZip(zip,String(data.equipmentCategory),'TechAppEquipmentCategoryV1');const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return new File([blob],data.type==='DAILY-REPORT'?'Daily Report.docx':'Technical Report.docx',{type:DOCX_MIME});}
 async function nrPreview(){if(nrDetailsBusy){nrMessage('AI draft is still generating. Review it before saving.',true);return;}if(sigBusy){nrMessage('Signature is still loading. Try again.',true);return;}if(nrWorking||busy||(!nrEmptyReportEnabled()&&(!nrRequireMode()||!nrRequireTechnicalNaming())))return;nrWorking=true;try{const f=await nrBuild(nrData());await showSavedPreview({name:f.name,handle:{getFile:async()=>f}},'0.7',true);}catch(e){nrMessage(e.message,true);}finally{nrWorking=false;}}
