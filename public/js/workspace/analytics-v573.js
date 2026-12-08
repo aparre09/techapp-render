@@ -153,14 +153,58 @@ function taAnalyticsLogicalRows(rows){
 }
 /* Utility extracted: taAnalyticsPeriodMatch */
 /* Utility extracted: taAnalyticsPeriodLabel */
+// Share a complete, unchanged report index across Home, Pending Issues, Analytics and Notifications.
+const taAnalyticsSnapshots=new Map(),taAnalyticsFlights=new Map();
+let taAnalyticsSnapshotOwner='';
+function taAnalyticsSnapshotKey(rows,owner){
+ if(rows.length>2500||rows.some(r=>!r.path||!r.handle?.id||!Number.isFinite(r.modified)))return '';
+ return JSON.stringify([owner,rows.map(r=>[r.path,r.name,r.site,r.year,r.month,r.category,taReportIndexRevision(r)]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+}
 async function taAnalyticsCollect(rows,owner,valid,progress){
- const logical=taAnalyticsLogicalRows(rows),items=[];let next=0,processed=0;
+ if(!owner||owner!==taOwner()||!valid()||!rows.length)return [];
+ if(taAnalyticsSnapshotOwner!==owner){taAnalyticsSnapshots.clear();taAnalyticsFlights.clear();taAnalyticsSnapshotOwner=owner;}
+ const key=taAnalyticsSnapshotKey(rows,owner);
+ if(!key)return taAnalyticsScan(rows,owner,valid,progress);
+ const saved=taAnalyticsSnapshots.get(key);
+ if(saved&&Date.now()-saved.at<120000){
+  taAnalyticsSnapshots.delete(key);taAnalyticsSnapshots.set(key,saved);
+  if(progress)progress.textContent='Report index ready';
+  return saved.items.slice();
+ }
+ if(saved)taAnalyticsSnapshots.delete(key);
+ let flight=taAnalyticsFlights.get(key);
+ if(!flight){flight={clients:new Set(),promise:null,message:''};taAnalyticsFlights.set(key,flight);}
+ const client={valid,progress};flight.clients.add(client);
+ if(progress&&flight.message)progress.textContent=flight.message;
+ if(!flight.promise){
+  const alive=()=>owner===taOwner()&&[...flight.clients].some(c=>c.valid());
+  const sharedProgress={set textContent(value){flight.message=value;for(const c of flight.clients)if(c.progress&&c.valid())c.progress.textContent=value;}};
+  const logical=taAnalyticsLogicalRows(rows);
+  flight.promise=(async()=>{
+   const items=await taAnalyticsScan(rows,owner,alive,sharedProgress,logical),complete=items.length===logical.length;
+   // Never retain a failed Word read: a transient network or decoding failure must be retried.
+   if(complete&&alive()&&taAnalyticsSnapshotOwner===owner&&!items.some(x=>x.reason==='Word details could not be read')){
+    taAnalyticsSnapshots.set(key,{items,at:Date.now()});
+    while(taAnalyticsSnapshots.size>4)taAnalyticsSnapshots.delete(taAnalyticsSnapshots.keys().next().value);
+   }
+   return {items,complete};
+  })().finally(()=>{if(taAnalyticsFlights.get(key)===flight)taAnalyticsFlights.delete(key);});
+ }
+ try{
+  const {items,complete}=await flight.promise;
+  if(owner!==taOwner()||!valid())return [];
+  // A later subscriber may arrive after every earlier subscriber cancelled.
+  return complete?items.slice():taAnalyticsScan(rows,owner,valid,progress);
+ }finally{flight.clients.delete(client);}
+}
+async function taAnalyticsScan(rows,owner,valid,progress,logical=taAnalyticsLogicalRows(rows)){
+ const items=[];let next=0,processed=0,lastProgress=0;
  async function worker(){while(valid()&&next<logical.length){const {r,files}=logical[next++],type=savedReportType(r),word=files.find(x=>/\.docx$/i.test(x.name));let fields={},naming=null,equipmentCategory='',dailyNoIssue=false,reason='';
  try{if(!word)reason='No DOCX copy available';else({fields,naming,equipmentCategory,dailyNoIssue}=await taReadAnalyticsReport(word,owner));}catch{reason='Word details could not be read';}
  const rawStatus=taAnalyticsMeaningful(fields.Status),rawIssue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),emptyWord=!reason&&taAnalyticsEmptyWord(fields,naming,type),noIssue=taAnalyticsNoIssue(rawStatus)||emptyWord||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields)),issue=noIssue?'':rawIssue;if(noIssue)reason='';if(!reason&&!issue&&!noIssue)reason=type==='DAILY-REPORT'?'Issue field is empty':'Subject field is empty';
  const date=filenameReportDate(r.name)||serviceDateISO(String(fields['Date of Service']||''))||'';
  items.push({r:word||r,type,date,issue:noIssue?'No Issue':issue||stem(r.name),noIssue,verified:!reason&&!noIssue,reason,location:fields.Location||naming?.location||'',status:noIssue?'No Issue':rawStatus,remarks:fields.Remarks||'',recommendation:fields.Recommendation||'',equipmentCategory,mode:naming?.mode||'',equipment:noIssue?'':taClassifyIncident({equipmentCategory})});
- processed++;if(valid()&&progress)progress.textContent='Reading reports… '+processed+' / '+logical.length;
+ processed++;if(valid()&&progress&&(processed===logical.length||Date.now()-lastProgress>=100)){lastProgress=Date.now();progress.textContent='Reading reports… '+processed+' / '+logical.length;}
  }}
  await Promise.all(Array.from({length:Math.min(3,logical.length)},worker));return items.sort((a,b)=>b.date.localeCompare(a.date)||b.r.modified-a.r.modified);
 }
@@ -203,9 +247,21 @@ function taSmartAlerts(items,warranties,today=localDate()){
  }
  return alerts.sort((a,b)=>Number(b.severity==='high')-Number(a.severity==='high')||a.kind.localeCompare(b.kind)||(a.kind==='pending'?b.age-a.age:a.kind==='warranty'?a.days-b.days:0)||a.title.localeCompare(b.title));
 }
+// Warranty summary consumers share a read only for the same account and verified file revision.
+const taWarrantySummaryCache=new Map();let taWarrantySummaryOwner='';
+function taWarrantySummaryKey(owner,site){
+ try{const meta=window.techCloudSnapshot().rows.find(r=>r.path===browserPath(site,TA_WARRANTY_FILE));return JSON.stringify([owner,site,meta?[meta.id,meta.modified,meta.cloudId,meta.hash||meta.cloudHash||'']:null]);}catch{return '';}
+}
 async function taEquipmentWarrantyRows(site){
- const record=await browserTransaction('readonly',store=>idbResult(store.get(browserPath(site,TA_WARRANTY_FILE))));
- return (await taWarrantyReadRecord(record)).rows;
+ const owner=taOwner(),key=owner?taWarrantySummaryKey(owner,site):'';
+ const read=async()=>{const record=await browserTransaction('readonly',store=>idbResult(store.get(browserPath(site,TA_WARRANTY_FILE))));const data=await taWarrantyReadRecord(record);if(owner&&owner!==taOwner())throw Error('Account changed.');return data.rows;};
+ if(!key)return read();
+ if(taWarrantySummaryOwner!==owner){taWarrantySummaryCache.clear();taWarrantySummaryOwner=owner;}
+ const existing=taWarrantySummaryCache.get(key);if(existing){taWarrantySummaryCache.delete(key);taWarrantySummaryCache.set(key,existing);return (await existing).slice();}
+ const promise=read();taWarrantySummaryCache.set(key,promise);
+ while(taWarrantySummaryCache.size>6)taWarrantySummaryCache.delete(taWarrantySummaryCache.keys().next().value);
+ try{const rows=await promise;if(taWarrantySummaryKey(owner,site)!==key&&taWarrantySummaryCache.get(key)===promise)taWarrantySummaryCache.delete(key);return rows.slice();}
+ catch(e){if(taWarrantySummaryCache.get(key)===promise)taWarrantySummaryCache.delete(key);throw e;}
 }
 // Read receipts are scoped to the signed-in account and registered site.
 const taSmartReadMemory=new Map();
@@ -235,8 +291,9 @@ function taSmartBadge(count,site,owner){
  if(n){if(!badge){badge=element('span',undefined,'ta-smart-count');badge.setAttribute('aria-hidden','true');b.append(badge);}badge.textContent=n>99?'99+':String(n);b.setAttribute('aria-label','Smart Notifications, '+n+' unread notifications');}else{badge?.remove();b.setAttribute('aria-label','Smart Notifications');}
 }
 async function taSmartRefreshBadge(items,site,owner,valid){
- let warranties=[];try{warranties=await taEquipmentWarrantyRows(site);}catch{}
+ let warranties=[],ok=true;try{warranties=await taEquipmentWarrantyRows(site);}catch{ok=false;}
  if(valid()&&owner===taOwner())taSmartBadge(taSmartUnreadCount(taSmartAlerts(items,warranties),owner,site),site,owner);
+ return ok;
 }
 function taEquipmentReportButton(x,owner,valid){
  return taWorkspaceButton('View report',()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen the workspace.','error');return;}if(!$('savedPreview').open)void showSavedPreview(current);});
@@ -258,9 +315,9 @@ function taRenderNotificationInbox(host,alerts,site,owner,valid,initialFilter='a
  filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter notifications');list.setAttribute('aria-live','polite');
  const categories=[['all','All'],['pending','Pending'],['warranty','Warranty'],['recurring','Recurring'],['review','Needs review'],['unreadable','Unreadable']];
  let selected=categories.some(([kind])=>kind===initialFilter)?initialFilter:'all';
- const draw=()=>{const remaining=taSmartVisibleAlerts(alerts,owner,site);clear.disabled=remaining.length===0;for(const b of filters.children){b.setAttribute('aria-pressed',String(b.dataset.kind===selected));const count=b.dataset.kind==='all'?remaining.length:remaining.filter(a=>a.kind===b.dataset.kind).length;b.textContent=b.dataset.label+' · '+count;}list.replaceChildren();const visible=remaining.filter(a=>selected==='all'||a.kind===selected);
+ const draw=()=>{const read=taSmartReadKeys(owner,site),remaining=alerts.filter(a=>!read.has(taSmartClearedKey(a.key))),counts=new Map();for(const a of remaining)counts.set(a.kind,(counts.get(a.kind)||0)+1);clear.disabled=remaining.length===0;for(const b of filters.children){b.setAttribute('aria-pressed',String(b.dataset.kind===selected));const count=b.dataset.kind==='all'?remaining.length:counts.get(b.dataset.kind)||0;b.textContent=b.dataset.label+' · '+count;}list.replaceChildren();const visible=remaining.filter(a=>selected==='all'||a.kind===selected);
  if(!visible.length){list.append(element('p',selected==='all'?'No current alerts.':'No '+selected+' alerts.','ta-notify-empty'));return;}
- for(const a of visible){const row=element('button',undefined,'ta-notify-row');row.type='button';row.dataset.kind=a.kind;row.dataset.severity=a.severity;row.dataset.read=String(taSmartReadKeys(owner,site).has(a.key));
+ for(const a of visible){const row=element('button',undefined,'ta-notify-row');row.type='button';row.dataset.kind=a.kind;row.dataset.severity=a.severity;row.dataset.read=String(read.has(a.key));
  const icon=element('span',undefined,'ta-notify-icon');icon.append(taNotificationIcon(a.kind));const copy=element('span',undefined,'ta-notify-copy');copy.append(element('strong',a.title,'ta-notify-title'),element('span',a.location||'Unknown location','ta-notify-location'),element('span',a.detail,'ta-notify-detail'));
  const indicator=element('span',undefined,'ta-notify-unread');indicator.setAttribute('aria-hidden','true');const arrow=element('span','›','ta-notify-arrow');arrow.setAttribute('aria-hidden','true');row.append(icon,copy,indicator,arrow);
  row.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartMarkRead(a,owner,site);row.dataset.read='true';taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);for(const other of list.querySelectorAll('.ta-notify-row'))if(other.dataset.alertKey===a.key)other.dataset.read='true';if(a.kind==='pending'){taEquipmentReportButton(a.reports[0],owner,valid).click();}else if(a.kind==='recurring'){taOpenUnclassifiedTrace(a.reports,site,'All','All',false,'Recurring issue');}else if(a.kind==='review'){taOpenUnclassifiedTrace(a.reports,site,'All','All',true);}else if(a.kind==='unreadable'){taOpenUnreadReports(a.reports,site,owner,valid,()=>taWorkspaceEquipment('notifications',selected));}else if(a.kind==='warranty')void taWorkspaceWarranty(a.state);};row.dataset.alertKey=a.key;list.append(row);}
@@ -275,7 +332,7 @@ async function taWorkspaceEquipment(mode='equipment',initialFilter='all'){
  const progress=element('p','Loading report index…');host.append(progress);
  const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
  try{
- const items=await taAnalyticsCollect(rows,owner,valid,progress);if(!valid())return;let warranties=[],warrantyError=false;try{warranties=await taEquipmentWarrantyRows(site);}catch{warrantyError=true;}if(!valid())return;
+ const [items,warranty]=await Promise.all([taAnalyticsCollect(rows,owner,valid,progress),taEquipmentWarrantyRows(site).then(rows=>({rows,error:false}),()=>({rows:[],error:true}))]);if(!valid())return;const warranties=warranty.rows,warrantyError=warranty.error;
  taSmartBadge(taSmartUnreadCount(taSmartAlerts(items,warranties),owner,site),site,owner);host.taLiveItems=items;host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
  if(mode==='notifications'){taRenderNotificationInbox(host,taSmartAlerts(items,warranties),site,owner,valid,initialFilter);return;}
 

@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.58');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.59');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -201,6 +201,55 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(indexed,{reused:1,reads:2,status:'Pending',warranty:true});
         console.log('PASS: '+name+' persistent revision-aware report index.');
+        const perf=await page.evaluate(async()=>{
+          const oldOwner=taOwner,oldRead=taReadAnalyticsReport,oldScan=taAnalyticsScan;
+          let owner='perf-report-fixture',reads=0,scans=0,fail=false,firstValid=true;
+          const rows=Array.from({length:120},(_,i)=>({name:'TR-2026-12-07-MCIA-T2-TEST-'+i+'.docx',path:'MCIA/2026/12/TECHNICAL-REPORT/TR-2026-12-07-MCIA-T2-TEST-'+i+'.docx',category:'TECHNICAL-REPORT',site:'MCIA',year:'2026',month:'12',modified:1,handle:{id:'perf-'+i}}));
+          try{
+            taOwner=()=>owner;taAnalyticsScan=(...args)=>{scans++;return oldScan(...args);};
+            taReadAnalyticsReport=async()=>{reads++;if(fail)throw Error('temporary read failure');return {fields:{Subject:'UPS issue',Status:'Pending',Location:'T2'},naming:null,equipmentCategory:'UPS',dailyNoIssue:false};};
+            const t0=performance.now();await Promise.all([1,2,3].map(()=>taAnalyticsScan(rows,owner,()=>true,null)));const baseline={scans,reads,ms:performance.now()-t0};
+            reads=scans=0;const t1=performance.now();
+            const a=taAnalyticsCollect(rows,owner,()=>firstValid,null),b=taAnalyticsCollect(rows,owner,()=>true,null),c=taAnalyticsCollect(rows,owner,()=>true,null);firstValid=false;
+            const shared=await Promise.all([a,b,c]);const optimized={scans,reads,ms:performance.now()-t1};
+            const warm=await taAnalyticsCollect(rows,owner,()=>true,null),warmCounts={scans,reads};
+            const revised=rows.map((r,i)=>i===0?{...r,modified:2}:r);await taAnalyticsCollect(revised,owner,()=>true,null);const revisionScans=scans;
+            const unique=[{...rows[0],path:'MCIA/2026/12/TECHNICAL-REPORT/retry.docx',name:'retry.docx'}];
+            fail=true;const failed=await taAnalyticsCollect(unique,owner,()=>true,null);fail=false;const retried=await taAnalyticsCollect(unique,owner,()=>true,null);
+            const beforeSwitch=scans;owner='perf-other-account';await taAnalyticsCollect(rows,owner,()=>true,null);
+            return {baseline,optimized,warmCounts,shared:shared.map(x=>x.length),warm:warm.length,revisionScans,failed:failed[0].reason,retried:retried[0].reason,isolated:scans===beforeSwitch+1};
+          }finally{taOwner=oldOwner;taReadAnalyticsReport=oldRead;taAnalyticsScan=oldScan;taAnalyticsSnapshots.clear();taAnalyticsFlights.clear();taAnalyticsSnapshotOwner='';}
+        });
+        assert.deepEqual([perf.baseline.scans,perf.baseline.reads],[3,360]);
+        assert.deepEqual([perf.optimized.scans,perf.optimized.reads],[1,120]);
+        assert.deepEqual(perf.shared,[0,120,120]);assert.equal(perf.warm,120);assert.deepEqual(perf.warmCounts,{scans:1,reads:120});
+        assert.equal(perf.revisionScans,2);assert.equal(perf.failed,'Word details could not be read');assert.equal(perf.retried,'');assert.equal(perf.isolated,true);
+        console.log('PASS: '+name+' 120-report shared scan benchmark: 3 -> 1 index passes; 360 -> 120 field lookups; warm index adds no lookups; edits, retries and account isolation verified.');
+        const inboxPerf=await page.evaluate(()=>{
+          const oldRead=taSmartReadKeys,oldOwner=taOwner,owner='perf-inbox';let reads=0;const host=element('div');
+          try{taOwner=()=>owner;taSmartReadKeys=()=>{reads++;return new Set();};
+            const alerts=Array.from({length:40},(_,i)=>({key:'perf-'+i,kind:'review',severity:'warning',title:'Report '+i,location:'T2',detail:'Review needed'}));
+            taRenderNotificationInbox(host,alerts,'MCIA',owner,()=>true);
+            return {reads,rows:host.querySelectorAll('.ta-notify-row').length};
+          }finally{taSmartReadKeys=oldRead;taOwner=oldOwner;}
+        });
+        assert.deepEqual(inboxPerf,{reads:1,rows:40});
+        console.log('PASS: '+name+' 40 notification rows use one read-state lookup per render.');
+        const warrantyPerf=await page.evaluate(async()=>{
+          const oldOwner=taOwner,oldSnapshot=window.techCloudSnapshot,oldTransaction=browserTransaction,oldParse=taWarrantyReadRecord;
+          let owner='perf-warranty',revision=1,reads=0,fail=false;
+          const site='MCIA';
+          try{taOwner=()=>owner;window.techCloudSnapshot=()=>({rows:[{path:browserPath(site,TA_WARRANTY_FILE),id:'warranty-file',modified:revision,cloudId:'warranty-rev-'+revision}]});
+            browserTransaction=async()=>{reads++;if(fail)throw Error('temporary warranty failure');return {rows:[{id:'sample',expiry:'2027-01-01'}]};};taWarrantyReadRecord=async r=>r;
+            await Promise.all([taEquipmentWarrantyRows(site),taEquipmentWarrantyRows(site),taEquipmentWarrantyRows(site)]);await taEquipmentWarrantyRows(site);const shared=reads;
+            revision++;await taEquipmentWarrantyRows(site);const edited=reads;
+            revision++;fail=true;let rejected=false;try{await taEquipmentWarrantyRows(site);}catch{rejected=true;}fail=false;await taEquipmentWarrantyRows(site);const retried=reads;
+            owner='perf-other-warranty';await taEquipmentWarrantyRows(site);return {shared,edited,rejected,retried,isolated:reads===retried+1};
+          }finally{taOwner=oldOwner;window.techCloudSnapshot=oldSnapshot;browserTransaction=oldTransaction;taWarrantyReadRecord=oldParse;taWarrantySummaryCache.clear();taWarrantySummaryOwner='';}
+        });
+        assert.deepEqual(warrantyPerf,{shared:1,edited:2,rejected:true,retried:4,isolated:true});
+        console.log('PASS: '+name+' unchanged warranty reads shared; edited revisions, retries and account isolation verified.');
+
         const uploadOutput=await page.evaluate(async()=>{
           const host=$('taUploadName'),resume=$('taUploadResumeName'),meta=$('taUploadMeta'),oldNodes=[...host.childNodes],oldResume=resume.textContent,oldMeta=meta.textContent;
           const q={type:'TECHNICAL-REPORT',date:'2026-04-13',site:'MCIA',location:'T2 EXIT 3',subject:'BARRIER ARM FOR REPLACEMENT',subjectNaming:true,saveAs:'both',wordFile:new File(['doc fixture'],'old.docx'),pdfFile:new File(['pdf fixture'],'old.pdf')};
