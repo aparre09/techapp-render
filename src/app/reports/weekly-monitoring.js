@@ -183,6 +183,11 @@ async function wmWriteNamedWeek(store,parent,week,current,name,blob){
  week.file={name,id:next.id,modified:next.modified};return name;
 }
 // Upgrade only unchanged, ledger-linked workbooks. Never touch independently uploaded workbooks.
+// Recover from the saved ledger into a new workbook only; never overwrite an unverified file.
+async function wmRecoverUnverifiedWeek(store,site,ledger,monday,pendingSnapshot){
+ if(!wmRows(ledger,monday).length)return null;
+ const week=wmWeek(ledger,monday),prior=week.file;week.file=null;try{return await wmSaveWeek(store,site,ledger,monday,pendingSnapshot);}catch(e){week.file=prior;throw e;}
+}
 async function wmMigrateSiteNames(site){
  if(busy||nrWorking||!root||!sites.includes(site))return;
  const snapshot=window.techCloudSnapshot();if(!snapshot.rows.some(r=>r.path===site+'/'+WM_LEDGER))return;
@@ -191,17 +196,17 @@ async function wmMigrateSiteNames(site){
   const pending=Object.entries(initial.weeks).filter(([m,w])=>validDate(m)&&w?.file&&(!wmRangeName(w.file.name,reportBase({site,date:m,type:'WEEKLY-MONITORING'}))||(w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(initial,m))||w.pendingSheetVersion!==WM_PENDING_VERSION));
   if(!pending.length)return;
   const result=await browserTransaction('readwrite',async store=>{
-   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,skipped=0;let pendingSnapshot=null;
+   const {record,data}=await wmReadLedger(store,site);let renamed=0,generated=0,upgraded=0,recovered=0,skipped=0;let pendingSnapshot=null;
    for(const [m,w] of Object.entries(data.weeks)){
     if(!validDate(m)||!w?.file)continue;const q={site,date:m,type:'WEEKLY-MONITORING'},base=reportBase(q),rename=!wmRangeName(w.file.name,base),generate=w.detailsVersion!==WM_DETAILS_VERSION&&wmNeedsDetails(data,m);const upgrade=w.pendingSheetVersion!==WM_PENDING_VERSION;if(!rename&&!generate&&!upgrade)continue;
-    const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);if(!current){skipped++;continue;}
+    const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);if(!current){if(!wmRows(data,m).length){skipped++;continue;}pendingSnapshot??=await wmPendingSnapshot(store,site);const recoveredName=await wmRecoverUnverifiedWeek(store,site,data,m,pendingSnapshot);if(recoveredName)recovered++;else skipped++;continue;}
     let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){const zip=await JSZip.loadAsync(await blob.arrayBuffer());pendingSnapshot??=await wmPendingSnapshot(store,site);try{await wmAttachPendingSheet(zip,{...profileFor(site),site,pendingSnapshot});blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}catch(e){skipped++;continue;}}}
     const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}if(generate||upgrade){w.pendingSheetVersion=WM_PENDING_VERSION;upgraded++;}
    }
-   if(renamed||generated||upgraded)await wmSaveLedger(store,site,record,data);return {renamed,generated,upgraded,skipped};
+   if(renamed||generated||upgraded||recovered)await wmSaveLedger(store,site,record,data);return {renamed,generated,upgraded,recovered,skipped};
   });
-  if(result.renamed||result.generated||result.upgraded){await refreshLibrary();notice('Weekly Monitoring updated: '+result.renamed+' filename(s) corrected; '+result.generated+' workbook(s) rebuilt; '+result.upgraded+' Pending Issues sheet(s) added.'+(result.skipped?' '+result.skipped+' changed or missing workbook(s) left untouched.':''),result.skipped?'error':'ok');}
-  else if(result.skipped)notice('Existing weekly files were left unchanged because their saved links could not be verified.','error');
+  if(result.renamed||result.generated||result.upgraded||result.recovered){await refreshLibrary();notice('Weekly Monitoring updated: '+result.renamed+' filename(s) corrected; '+result.generated+' workbook(s) rebuilt; '+result.upgraded+' Pending Issues sheet(s) added.'+(result.recovered?' '+result.recovered+' recovery copy/copies created from saved report data; original files preserved.':'')+(result.skipped?' '+result.skipped+' workbook(s) could not be safely upgraded.':''),result.skipped?'error':'ok');}
+  else if(result.skipped)notice('Weekly files preserved: their saved links or workbook structure could not be verified for safe recovery. Create a new Weekly Monitoring report from the affected week to rebuild it from available Daily Reports.','error');
  }catch(e){notice('Weekly Monitoring update could not be confirmed: '+e.message,'error');}
  finally{setBusy(false);}
 }

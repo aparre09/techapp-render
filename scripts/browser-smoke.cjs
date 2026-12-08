@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.68');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.69');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -90,6 +90,19 @@ const server=http.createServer((req,res)=>{
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),location:value('B7'),locationStyle:cells.find(c=>c.getAttribute('r')==='B7')?.getAttribute('s'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',locationStyle:'6',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
+        const recovery=await page.evaluate(async()=>{
+          const site='MCIA',monday='2026-12-07',q={site,date:monday,type:'WEEKLY-MONITORING'},parent=pathFor(q).join('/'),name=reportBase(q)+'.xlsx',original={path:parent+'/'+name,parent,name,kind:'file',id:'original',modified:2,blob:new Blob(['original content'])},map=new Map([[original.path,original]]);
+          const req=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;};
+          const store={getMeta:k=>req(()=>map.get(k)),add:r=>req(()=>{if(map.has(r.path))throw Error('duplicate');map.set(r.path,r);}),put:r=>req(()=>map.set(r.path,r)),delete:k=>req(()=>map.delete(k)),index:()=>({getAll:p=>req(()=>[...map.values()].filter(x=>x.parent===p))})};
+          const ledger={version:1,sources:{},weeks:{[monday]:{manual:[{date:monday,location:'T2',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}],file:{name,id:'original',modified:1}}}};
+          const snapshot={rows:[],unreadable:0,asOf:monday};
+          const stale=await wmTrustedFile(store,parent,ledger.weeks[monday]),saved=await wmRecoverUnverifiedWeek(store,site,ledger,monday,snapshot),copy=map.get(parent+'/'+saved),zip=await JSZip.loadAsync(await copy.blob.arrayBuffer()),book=await zip.file('xl/workbook.xml').async('string');
+          const empty=await wmRecoverUnverifiedWeek(store,site,{sources:{},weeks:{}},monday,snapshot);
+          return {stale:stale===null,preserved:map.get(original.path)===original,distinct:copy.id!==original.id&&saved!==name,linked:ledger.weeks[monday].file.id===copy.id,sheets:book.includes('name="Pending Issues"')&&book.includes('name="Weekly Monitoring"'),empty:empty===null};
+        });
+        assert.deepEqual(recovery,{stale:true,preserved:true,distinct:true,linked:true,sheets:true,empty:true});
+        console.log('PASS: '+name+' unverified weekly link recovery preserves the original and creates a linked two-sheet workbook.');
+
         const pendingWorkbook=await page.evaluate(async()=>{
           const oldOwner=taOwner;taOwner=()=> 'fixture-owner';
           try{
@@ -527,10 +540,23 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(technicalIncident.order,['nrEquipmentCategory','nrCauses','nrAction','nrStatus','nrRecommendation','nrRemarks']);
         assert.ok(technicalIncident.combined&&technicalIncident.separatePictures&&technicalIncident.subjectFirst&&technicalIncident.unique&&technicalIncident.causesHidden&&technicalIncident.causesVisible,'Unified incident fields, conditional Causes and separate pictures');
         console.log('PASS: '+name+' technical incident layout, location placement and unchanged Daily location.');
-        const modeValidation=await page.evaluate(()=>{
-          const type=$('nrType'),mode=$('nrMode'),group=$('nrMobileModes'),oldType=type.value,oldMode=mode.value,oldMessage=$('nrMessage').textContent;
+        const subjectMode=await page.evaluate(()=>{
+          const type=$('nrType'),mode=$('nrMode'),subject=$('nrSubject'),warning=$('nrSubjectModeWarning'),old=[type.value,mode.value,subject.value];
           try{
-            type.value='TECHNICAL-REPORT';mode.value='';mode.setAttribute('aria-invalid','false');nrModeIndicator();
+            type.value='TECHNICAL-REPORT';mode.value='';subject.value='';mode.setAttribute('aria-invalid','false');nrUpdateName();const quiet=warning.hidden;
+            subject.value='UPS NOT WORKING';subject.dispatchEvent(new Event('input',{bubbles:true}));const visible=!warning.hidden&&subject.dataset.modeWarning==='true'&&mode.getAttribute('aria-invalid')==='true'&&$('nrMobileModes').getAttribute('aria-invalid')==='true';
+            mode.value='INSTALLATION';nrUpdateName();const cleared=warning.hidden&&subject.value==='UPS NOT WORKING'&&mode.getAttribute('aria-invalid')==='false'&&!subject.hasAttribute('data-mode-warning');
+            mode.value='';nrUpdateName();subject.value='';nrUpdateName();const blank=warning.hidden&&mode.getAttribute('aria-invalid')==='false';
+            subject.value='UPS';nrUpdateName();type.value='DAILY-REPORT';nrUpdateName();const daily=warning.hidden&&!subject.hasAttribute('data-mode-warning');
+            return {quiet,visible,cleared,blank,daily};
+          }finally{[type.value,mode.value,subject.value]=old;nrUpdateName();}
+        });
+        assert.deepEqual(subjectMode,{quiet:true,visible:true,cleared:true,blank:true,daily:true});
+        console.log('PASS: '+name+' inline Subject warning, mobile and desktop Mode highlights and preserved subject.');
+        const modeValidation=await page.evaluate(()=>{
+          const type=$('nrType'),mode=$('nrMode'),group=$('nrMobileModes'),oldType=type.value,oldMode=mode.value,oldMessage=$('nrMessage').textContent,oldSubject=$('nrSubject').value;
+          try{
+            type.value='TECHNICAL-REPORT';mode.value='';$('nrSubject').value='';mode.setAttribute('aria-invalid','false');nrModeIndicator();
             const quiet=mode.getAttribute('aria-invalid')==='false'&&group.getAttribute('aria-invalid')==='false'&&!$('nrModeRequired');
             const blocked=nrRequireMode()===false;
             const single=mode.getAttribute('aria-invalid')==='true'&&group.getAttribute('aria-invalid')==='true'&&$('nrMessage').textContent===''&&[...document.querySelectorAll('.tech-toast')].filter(n=>n.dataset.message==='Select a report mode.').length===1;
@@ -539,7 +565,7 @@ const server=http.createServer((req,res)=>{
             const cleared=mode.getAttribute('aria-invalid')==='false'&&group.getAttribute('aria-invalid')==='false'&&![...document.querySelectorAll('.tech-toast')].some(n=>n.dataset.message==='Select a report mode.')&&nrRequireMode();
             mode.value='DAMAGED';nrModeIndicator();const troubleshoot=nrRequireMode();
             return {quiet,blocked,single,dedup,cleared,troubleshoot};
-          }finally{type.value=oldType;mode.value=oldMode;nrModeIndicator();$('nrMessage').textContent=oldMessage;}
+          }finally{type.value=oldType;mode.value=oldMode;$('nrSubject').value=oldSubject;nrModeIndicator();$('nrMessage').textContent=oldMessage;}
         });
         assert.deepEqual(modeValidation,{quiet:true,blocked:true,single:true,dedup:true,cleared:true,troubleshoot:true});
         console.log('PASS: '+name+' mode validation is quiet before action, blocks missing mode and clears a single notification.');
