@@ -495,7 +495,7 @@ function upPictureGeometry(node){
  return {width,height,extent,frame,meta,rotatable};
 }
 function upPictureIdentity(target){return target.id+'|'+(target.node.getElementsByTagNameNS(UP_WP_NS,'docPr')[0]?.getAttribute('name')||'');}
-function upPictureSize(node){const g=upPictureGeometry(node);return g&&g.meta.getAttribute('name').endsWith(UP_SIZE_SUFFIX)?{width:g.width,height:g.height}:null;}
+function upPictureSize(node){const g=upPictureGeometry(node);return g&&(g.meta.getAttribute('name')||'').endsWith(UP_SIZE_SUFFIX)?{width:g.width,height:g.height}:null;}
 function upApplyPictureSize(g,width,height){
  for(const x of [g.extent,g.frame]){x.setAttribute('cx',String(Math.max(1,Math.round(width))));x.setAttribute('cy',String(Math.max(1,Math.round(height))));}
  const name=g.meta.getAttribute('name')||'Picture';if(!name.endsWith(UP_SIZE_SUFFIX))g.meta.setAttribute('name',name+UP_SIZE_SUFFIX);
@@ -560,7 +560,7 @@ async function upAttachEditorPictures(s,zip){
   left.setAttribute('aria-label','Rotate picture '+(index+1)+' left');right.setAttribute('aria-label','Rotate picture '+(index+1)+' right');smaller.setAttribute('aria-label','Decrease picture '+(index+1)+' size');larger.setAttribute('aria-label','Increase picture '+(index+1)+' size');
   if(canRotate)actions.append(left,right);if(geometry)actions.append(smaller,size,larger);actions.append(remove,reset);card.append(label,frame,actions);list.append(card);
   const current=()=>state.adjustments.get(index)||{turns:0,scale:100};
-  const draw=()=>{const v=current(),off=state.removed.has(index);card.dataset.removed=String(off);img.style.transform='rotate('+(v.turns*90)+'deg) scale('+Math.min(v.scale/100,.95)+')';size.textContent=v.scale+'%';remove.textContent=off?'Restore':'Remove';reset.hidden=!off&&!state.adjustments.has(index);for(const b of [left,right,smaller,larger])b.disabled=off||editorWorking;};
+  const draw=()=>{const v=current(),off=state.removed.has(index);card.dataset.removed=String(off);img.style.transform='rotate('+(v.turns*90)+'deg) scale('+Math.min(v.scale/100,1.45)+')';size.textContent=v.scale+'%';remove.textContent=off?'Restore':'Remove';reset.hidden=!off&&!state.adjustments.has(index);for(const b of [left,right,smaller,larger])b.disabled=off||editorWorking;};
   const update=(turns,scale)=>{if(editSession!==s||editorWorking||state.removed.has(index))return;turns=(turns+4)%4;scale=Math.min(200,Math.max(25,scale));if(turns===0&&scale===100)state.adjustments.delete(index);else state.adjustments.set(index,{turns,scale});draw();updateEditorCount();queueLivePreview(s);};
   left.onclick=()=>update(current().turns-1,current().scale);right.onclick=()=>update(current().turns+1,current().scale);smaller.onclick=()=>update(current().turns,current().scale-10);larger.onclick=()=>update(current().turns,current().scale+10);
   remove.onclick=()=>{if(editSession!==s||editorWorking)return;if(state.removed.has(index))state.removed.delete(index);else state.removed.add(index);draw();updateEditorCount();queueLivePreview(s);};
