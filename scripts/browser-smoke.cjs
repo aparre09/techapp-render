@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.61');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.62');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -316,6 +316,39 @@ const server=http.createServer((req,res)=>{
         const retained={open:true,site:'MCIA',type:'DAILY-REPORT',year:'2026',month:'12',format:'PDF',query:'TR-2026',page:'saved',busy:false};
         assert.deepEqual(conversionNav.before,retained);assert.deepEqual(conversionNav.cancelled,retained);assert.deepEqual(conversionNav.failed,retained);assert.deepEqual(conversionNav.saved,retained);assert.equal(conversionNav.pdfBegin,true);assert.equal(conversionNav.added,1);assert.equal(conversionNav.refreshes,1);
         console.log('PASS: '+name+' Save as Word retains report folder, filters and page on success, cancellation and failure; Save as PDF guard retained.');
+        const nonempty=await page.evaluate(()=>{
+          const filter=$('filter'),oldOptions=[...filter.children],oldSite=filter.value,oldSites=sites,oldLibrary=library,oldPresets=siteLocationFolders;
+          const oldFolder=[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter];
+          const make=(site,type,name,extra={})=>({site,name,category:type,path:site+'/2025/01/'+type+'/'+name,modified:1,...extra});
+          const daily=[make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.docx'),make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2025-04-09-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2026-07-09-MCIA-DAILY-REPORT.docx',{pending:true})];
+          const pms=[make('MCIA','PMS','TR-2024-02-12-MCIA-PMS.docx')];
+          const tech=[make('MCIA','TECHNICAL-REPORT','TR-2025-03-12-MCIA-T2-UPS.pdf'),make('MCIA','TECHNICAL-REPORT','TR-2025-03-14-MCIA-T2-SENSOR.docx'),make('MCIA','TECHNICAL-REPORT','TR-2025-08-11-MCIA-UNKNOWN-ISSUE.pdf')];
+          const weekly=[make('MCIA','WEEKLY-MONITORING','2025-01-06_2025-01-12-MCIA-WEEKLY-MONITORING.xlsx'),make('OTHER','WEEKLY-MONITORING','2025-01-06_2025-01-12-OTHER-WEEKLY-MONITORING.pdf')];
+          try{
+           sites=['MCIA','OTHER','EMPTY'];filter.replaceChildren(...sites.map(site=>new Option(site,site)));filter.value='MCIA';library=[...daily,...pms,...tech,...weekly];
+           siteLocationFolders=()=>[{key:'T2',label:'T2'},{key:'T3',label:'T3'}];
+           const read=()=>[...$('folderNavGrid').querySelectorAll('.folder-nav-tile strong')].map(x=>x.textContent);
+           const render=(key,rows,year='',month='',loc='')=>{reportFilter=key;folderYear=year;folderMonth=month;folderLocation=loc;renderReportFolders(true,rows);return read();};
+           const years=render('DAILY-REPORT',daily),months=render('DAILY-REPORT',daily,'2025'),pmsYears=render('PMS',pms),pmsMonths=render('PMS',pms,'2024'),locations=render('TECHNICAL-REPORT',tech),techYears=render('TECHNICAL-REPORT',tech,'','','T2'),techMonths=render('TECHNICAL-REPORT',tech,'2025','','T2'),weeklySites=render('WEEKLY-MONITORING',weekly);
+           const search=Object.fromEntries([['DAILY-REPORT',daily],['PMS',pms],['TECHNICAL-REPORT',tech],['WEEKLY-MONITORING',weekly]].map(([key,rows])=>[key,taReportSearchFolders(key,'MCIA',rows,'2026').map(f=>({name:f.name,count:f.count}))]));
+           const afterDelete=render('DAILY-REPORT',daily.filter(r=>!r.name.includes('2025-04')),'2025');
+           const afterSave=render('DAILY-REPORT',[...daily,make('MCIA','DAILY-REPORT','TR-2025-06-10-MCIA-DAILY-REPORT.pdf')],'2025');
+           const empty=render('PMS',[]),emptyMessage=$('folderNavGrid').textContent;
+           return {years,months,pmsYears,pmsMonths,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage};
+          }finally{sites=oldSites;library=oldLibrary;siteLocationFolders=oldPresets;filter.replaceChildren(...oldOptions);filter.value=oldSite;[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter]=oldFolder;renderLibrary();}
+        });
+        assert.deepEqual(nonempty.years,['2025']);assert.deepEqual(nonempty.months,['January 2025','April 2025']);
+        assert.deepEqual(nonempty.pmsYears,['2024']);assert.deepEqual(nonempty.pmsMonths,['February 2024']);
+        assert.deepEqual(nonempty.locations,['T2','Location review']);assert.deepEqual(nonempty.techYears,['2025']);assert.deepEqual(nonempty.techMonths,['March 2025']);
+        assert.deepEqual(nonempty.weeklySites,['MCIA','OTHER']);assert.deepEqual(nonempty.afterDelete,['January 2025']);assert.deepEqual(nonempty.afterSave,['January 2025','April 2025','June 2025']);
+        assert.deepEqual(nonempty.empty,[]);assert.match(nonempty.emptyMessage,/No folders with saved reports/);
+        assert.deepEqual(nonempty.search['DAILY-REPORT'],[{name:'2025',count:2},{name:'January 2025',count:1},{name:'April 2025',count:1}]);
+        assert.deepEqual(nonempty.search['PMS'].map(f=>f.name),['2024','February 2024']);
+        assert.deepEqual(nonempty.search['TECHNICAL-REPORT'].map(f=>f.name),['T2','2025','March 2025','Location review','2025','August 2025']);
+        assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
+        assert.ok(Object.values(nonempty.search).flat().every(f=>f.count>0));
+        console.log('PASS: '+name+' only nonempty confirmed report folders and search results, including PDF-only folders, deletion and new file visibility.');
+
 
 
         const sharp=await page.evaluate(async()=>{
