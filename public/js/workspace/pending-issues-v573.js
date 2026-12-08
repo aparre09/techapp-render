@@ -24,14 +24,14 @@ async function taWorkspaceIncidents(mode){
   const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
   const pending=items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));
-  taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);
+  taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);void taSmartRefreshBadge(items,site,owner,()=>valid()&&$('taWorkspaceSite').value===site);
  }catch(e){if(valid())host.replaceChildren(element('p','Could not load reports: '+e.message));}
 }
 function taUnreadDisplayName(x,site){
  const full=stem(x.r.name),prefix='TR-'+(x.date||filenameReportDate(x.r.name)||'')+'-'+nameToken(site,60)+'-';
  return (full.toUpperCase().startsWith(prefix.toUpperCase())?full.slice(prefix.length):full).replace(/[-_]+/g,' ').trim()||full;
 }
-function taOpenUnreadReports(items,site,owner,valid){
+function taOpenUnreadReports(items,site,owner,valid,onRescan=null){
  if(!valid()||owner!==taOwner()||busy||$('taUnreadReportsDialog'))return;
  const dlg=element('dialog',undefined,'preset-dialog');dlg.id='taUnreadReportsDialog';dlg.setAttribute('aria-label','Unreadable reports');
  const head=element('div',undefined,'location-header'),close=element('button','×','location-close');close.type='button';close.setAttribute('aria-label','Close unreadable reports');head.append(element('h2','Unreadable reports'),close);
@@ -46,7 +46,7 @@ function taOpenUnreadReports(items,site,owner,valid){
   const trigger=moreButton('Actions for '+x.r.name,()=>{if(active?.trigger===trigger){hideMenu(true);return;}hideMenu();active={menu,trigger};menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.querySelector('button:not(:disabled)')?.focus();});trigger.classList.add('ta-unread-more');
   const run=async action=>{if(!valid()||owner!==taOwner()||busy||editSession)return;const current=library.find(r=>r.path===x.r.path&&r.handle?.id===x.r.handle?.id);if(!current){techToast('Report changed. Reopen Pending Issues.','error');return;}hideMenu();dlg.close();
    if(action==='view'){if(!$('savedPreview').open)void showSavedPreview(current);return;}
-   if(action==='word'){if(format==='PDF'){await savePdfAsWord(current);if(valid()&&owner===taOwner()&&$('taWorkspaceSite').value===site)await taWorkspaceIncidents('pending');}else await downloadLibraryFile(current);return;}
+   if(action==='word'){if(format==='PDF'){await savePdfAsWord(current);if(valid()&&owner===taOwner()&&$('taWorkspaceSite').value===site){if(onRescan)await onRescan();else await taWorkspaceIncidents('pending');}}else await downloadLibraryFile(current);return;}
    if(format==='PDF')await downloadLibraryFile(current);else await saveLibraryAsPDF(current);
   };
   for(const [action,label,disabled] of [['view','View report',false],['word','Save as Word',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx'],['pdf','Save as PDF',format!=='PDF'&&extOf(x.r.name).toLowerCase()!=='.docx']]){const b=element('button');b.type='button';b.dataset.action=action;b.setAttribute('role','menuitem');b.disabled=disabled;b.append(actionMenuIcon(label),element('span',label));b.onclick=()=>void run(action);menu.append(b);}

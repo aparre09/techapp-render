@@ -252,24 +252,24 @@ function taNotificationIcon(kind){
  const shapes=kind==='review'||kind==='unreadable'?[['path',{d:'M6 3h8l4 4v14H6zM14 3v5h4M12 11v4'}],['circle',{cx:12,cy:18,r:.6,fill:'currentColor'}]]:kind==='pending'?[['circle',{cx:12,cy:12,r:8.5}],['path',{d:'M12 7v5l3 2'}]]:kind==='warranty'?[['path',{d:'M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6l8-3zM9 12l2 2 4-4'}]]:[['path',{d:'M20 7H7a4 4 0 0 0-4 4m14-7 3 3-3 3M4 17h13a4 4 0 0 0 4-4M7 14l-3 3 3 3'}]];
  for(const [tag,attrs] of shapes){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));svg.append(node);}return svg;
 }
-function taRenderNotificationInbox(host,alerts,site,owner,valid){
+function taRenderNotificationInbox(host,alerts,site,owner,valid,initialFilter='all'){
  const panel=element('section',undefined,'ta-notify-inbox'),toolbar=element('div',undefined,'ta-notify-toolbar'),filters=element('div',undefined,'ta-notify-filters'),list=element('div',undefined,'ta-notify-list'),clear=element('button','Clear all','ta-notify-clear');
  clear.type='button';clear.setAttribute('aria-label','Clear all notifications for this site');clear.title='Clear all notifications without deleting reports';
  filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter notifications');list.setAttribute('aria-live','polite');
  const categories=[['all','All'],['pending','Pending'],['warranty','Warranty'],['recurring','Recurring'],['review','Needs review'],['unreadable','Unreadable']];
- let selected='all';
+ let selected=categories.some(([kind])=>kind===initialFilter)?initialFilter:'all';
  const draw=()=>{const remaining=taSmartVisibleAlerts(alerts,owner,site);clear.disabled=remaining.length===0;for(const b of filters.children){b.setAttribute('aria-pressed',String(b.dataset.kind===selected));const count=b.dataset.kind==='all'?remaining.length:remaining.filter(a=>a.kind===b.dataset.kind).length;b.textContent=b.dataset.label+' · '+count;}list.replaceChildren();const visible=remaining.filter(a=>selected==='all'||a.kind===selected);
  if(!visible.length){list.append(element('p',selected==='all'?'No current alerts.':'No '+selected+' alerts.','ta-notify-empty'));return;}
  for(const a of visible){const row=element('button',undefined,'ta-notify-row');row.type='button';row.dataset.kind=a.kind;row.dataset.severity=a.severity;row.dataset.read=String(taSmartReadKeys(owner,site).has(a.key));
  const icon=element('span',undefined,'ta-notify-icon');icon.append(taNotificationIcon(a.kind));const copy=element('span',undefined,'ta-notify-copy');copy.append(element('strong',a.title,'ta-notify-title'),element('span',a.location||'Unknown location','ta-notify-location'),element('span',a.detail,'ta-notify-detail'));
  const indicator=element('span',undefined,'ta-notify-unread');indicator.setAttribute('aria-hidden','true');const arrow=element('span','›','ta-notify-arrow');arrow.setAttribute('aria-hidden','true');row.append(icon,copy,indicator,arrow);
- row.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartMarkRead(a,owner,site);row.dataset.read='true';taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);for(const other of list.querySelectorAll('.ta-notify-row'))if(other.dataset.alertKey===a.key)other.dataset.read='true';if(a.kind==='pending'){taEquipmentReportButton(a.reports[0],owner,valid).click();}else if(a.kind==='recurring'){taOpenUnclassifiedTrace(a.reports,site,'All','All',false,'Recurring issue');}else if(a.kind==='review'){taOpenUnclassifiedTrace(a.reports,site,'All','All',true);}else if(a.kind==='unreadable'){taOpenUnreadReports(a.reports,site,owner,valid);}else if(a.kind==='warranty')void taWorkspaceWarranty(a.state);};row.dataset.alertKey=a.key;list.append(row);}
+ row.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartMarkRead(a,owner,site);row.dataset.read='true';taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);for(const other of list.querySelectorAll('.ta-notify-row'))if(other.dataset.alertKey===a.key)other.dataset.read='true';if(a.kind==='pending'){taEquipmentReportButton(a.reports[0],owner,valid).click();}else if(a.kind==='recurring'){taOpenUnclassifiedTrace(a.reports,site,'All','All',false,'Recurring issue');}else if(a.kind==='review'){taOpenUnclassifiedTrace(a.reports,site,'All','All',true);}else if(a.kind==='unreadable'){taOpenUnreadReports(a.reports,site,owner,valid,()=>taWorkspaceEquipment('notifications',selected));}else if(a.kind==='warranty')void taWorkspaceWarranty(a.state);};row.dataset.alertKey=a.key;list.append(row);}
  };
  for(const [kind,label] of categories){const count=kind==='all'?alerts.length:alerts.filter(a=>a.kind===kind).length;const b=element('button',label+' · '+count,'ta-notify-filter');b.type='button';b.dataset.kind=kind;b.dataset.label=label;b.setAttribute('aria-pressed',String(kind===selected));b.onclick=()=>{selected=kind;draw();};filters.append(b);}
  clear.onclick=()=>{if(!valid()||owner!==taOwner()||busy||editSession)return;taSmartClearAll(alerts,owner,site);taSmartBadge(taSmartUnreadCount(alerts,owner,site),site,owner);selected='all';draw();};
  toolbar.append(filters,clear);panel.append(toolbar,list);host.append(panel);draw();
 }
-async function taWorkspaceEquipment(mode='equipment'){
+async function taWorkspaceEquipment(mode='equipment',initialFilter='all'){
  const owner=taOwner(),site=$('taWorkspaceSite').value;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}
  const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen(mode==='notifications'?'Notifications':'Equipment Management',taSiteDisplayName(site));const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;
  const progress=element('p','Loading report index…');host.append(progress);
@@ -277,7 +277,7 @@ async function taWorkspaceEquipment(mode='equipment'){
  try{
  const items=await taAnalyticsCollect(rows,owner,valid,progress);if(!valid())return;let warranties=[],warrantyError=false;try{warranties=await taEquipmentWarrantyRows(site);}catch{warrantyError=true;}if(!valid())return;
  taSmartBadge(taSmartUnreadCount(taSmartAlerts(items,warranties),owner,site),site,owner);host.replaceChildren();if(warrantyError)host.append(element('p','Warranty records could not be loaded; report data is still available.','muted'));
- if(mode==='notifications'){taRenderNotificationInbox(host,taSmartAlerts(items,warranties),site,owner,valid);return;}
+ if(mode==='notifications'){taRenderNotificationInbox(host,taSmartAlerts(items,warranties),site,owner,valid,initialFilter);return;}
 
  const groups=taEquipmentGroups(items,warranties),panel=taEquipmentPanel('Equipment history','Grouped by saved equipment category and location. A group may contain multiple physical units; warranty matches are possible matches, not verified asset links.');
  const search=element('input'),list=element('div',undefined,'ta-eq-list');search.type='search';search.placeholder='Search equipment or location';search.setAttribute('aria-label','Search equipment or location');panel.append(search,list);host.append(panel);

@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.53');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.54');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -141,6 +141,28 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(attention,{kinds:[['unreadable','broken.docx'],['unreadable','missing.pdf'],['review','review.docx']],reviewOpened:true,unreadableOpened:true,unread:1,repaired:0});
         console.log('PASS: '+name+' report review and unreadable notifications, trace routing and no duplicate alerts.');
+        const repair=await page.evaluate(async()=>{
+          const owner='repair-alert-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key),workspace=$('taWorkspaceDialog'),siteSelect=$('taWorkspaceSite');
+          const oldOwner=taOwner,oldLibrary=library,oldSave=savePdfAsWord,oldCollect=taAnalyticsCollect,oldWarranty=taEquipmentWarrantyRows,oldOptions=[...siteSelect.options].map(o=>o.cloneNode(true)),oldValue=siteSelect.value;
+          const r={name:'missing.pdf',path:site+'/missing.pdf',modified:1,handle:{id:'repair-pdf'},site},x={r,date:'2026-12-07',type:'TECHNICAL-REPORT',location:'T2',issue:'Missing',status:'',reason:'No DOCX copy available',verified:false,noIssue:false};
+          let repaired=false,attempt=0,scans=0;
+          try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);library=[r];siteSelect.replaceChildren(new Option(site,site));siteSelect.value=site;
+            savePdfAsWord=async()=>{attempt++;if(attempt===2)repaired=true;};
+            taAnalyticsCollect=async()=>{scans++;return repaired?[{...x,r:{...r,name:'missing.docx'},reason:'',status:'Resolved',verified:true}]:[x];};
+            taEquipmentWarrantyRows=async()=>[];
+            const host=taWorkspaceOpen('Notifications',site),valid=()=>workspace.open;
+            const reload=async()=>{const items=await taAnalyticsCollect();const alerts=taSmartAlerts(items,[],'2026-12-08');host.replaceChildren();taRenderNotificationInbox(host,alerts,site,owner,valid,'unreadable');};
+            // Exercise the real trace conversion callback and the production inbox renderer.
+            const open=()=>taOpenUnreadReports([x],site,owner,valid,reload);
+            await reload();const before=host.querySelector('[data-kind="unreadable"].ta-notify-filter').textContent;
+            const doSave=async()=>{open();const d=$('taUnreadReportsDialog');d.querySelector('.ta-unread-more').click();d.querySelector('[data-action="word"]').click();await new Promise(resolve=>setTimeout(resolve,0));d.remove();};
+            await doSave();const cancelled=host.querySelector('[data-kind="unreadable"].ta-notify-filter').textContent;
+            await doSave();const after=host.querySelector('[data-kind="unreadable"].ta-notify-filter').textContent,remaining=host.querySelectorAll('.ta-notify-row').length;
+            return {before,cancelled,after,remaining,scans};
+          }finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;library=oldLibrary;savePdfAsWord=oldSave;taAnalyticsCollect=oldCollect;taEquipmentWarrantyRows=oldWarranty;siteSelect.replaceChildren(...oldOptions);siteSelect.value=oldValue;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
+        });
+        assert.deepEqual(repair,{before:'Unreadable · 1',cancelled:'Unreadable · 1',after:'Unreadable · 0',remaining:0,scans:3});
+        console.log('PASS: '+name+' unreadable notification clears after verified repair, not cancelled conversion.');
         const readState=await page.evaluate(()=>{
           const oldOwner=taOwner,owner='notify-read-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key);
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
