@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.51');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.52');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -111,8 +111,23 @@ const server=http.createServer((req,res)=>{
           host.querySelector('[data-kind="recurring"].ta-notify-filter').click();const empty=!!host.querySelector('.ta-notify-empty');
           return {initial,filters,clickable,warranty,empty};
         });
-        assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0'],clickable:true,warranty:['UPS'],empty:true});
+        assert.deepEqual(inbox,{initial:['Older fault','Newer fault','UPS'],filters:['All · 3','Pending · 2','Warranty · 1','Recurring · 0','Needs review · 0','Unreadable · 0'],clickable:true,warranty:['UPS'],empty:true});
         console.log('PASS: '+name+' compact notification inbox, live category filters and oldest pending first.');
+        const attention=await page.evaluate(()=>{
+          const oldOwner=taOwner,owner='attention-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key),workspace=$('taWorkspaceDialog');
+          const make=(name,reason,status='',extra={})=>({r:{name,path:site+'/'+name,modified:1},date:'2026-12-07',type:'TECHNICAL-REPORT',location:'T2',issue:name,reason,status,verified:false,noIssue:false,...extra});
+          const missing=make('missing.pdf','No DOCX copy available'),broken=make('broken.docx','Word details could not be read','Pending'),review=make('review.docx','Subject field is empty','Pending'),excluded=make('empty.docx','Subject field is empty','No Issue',{noIssue:true}),unknown=make('unknown.docx','Subject field is empty'),fixed=make('fixed.docx','','Resolved',{verified:true});
+          try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
+            const alerts=taSmartAlerts([missing,broken,review,excluded,unknown,fixed],[],'2026-12-08'),kinds=alerts.map(a=>[a.kind,a.title]);
+            const host=taWorkspaceOpen('Notifications',site);taRenderNotificationInbox(host,alerts,site,owner,()=>workspace.open);
+            host.querySelector('[data-kind="review"].ta-notify-filter').click();host.querySelector('.ta-notify-row').click();const reviewDialog=$('taUnclassifiedTraceDialog'),reviewOpened=!!reviewDialog?.open;reviewDialog?.close();reviewDialog?.remove();
+            host.querySelector('[data-kind="unreadable"].ta-notify-filter').click();host.querySelector('.ta-notify-row').click();const unreadableDialog=$('taUnreadReportsDialog'),unreadableOpened=!!unreadableDialog?.open;unreadableDialog?.close();unreadableDialog?.remove();
+            const unread=taSmartUnreadCount(alerts,owner,site),repaired=taSmartAlerts([fixed],[],'2026-12-08').length;
+            return {kinds,reviewOpened,unreadableOpened,unread,repaired};
+          }finally{for(const id of ['taUnreadReportsDialog','taUnclassifiedTraceDialog']){const d=$(id);if(d?.open)d.close();d?.remove();}if(workspace.open)workspace.close();taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
+        });
+        assert.deepEqual(attention,{kinds:[['unreadable','broken.docx'],['unreadable','missing.pdf'],['review','review.docx']],reviewOpened:true,unreadableOpened:true,unread:1,repaired:0});
+        console.log('PASS: '+name+' report review and unreadable notifications, trace routing and no duplicate alerts.');
         const readState=await page.evaluate(()=>{
           const oldOwner=taOwner,owner='notify-read-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key);
           try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
@@ -139,7 +154,7 @@ const server=http.createServer((req,res)=>{
           return {empty,disabled,unread,filters,fresh,newUnread,otherSite,otherAccount};
           }finally{taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
         });
-        assert.deepEqual(cleared,{empty:'No current alerts.',disabled:true,unread:0,filters:['All · 0','Pending · 0','Warranty · 0','Recurring · 0'],fresh:['Issue 3'],newUnread:1,otherSite:2,otherAccount:2});
+        assert.deepEqual(cleared,{empty:'No current alerts.',disabled:true,unread:0,filters:['All · 0','Pending · 0','Warranty · 0','Recurring · 0','Needs review · 0','Unreadable · 0'],fresh:['Issue 3'],newUnread:1,otherSite:2,otherAccount:2});
         console.log('PASS: '+name+' clear-all notifications, persistent dismissal and new alerts.');
         const indexed=await page.evaluate(async()=>{
           const oldOwner=taOwner;let reads=0;const owner='report-index-smoke';
