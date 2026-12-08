@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.47');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.48');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -852,6 +852,16 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(modeCategoryLabels,{installation:'Equipment Warranty',troubleshoot:'Equipment Issue',neutral:'Equipment Category',daily:'Equipment Category',unchanged:true});
         console.log('PASS: '+name+' mode-dependent Technical Report labels preserve saved category and Daily Report.');
+        const requiredEquipment=await page.evaluate(()=>{
+          const type=$('nrType'),mode=$('nrMode'),select=$('nrEquipmentCategory'),subject=$('nrSubject'),empty=$('nrEmptyReport'),label=document.querySelector('label[for="nrEquipmentCategory"]'),old={type:type.value,mode:mode.value,subject:subject.value,empty:empty.checked,value:select.value,options:[...select.children],message:$('nrMessage').textContent};
+          try{
+            type.value='TECHNICAL-REPORT';subject.value='TEST';empty.checked=false;select.replaceChildren(new Option('Select category',''),new Option('GP60','GP60'));
+            const states=[];for(const m of ['INSTALLATION','DAMAGED']){mode.value=m;select.value='';nrModeIndicator();const required=select.required&&label.dataset.required==='true',blocked=!nrRequireEquipment()&&select.getAttribute('aria-invalid')==='true',warning=$('nrMessage').textContent.includes(m==='INSTALLATION'?'Equipment Warranty':'Equipment Issue');select.value='GP60';select.dispatchEvent(new Event('change'));states.push({required,blocked,warning,allowed:nrRequireEquipment()&&!select.hasAttribute('aria-invalid')});}
+            select.value='';subject.value='';empty.checked=true;nrModeIndicator();const emptyAllowed=!select.required&&nrRequireEquipment();empty.checked=false;type.value='DAILY-REPORT';nrModeIndicator();const dailyAllowed=!select.required&&nrRequireEquipment();return {states,emptyAllowed,dailyAllowed};
+          }finally{type.value=old.type;mode.value=old.mode;subject.value=old.subject;empty.checked=old.empty;select.replaceChildren(...old.options);select.value=old.value;nrModeIndicator();$('nrMessage').textContent=old.message;}
+        });
+        assert.deepEqual(requiredEquipment,{states:[{required:true,blocked:true,warning:true,allowed:true},{required:true,blocked:true,warning:true,allowed:true}],emptyAllowed:true,dailyAllowed:true});
+        console.log('PASS: '+name+' required mode-specific equipment, validation feedback, and unchanged Daily/Empty Report behavior.');
         const technicalIncident=await page.evaluate(()=>{
           const page=document.querySelector('[data-page="new-report"]'),tech=$('nrTech'),daily=$('nrDaily'),shell=document.querySelector('.layout');
           const saved={page:page.hidden,tech:tech.hidden,daily:daily.hidden,inert:shell.inert};
