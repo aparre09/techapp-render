@@ -790,9 +790,10 @@ async function upRotatePictureBytes(blob,turns,geometry=null){
  const url=URL.createObjectURL(blob);try{const img=new Image();img.src=url;await img.decode();const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w*h>50000000)throw Error('Picture dimensions exceed the rotation limit.');
  const crop=geometry?.cropValues||{l:0,r:0,t:0,b:0},cw=w*(1-crop.l-crop.r),ch=h*(1-crop.t-crop.b);if(!Number.isFinite(cw)||!Number.isFinite(ch)||cw<=0||ch<=0)throw Error('Invalid Word picture crop.');
  const angle=(((geometry?.rotation||0)+turns*90)%360+360)%360*Math.PI/180,cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle));
- const outW=Math.max(1,Math.round(cw*cos+ch*sin)),outH=Math.max(1,Math.round(cw*sin+ch*cos));if(outW*outH>50000000||outW>16384||outH>16384)throw Error('Rotated picture dimensions exceed the limit.');
+ const shapeW=Number(geometry?.extent?.getAttribute('cx')),shapeH=Number(geometry?.extent?.getAttribute('cy')),ratio=geometry?.hasTransform&&shapeW>0&&shapeH>0?shapeW/shapeH:cw/ch,dw=Math.sqrt(cw*ch*ratio),dh=Math.sqrt(cw*ch/ratio);
+ const outW=Math.max(1,Math.round(dw*cos+dh*sin)),outH=Math.max(1,Math.round(dw*sin+dh*cos));if(outW*outH>50000000||outW>16384||outH>16384)throw Error('Rotated picture dimensions exceed the limit.');
  const c=document.createElement('canvas');c.width=outW;c.height=outH;const ctx=c.getContext('2d');if(!ctx)throw Error('Picture rotation is unavailable.');
- ctx.translate(c.width/2,c.height/2);ctx.rotate(angle);ctx.scale(geometry?.flipH?-1:1,geometry?.flipV?-1:1);ctx.beginPath();ctx.rect(-cw/2,-ch/2,cw,ch);ctx.clip();ctx.drawImage(img,-cw/2-w*crop.l,-ch/2-h*crop.t);const output=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!output)throw Error('Picture rotation failed.');return output;
+ ctx.translate(c.width/2,c.height/2);ctx.rotate(angle);ctx.scale((geometry?.flipH?-1:1)*dw/cw,(geometry?.flipV?-1:1)*dh/ch);ctx.beginPath();ctx.rect(-cw/2,-ch/2,cw,ch);ctx.clip();ctx.drawImage(img,-cw/2-w*crop.l,-ch/2-h*crop.t);const output=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!output)throw Error('Picture rotation failed.');return output;
  }finally{URL.revokeObjectURL(url);}
 }
 async function upEditPictureGeometry(zip,xml,target,change){
@@ -810,7 +811,7 @@ async function upEditPictureGeometry(zip,xml,target,change){
   if(![...ct.documentElement.children].some(n=>n.localName==='Default'&&n.getAttribute('Extension').toLowerCase()==='png')){const d=ct.createElementNS(NR_CT,'Default');d.setAttribute('Extension','png');d.setAttribute('ContentType','image/png');ct.documentElement.append(d);}
   zip.file('word/'+filename,await blob.arrayBuffer());g.transform.removeAttribute('rot');g.transform.removeAttribute('flipH');g.transform.removeAttribute('flipV');if(g.crop)for(const k of ['l','r','t','b'])g.crop.removeAttribute(k);const ser=new XMLSerializer();zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
  }
- const odd=turns%2!==0;upApplyPictureSize(g,(odd?g.height:g.width)*scale/100,(odd?g.width:g.height)*scale/100);
+ const odd=turns%2!==0;let width=odd?g.height:g.width,height=odd?g.width:g.height;if(turns&&g.hasTransform){const angle=(g.rotation+turns*90)*Math.PI/180,cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle)),w=Number(g.extent.getAttribute('cx')),h=Number(g.extent.getAttribute('cy'));if(w>0&&h>0){width=w*cos+h*sin;height=w*sin+h*cos;}}upApplyPictureSize(g,width*scale/100,height*scale/100);
 }
 
 async function upPictureDraft(original,removed,adjustments=new Map(),identities=null){
