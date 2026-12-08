@@ -8,13 +8,17 @@ let taVirtualEquipment=null;
 
 const cloudUi={active:false,rows:[],deletePath:'',message:''};
 var taDeleteJob=null;
-function taDeleteActive(){return !!taDeleteJob;}
-function taDeletePathPending(path){return !!taDeleteJob&&(taDeleteJob.paths.has(path)||!!taDeleteJob.site&&(path===taDeleteJob.site||path.startsWith(taDeleteJob.site+'/')));}
-function taDeleteRecoveryPending(id){return !!taDeleteJob&&taDeleteJob.recovery.has(id);}
-function taDeletePaint(){const n=$('taDeleteStatus');if(n){n.hidden=!taDeleteJob;n.textContent=taDeleteJob?.message||'';}const all=$('taTrashDeleteAll');if(all&&taDeleteJob)all.disabled=true;}
-function taDeleteBegin(message,paths=[],recovery=[],site=''){if(taDeleteJob){notice('A deletion is already in progress. You can continue using TechApp.','warning');return null;}const owner=taOwner();if(!owner)return null;const job={owner,root,paths:new Set(paths),recovery:new Set(recovery),site,message};taDeleteJob=job;taDeletePaint();return job;}
+const taDeleteQueue=[];
+function taDeleteActive(){return !!taDeleteJob||taDeleteQueue.length>0;}
+function taDeleteJobs(){return taDeleteJob?[taDeleteJob,...taDeleteQueue]:[...taDeleteQueue];}
+function taDeletePathPending(path){return taDeleteJobs().some(job=>job.paths.has(path)||!!job.site&&(path===job.site||path.startsWith(job.site+'/')));}
+function taDeleteRecoveryPending(id){return taDeleteJobs().some(job=>job.recovery.has(id));}
+function taDeleteReportBlocked(){return !!taDeleteJob&&!taDeleteJob.reportQueue;}
+function taDeletePaint(){const n=$('taDeleteStatus');if(n){n.hidden=!taDeleteActive();n.textContent=taDeleteJob?(taDeleteQueue.length?taDeleteJob.message+' · '+taDeleteQueue.length+' queued':taDeleteJob.message):'';}const all=$('taTrashDeleteAll');if(all&&taDeleteActive())all.disabled=true;}
+function taDeleteBegin(message,paths=[],recovery=[],site=''){if(taDeleteActive()){notice('A deletion is already in progress. You can continue using TechApp.','warning');return null;}const owner=taOwner();if(!owner)return null;const job={owner,root,paths:new Set(paths),recovery:new Set(recovery),site,message};taDeleteJob=job;taDeletePaint();return job;}
+function taDeleteEnqueueReport(message,paths){const owner=taOwner();if(!owner||!root)return null;if(taDeleteReportBlocked()){notice('Finish the current folder, site or Recycle Bin deletion first.','warning');return null;}if(paths.some(taDeletePathPending)){notice('A selected report is already queued for deletion.','warning');return null;}if(taDeleteJob&&(taDeleteJob.owner!==owner||taDeleteJob.root!==root)){notice('The previous account deletion must finish first.','warning');return null;}const job={owner,root,paths:new Set(paths),recovery:new Set(),site:'',message,reportQueue:true};if(taDeleteJob){job.ready=new Promise(resolve=>{job.start=resolve;});taDeleteQueue.push(job);}else{job.ready=Promise.resolve();taDeleteJob=job;}taDeletePaint();return job;}
 function taDeleteCheck(job){if(taDeleteJob!==job||job.owner!==taOwner()||job.root!==root)throw Error('Account or library changed. Deletion stopped.');}
-function taDeleteEnd(job){if(taDeleteJob!==job)return;taDeleteJob=null;taDeletePaint();if(job.owner===taOwner()&&job.root===root){try{refreshLibraryRows();}catch(e){console.warn('Deletion library refresh:',e.message);}try{renderSites();renderLibrary();}catch(e){console.warn('Deletion view refresh:',e.message);}if($('taWorkspaceDialog').open&&$('taWorkspaceTitle').textContent==='Recycle Bin')void taRecoveryOpen('trash');}}
+function taDeleteEnd(job){if(taDeleteJob!==job)return;taDeleteJob=taDeleteQueue.shift()||null;taDeletePaint();taDeleteJob?.start?.();if(job.owner===taOwner()&&job.root===root){try{refreshLibraryRows();}catch(e){console.warn('Deletion library refresh:',e.message);}try{renderSites();renderLibrary();}catch(e){console.warn('Deletion view refresh:',e.message);}if($('taWorkspaceDialog').open&&$('taWorkspaceTitle').textContent==='Recycle Bin')void taRecoveryOpen('trash');}}
 window.techappDeleteActive=taDeleteActive;
 document.addEventListener('click',e=>{if(taDeleteActive()&&e.target.closest?.('#renderDisconnect')){e.preventDefault();e.stopImmediatePropagation();notice('Deletion in progress. Sign out after it finishes.','warning');}},true);
 window.addEventListener('beforeunload',e=>{if(taDeleteActive()){e.preventDefault();e.returnValue='';}});

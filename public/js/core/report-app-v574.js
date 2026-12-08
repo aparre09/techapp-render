@@ -8,13 +8,17 @@ let taVirtualEquipment=null;
 
 const cloudUi={active:false,rows:[],deletePath:'',message:''};
 var taDeleteJob=null;
-function taDeleteActive(){return !!taDeleteJob;}
-function taDeletePathPending(path){return !!taDeleteJob&&(taDeleteJob.paths.has(path)||!!taDeleteJob.site&&(path===taDeleteJob.site||path.startsWith(taDeleteJob.site+'/')));}
-function taDeleteRecoveryPending(id){return !!taDeleteJob&&taDeleteJob.recovery.has(id);}
-function taDeletePaint(){const n=$('taDeleteStatus');if(n){n.hidden=!taDeleteJob;n.textContent=taDeleteJob?.message||'';}const all=$('taTrashDeleteAll');if(all&&taDeleteJob)all.disabled=true;}
-function taDeleteBegin(message,paths=[],recovery=[],site=''){if(taDeleteJob){notice('A deletion is already in progress. You can continue using TechApp.','warning');return null;}const owner=taOwner();if(!owner)return null;const job={owner,root,paths:new Set(paths),recovery:new Set(recovery),site,message};taDeleteJob=job;taDeletePaint();return job;}
+const taDeleteQueue=[];
+function taDeleteActive(){return !!taDeleteJob||taDeleteQueue.length>0;}
+function taDeleteJobs(){return taDeleteJob?[taDeleteJob,...taDeleteQueue]:[...taDeleteQueue];}
+function taDeletePathPending(path){return taDeleteJobs().some(job=>job.paths.has(path)||!!job.site&&(path===job.site||path.startsWith(job.site+'/')));}
+function taDeleteRecoveryPending(id){return taDeleteJobs().some(job=>job.recovery.has(id));}
+function taDeleteReportBlocked(){return !!taDeleteJob&&!taDeleteJob.reportQueue;}
+function taDeletePaint(){const n=$('taDeleteStatus');if(n){n.hidden=!taDeleteActive();n.textContent=taDeleteJob?(taDeleteQueue.length?taDeleteJob.message+' · '+taDeleteQueue.length+' queued':taDeleteJob.message):'';}const all=$('taTrashDeleteAll');if(all&&taDeleteActive())all.disabled=true;}
+function taDeleteBegin(message,paths=[],recovery=[],site=''){if(taDeleteActive()){notice('A deletion is already in progress. You can continue using TechApp.','warning');return null;}const owner=taOwner();if(!owner)return null;const job={owner,root,paths:new Set(paths),recovery:new Set(recovery),site,message};taDeleteJob=job;taDeletePaint();return job;}
+function taDeleteEnqueueReport(message,paths){const owner=taOwner();if(!owner||!root)return null;if(taDeleteReportBlocked()){notice('Finish the current folder, site or Recycle Bin deletion first.','warning');return null;}if(paths.some(taDeletePathPending)){notice('A selected report is already queued for deletion.','warning');return null;}if(taDeleteJob&&(taDeleteJob.owner!==owner||taDeleteJob.root!==root)){notice('The previous account deletion must finish first.','warning');return null;}const job={owner,root,paths:new Set(paths),recovery:new Set(),site:'',message,reportQueue:true};if(taDeleteJob){job.ready=new Promise(resolve=>{job.start=resolve;});taDeleteQueue.push(job);}else{job.ready=Promise.resolve();taDeleteJob=job;}taDeletePaint();return job;}
 function taDeleteCheck(job){if(taDeleteJob!==job||job.owner!==taOwner()||job.root!==root)throw Error('Account or library changed. Deletion stopped.');}
-function taDeleteEnd(job){if(taDeleteJob!==job)return;taDeleteJob=null;taDeletePaint();if(job.owner===taOwner()&&job.root===root){try{refreshLibraryRows();}catch(e){console.warn('Deletion library refresh:',e.message);}try{renderSites();renderLibrary();}catch(e){console.warn('Deletion view refresh:',e.message);}if($('taWorkspaceDialog').open&&$('taWorkspaceTitle').textContent==='Recycle Bin')void taRecoveryOpen('trash');}}
+function taDeleteEnd(job){if(taDeleteJob!==job)return;taDeleteJob=taDeleteQueue.shift()||null;taDeletePaint();taDeleteJob?.start?.();if(job.owner===taOwner()&&job.root===root){try{refreshLibraryRows();}catch(e){console.warn('Deletion library refresh:',e.message);}try{renderSites();renderLibrary();}catch(e){console.warn('Deletion view refresh:',e.message);}if($('taWorkspaceDialog').open&&$('taWorkspaceTitle').textContent==='Recycle Bin')void taRecoveryOpen('trash');}}
 window.techappDeleteActive=taDeleteActive;
 document.addEventListener('click',e=>{if(taDeleteActive()&&e.target.closest?.('#renderDisconnect')){e.preventDefault();e.stopImmediatePropagation();notice('Deletion in progress. Sign out after it finishes.','warning');}},true);
 window.addEventListener('beforeunload',e=>{if(taDeleteActive()){e.preventDefault();e.returnValue='';}});
@@ -1600,7 +1604,7 @@ function reportSelectionEnter(site,key){
 }
 function reportBulkControls(rows=reportBulkRows()){
  const mode=reportSelection&&reportSelectionScope===reportSelectionKey();$('reportBulkTools').hidden=!mode;$('reportSelectToggle').textContent=mode?'Cancel':'Select';$('reportSelectToggle').disabled=busy||!reportFilter;
- $('reportBulkCount').textContent=reportSelected.size+' '+categoryFilter+' selected';$('reportBulkAll').disabled=busy||!rows.length;$('reportBulkClear').disabled=busy||!reportSelected.size;$('reportBulkDelete').disabled=busy||taDeleteActive()||!reportSelected.size;
+ $('reportBulkCount').textContent=reportSelected.size+' '+categoryFilter+' selected';$('reportBulkAll').disabled=busy||!rows.length;$('reportBulkClear').disabled=busy||!reportSelected.size;$('reportBulkDelete').disabled=busy||taDeleteReportBlocked()||!reportSelected.size;
 }
 function reportBulkSet(r,selected){
  if(busy||!reportSelection||r.pending||fileFormat(r.name)!==categoryFilter||reportSelectionScope!==reportSelectionKey())return;if(selected)reportSelected.set(r.path,r);else reportSelected.delete(r.path);reportBulkControls();
@@ -1641,12 +1645,13 @@ async function reportBulkSavePDF(site,key,folder=null){
  }finally{taFileSaveEnd();renderLibrary();}
 }
 async function reportBulkDelete(){
- if(busy||taDeleteActive()||!root||!reportSelection||!reportSelected.size||reportSelectionScope!==reportSelectionKey())return;
+ if(busy||taDeleteReportBlocked()||!root||!reportSelection||!reportSelected.size||reportSelectionScope!==reportSelectionKey())return;
+ const deleteOwner=taOwner(),deleteRoot=root;
  const site=$('filter').value,key=reportFilter,scope=reportSelectionScope,format=categoryFilter,selected=[...reportSelected.values()].filter(r=>fileFormat(r.name)===format);
  let targets;try{targets=taDeletePairTargets(selected,library);}catch(e){notice(e.message,'error');return;}
  const extra=targets.length-selected.length;
  if(!await confirmWordAction({tone:'danger',title:'Delete '+targets.length+' file(s)?',subtitle:'This removes files from the shared TechApp library.',name:site+' · '+reportTypes[key],type:selected.length+' selected'+(extra?' + '+extra+' matching PDFs':''),message:'Move the selected reports'+(extra?' and matching PDFs':'')+' to the Recycle Bin?',notes:['Only the confirmed files in this folder will be removed. Other sites and report types are unchanged.','Original Google Drive files are retained until removed from the Recycle Bin.'],accept:'Delete files'}))return;
- if(busy||scope!==reportSelectionKey())return;
+ if(busy||scope!==reportSelectionKey()||deleteOwner!==taOwner()||deleteRoot!==root)return;
  await taDeleteReportTargets(selected,targets,true);
 }
 // Only a single selected Weekly Monitoring PDF may bypass an unavailable local recovery copy.
@@ -1656,8 +1661,8 @@ function taWeeklyPdfRecoveryBypass(selected,targets,bulk=false){
  return p.length===5&&fileFormat(r.name)==='PDF'&&savedReportType({category:p[3],name:r.name})==='WEEKLY-MONITORING';
 }
 async function taDeleteReportTargets(selected,targets,bulk=false){
- let archive=[],recoveryFailure=null,bypassed=false;const job=taDeleteBegin('Deleting '+targets.length+' file(s)…',targets.map(r=>r.path));if(!job)return;if(bulk)reportSelectionReset();redrawPending();
- try{
+ let archive=[],recoveryFailure=null,bypassed=false;const job=taDeleteEnqueueReport('Deleting '+targets.length+' file(s)…',targets.map(r=>r.path));if(!job)return;if(bulk)reportSelectionReset();
+ try{try{redrawPending();}catch(e){console.warn('Deletion pending view:',e.message);}await job.ready;taDeleteCheck(job);
   const remove=async(skipRecovery=false)=>browserTransaction('readwrite',async store=>{
    taDeleteCheck(job);await taDeleteVerifyTargets(store,selected,targets);taDeleteCheck(job);
    if(!skipRecovery){try{archive=await taArchiveStage(store,targets,'trash',true);}catch(e){recoveryFailure=e;throw e;}}
@@ -1676,9 +1681,11 @@ async function taDeleteReportTargets(selected,targets,bulk=false){
  finally{taDeleteEnd(job);}
 }
 async function deleteSaved(r){
- if(taDeleteActive()){notice('A deletion is already in progress.','warning');return;}if(busy||!root||!library.includes(r)||taDeletePathPending(r.path))return;
+ if(taDeleteReportBlocked()){notice('Finish the current folder, site or Recycle Bin deletion first.','warning');return;}if(busy||!root||!library.includes(r)||taDeletePathPending(r.path))return;
+ const deleteOwner=taOwner(),deleteRoot=root;
  let targets;try{targets=taDeletePairTargets([r],library);}catch(e){notice(e.message,'error');return;}
- if(!await confirmFileDelete(r,targets)||busy||!library.includes(r))return;
+ if(targets.some(t=>taDeletePathPending(t.path))){notice('A matching report is already queued for deletion.','warning');return;}
+ if(!await confirmFileDelete(r,targets)||busy||deleteOwner!==taOwner()||deleteRoot!==root)return;
  await taDeleteReportTargets([r],targets);
 }
 // Relative timestamps use the persisted file modification time, not the report service date.
