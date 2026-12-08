@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.57');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.58');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -201,6 +201,31 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(indexed,{reused:1,reads:2,status:'Pending',warranty:true});
         console.log('PASS: '+name+' persistent revision-aware report index.');
+        const uploadOutput=await page.evaluate(async()=>{
+          const host=$('taUploadName'),resume=$('taUploadResumeName'),meta=$('taUploadMeta'),oldNodes=[...host.childNodes],oldResume=resume.textContent,oldMeta=meta.textContent;
+          const q={type:'TECHNICAL-REPORT',date:'2026-04-13',site:'MCIA',location:'T2 EXIT 3',subject:'BARRIER ARM FOR REPLACEMENT',subjectNaming:true,saveAs:'both',wordFile:new File(['doc fixture'],'old.docx'),pdfFile:new File(['pdf fixture'],'old.pdf')};
+          try{taUploadFilename(q,3);const rows=[...host.querySelectorAll('.up-combined-option')],names=rows.map(r=>r.querySelector('.up-output-name').textContent),actions=rows.map(r=>[...r.querySelectorAll('button')].map(b=>b.title.split(' ')[0]));const files=await Promise.all(names.map(n=>taUploadOutputFile(q,n)));let rejected=false;try{await taUploadOutputFile({...q,wordFile:new File([],'empty.docx')},names[0]);}catch{rejected=true;}return {names,actions,contents:await Promise.all(files.map(f=>f.text())),fileNames:files.map(f=>f.name),rejected};}
+          finally{host.replaceChildren(...oldNodes);resume.textContent=oldResume;meta.textContent=oldMeta;}
+        });
+        const outputBase='TR-2026-04-13-MCIA-T2-EXIT-3-BARRIER-ARM-FOR-REPLACEMENT';
+        assert.deepEqual(uploadOutput,{names:[outputBase+'.docx',outputBase+'.pdf'],actions:[['Preview','Download'],['Preview','Download']],contents:['doc fixture','pdf fixture'],fileNames:[outputBase+'.docx',outputBase+'.pdf'],rejected:true});
+        console.log('PASS: '+name+' output filename, preview/download controls, byte preservation and empty-file rejection.');
+        const sharp=await page.evaluate(async()=>{
+          const canvas=document.createElement('canvas'),st={doc:{numPages:1,getPage:async()=>({getViewport:()=>({width:480,height:640}),render:()=>({promise:Promise.resolve()})})},page:1,zoom:.7,fit:false,stage:document.createElement('div'),canvas,rendering:false};
+          try{pdfPreviewState=st;await paintPdfPage(st);return {width:canvas.width,height:canvas.height,cssWidth:canvas.style.width,cssHeight:canvas.style.height};}finally{releasePdfPreview();}
+        });
+        assert.ok(sharp.width>=1200&&sharp.width<=1440&&sharp.height>=1600&&sharp.height<=1920,'High-density PDF canvas within limits');
+        assert.equal(sharp.cssWidth,'480px');assert.equal(sharp.cssHeight,'640px');
+        console.log('PASS: '+name+' high-density PDF preview retains CSS layout.');
+        const live=await page.evaluate(()=>{
+          const oldOwner=taOwner,oldSites=sites,oldLibrary=library,d=$('taWorkspaceDialog'),preview=$('savedPreview');
+          const r={site:'MCIA',name:'TR-2026-12-07-MCIA-DAILY-REPORT.docx',category:'DAILY-REPORT',path:'MCIA/2026/12/DAILY-REPORT/TR-2026-12-07-MCIA-DAILY-REPORT.docx',modified:1,handle:{id:'fixture',cloudId:'version1'}};
+          try{taOwner=()=> 'audit-fixture';sites=['MCIA','OTHER'];library=[r];const first=taLiveWorkspaceKey('MCIA');library=[r,{...r,site:'OTHER',path:'OTHER/test.docx'}];const unrelated=taLiveWorkspaceKey('MCIA')===first;library=[{...r,modified:2}];const edited=taLiveWorkspaceKey('MCIA')!==first;library=[];const removed=taLiveWorkspaceKey('MCIA')!==first;taWorkspaceOpen('Pending Issues','MCIA');const readable=taLiveWorkspaceCanRefresh();preview.showModal();const blocked=!taLiveWorkspaceCanRefresh();preview.close();return {unrelated,edited,removed,readable,blocked};}
+          finally{if(preview.open)preview.close();if(d.open)d.close();taOwner=oldOwner;sites=oldSites;library=oldLibrary;}
+        });
+        assert.deepEqual(live,{unrelated:true,edited:true,removed:true,readable:true,blocked:true});
+        console.log('PASS: '+name+' site-scoped revision changes and active-preview refresh protection.');
+
         const home=await page.evaluate(()=>{
           const host=$('categoryCards'),overview=$('taHomeOverview'),badge=$('taHomeSelectedBadge'),info=$('siteInfo');
           const old=info.hidden, oldOverview=overview.hidden, oldCards=[...host.children];

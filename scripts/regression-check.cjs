@@ -12,12 +12,20 @@ const baseline = 'bace6a9491b8dc1c26a6eea8f9754d21ffd037cb';
 const reference = JSON.parse(read('scripts/regression-baseline-v569.json'));
 assert.equal(reference.baseline,baseline,'Baseline identity');
 // The v5.69 cloud snapshot remains historical. The reviewed refresh-only changes
-// include the approved v6.06 refresh, v6.45 compact profile and v6.46 route retention.
+// include the approved v6.06 refresh, v6.45 compact profile, v6.46 route retention,
+// and v6.57 read-only workspace refresh guard (editing dialogs remain protected).
 // Pin the entire approved runtime, not just the changed lines.
 const cloud=read('public/cloud.js');
 const cloudBlob=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(cloud)+'\0').update(cloud).digest('hex');
-assert.equal(cloudBlob,'92607df15ebccdaa041d836c5a6d06717d9ad972','Cloud runtime changed since reviewed refresh update');
-const originalStyles = reference.styles.map(style => [null,null,style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,')]);
+assert.equal(cloudBlob,'4551b0a02e2a65aed52afadd0611595689df49b0','Cloud runtime changed since reviewed refresh update');
+const originalStyles = reference.styles.map((style,i) => {
+  let approved=style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,');
+  if(i===69){ // Approved v6.56 filename wrapping and full-width output rows.
+    approved=approved.replace('#importPanel .up-combined-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}','#importPanel .up-combined-files{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}')
+    .replace('#importPanel .up-combined-label small{font-size:11px;font-weight:400;margin-top:1px}','#importPanel .up-combined-label small{display:block;font-size:11px;font-weight:400;margin-top:1px;white-space:normal;overflow-wrap:anywhere;word-break:break-word}');
+  }
+  return [null,null,approved];
+});
 const links = [...html.matchAll(/<link rel="stylesheet" href="(\/css\/[^"]+)">/g)];
 let number = 0;
 for (const link of links) {

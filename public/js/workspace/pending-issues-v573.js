@@ -25,7 +25,7 @@ async function taWorkspaceIncidents(mode){
   const pending=items.filter(x=>x.verified&&!x.noIssue&&/^pending$/i.test(String(x.status||'').trim()));
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));
   taFolderNoticeReadPending(site,items.filter(x=>!x.reason));taRenderPendingSplit(host,pending,site,unreadable,owner,valid);void taSmartRefreshBadge(items,site,owner,()=>valid()&&$('taWorkspaceSite').value===site);
- }catch(e){if(valid())host.replaceChildren(element('p','Could not load reports: '+e.message));}
+ }catch(e){if(valid()){delete $('taWorkspaceDialog').dataset.liveKey;host.replaceChildren(element('p','Could not load reports: '+e.message));}}
 }
 function taUnreadDisplayName(x,site){
  const full=stem(x.r.name),prefix='TR-'+(x.date||filenameReportDate(x.r.name)||'')+'-'+nameToken(site,60)+'-';

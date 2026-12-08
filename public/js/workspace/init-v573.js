@@ -28,6 +28,7 @@ async function taLiveRefresh(){
  const d=$('taWorkspaceDialog'),host=$('taWorkspaceBody'),view=d.dataset.view,site=$('taWorkspaceSite').value,owner=taOwner();
  if(!d.open||!['pending','analytics','notifications','equipment'].includes(view)||!owner||busy||editSession||!taLiveWorkspaceCanRefresh())return;
  const key=taLiveWorkspaceKey(site);if(!key||key===d.dataset.liveKey)return;
+ const nextEpoch=taWorkspaceEpoch+1;
  const inputs=[...host.querySelectorAll('input[type="search"],select')].map(el=>({id:el.id,label:el.getAttribute('aria-label'),value:el.value})).filter(x=>x.id||x.label);
  const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[];
  taLiveRunning=true;
@@ -35,7 +36,7 @@ async function taLiveRefresh(){
   if(unread?.open){unread.close();unread.remove();}
   if(view==='pending'||view==='analytics')await taWorkspaceIncidents(view);
   else await taWorkspaceEquipment(view,filter);
-  if(!d.open||d.dataset.view!==view||owner!==taOwner()||site!==$('taWorkspaceSite').value)return;
+  if(!d.open||d.dataset.view!==view||owner!==taOwner()||site!==$('taWorkspaceSite').value||taWorkspaceEpoch!==nextEpoch)return;
   for(const x of inputs){const el=[...host.querySelectorAll('input[type="search"],select')].find(e=>x.id?e.id===x.id:e.getAttribute('aria-label')===x.label);if(!el)continue;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===x.value))continue;el.value=x.value;el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));}
   host.scrollTop=scroll;
   if(unread&&Array.isArray(host.taLiveItems)&&!busy&&!$('taUnreadReportsDialog')){
@@ -49,5 +50,6 @@ async function taLiveRefresh(){
 window.addEventListener('ta-library-rows-updated',taLiveSchedule);
 window.addEventListener('techapp-workspace-ready',taLiveSchedule);
 window.addEventListener('ta-warranty-updated',taLiveSchedule);
+window.addEventListener('online',taLiveSchedule);
 document.addEventListener('close',taLiveSchedule,true);
 $('taWorkspaceSite').addEventListener('change',taLiveSchedule);

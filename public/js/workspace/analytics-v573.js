@@ -286,5 +286,5 @@ async function taWorkspaceEquipment(mode='equipment',initialFilter='all'){
  const body=element('div',undefined,'ta-eq-history');for(const w of g.warranties){const info=element('div',undefined,'ta-eq-history-row');info.append(element('strong','Possible warranty match'),element('small',(w.serial?'Serial: '+w.serial+' · ':'')+'Expires '+w.expiry));body.append(info);}
  for(const x of g.reports){const info=element('div',undefined,'ta-eq-history-row');info.append(element('strong',x.issue),element('small',(x.date||'Date unknown')+' · '+(x.status||'Status unknown')),taEquipmentReportButton(x,owner,valid));body.append(info);}card.append(body);list.append(card);}
  };search.oninput=draw;draw();host.append(taRecurringPanel(items,site));
- }catch(e){if(valid())host.replaceChildren(element('p','Could not load workspace: '+e.message));}
+ }catch(e){if(valid()){delete $('taWorkspaceDialog').dataset.liveKey;host.replaceChildren(element('p','Could not load workspace: '+e.message));}}
 }
