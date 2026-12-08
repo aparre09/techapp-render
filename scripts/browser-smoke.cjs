@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.93');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.95');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -181,6 +181,19 @@ const server=http.createServer((req,res)=>{
            if(emptyRow)throw Error('Empty report worksheet retained the service date');
            if(!emptyRows.some(r=>r.concern==='New daily incident')||!emptyRows.some(r=>r.concern==='Missed daily incident'))throw Error('Nonempty daily entries lost during empty report migration');
            if((await wmReconcileDailyReports(store,'MCIA',syncedLedger,[...map.values()])).changed)throw Error('Empty report migration not idempotent');
+           // Exercise the real transaction hook with multiple same-week Daily Reports.
+           await window.techWeeklyOnWrite(store,[missed,empty],[]);
+           const deletionLedger=(await wmReadLedger(store,'MCIA')).data,deletionPath=parent+'/'+deletionLedger.weeks['2026-12-07'].file.name;
+           map.delete(newDaily.path);await window.techWeeklyOnWrite(store,[],[newDaily]);
+           if(!map.has(deletionPath))throw Error('Workbook deleted while another Daily Report exists');
+           const remainingLedger=(await wmReadLedger(store,'MCIA')).data,removalPath=parent+'/'+remainingLedger.weeks['2026-12-07'].file.name;
+           map.delete(missed.path);await window.techWeeklyOnWrite(store,[],[missed]);
+           if(!map.has(removalPath))throw Error('Workbook deleted while tagged empty Daily Report remains');
+           map.delete(empty.path);await window.techWeeklyOnWrite(store,[],[empty]);
+           if(map.has(removalPath)||(await wmReadLedger(store,'MCIA')).data.weeks['2026-12-07'])throw Error('Last Daily Report deletion did not remove generated workbook');
+           const protectedLedger={version:1,sources:{},weeks:{[data.date]:{manual:[],manualCreated:true,file:{name:weekly.name,id:weekly.id,modified:weekly.modified}}}};
+           map.set(weekly.path,weekly);if(await wmRemoveEmptyLinkedWeek(store,'MCIA',protectedLedger,data.date,[...map.values()])||!map.has(weekly.path))throw Error('Manual workbook not protected');
+           protectedLedger.weeks[data.date].manualCreated=false;protectedLedger.weeks[data.date].file.modified=999;if(await wmRemoveEmptyLinkedWeek(store,'MCIA',protectedLedger,data.date,[...map.values()])||!map.has(weekly.path))throw Error('Unverified workbook not protected');
            return {rows:snapshot.rows,unreadable:snapshot.unreadable,headers:['A','B','C','D','E'].map(c=>get(c+'6')),sheets:book.includes('name="Weekly Monitoring"')&&book.includes('name="Pending Issues"'),first:get('C7'),remarks:get('D7'),oldDate:get('A8'),status:get('E8'),note:get('A5'),unchanged,duplicateBlocked,updated:updated.rows.map(x=>x.details)};
           }finally{taOwner=oldOwner;}
         });

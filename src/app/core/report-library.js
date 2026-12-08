@@ -394,7 +394,7 @@ async function taDeleteReportTargets(selected,targets,bulk=false){
    if(!accepted){notice('Deletion cancelled. Your PDF is unchanged.','ok');return;}
    await remove(true);bypassed=true;
   }
-  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Confirmed deletion; view refresh:',e.message);}notice(bypassed?'PDF removed from TechApp without a Recycle Bin copy. Original Drive file retained.':'Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
+  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{await refreshLibrary();}catch(e){try{refreshLibraryRows();}catch{}console.warn('Confirmed deletion; view refresh:',e.message);}notice(bypassed?'PDF removed from TechApp without a Recycle Bin copy. Original Drive file retained.':'Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
  }catch(e){notice('Deletion could not be confirmed. '+e.message,'error');}
  finally{taDeleteEnd(job);}
 }
