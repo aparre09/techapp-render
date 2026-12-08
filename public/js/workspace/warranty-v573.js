@@ -42,14 +42,36 @@ function taWarrantyRecoveryGroups(entries){
  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([location,years])=>({location,years:[...years].sort(([a],[b])=>a==='Date review'?1:b==='Date review'?-1:b.localeCompare(a)).map(([year,entries])=>({year,entries}))}));
 }
 function taWarrantyExpiry(start,months){if(!validDate(start))return '';const d=new Date(start+'T00:00:00Z'),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.toISOString().slice(0,10);}
+const TA_WARRANTY_CLAIM_STATES=['Not claimed','For Warranty Claim','Claim Submitted','Claim Completed'];
+function taWarrantyConditionHistory(warranties,incidents,today=localDate()){
+ const result=new Map(warranties.map(w=>[w.id,[]])),norm=v=>String(v||'').trim().replace(/\s+/g,' ').toUpperCase();
+ for(const x of incidents){
+  if(!x.verified||x.noIssue||x.type!=='TECHNICAL-REPORT'||upMode(x.mode)!=='DAMAGED'||!validDate(x.date)||x.date>today||!norm(x.location)||!['pending','defective','resolved'].includes(String(x.status||'').trim().toLowerCase()))continue;
+  const matches=warranties.filter(w=>{
+   if(!validDate(w.start)||w.start>x.date||norm(w.location)!==norm(x.location)||!norm(w.equipment))return false;
+   if((w.source?.fileId&&w.source.fileId===x.r?.handle?.id)||(w.source?.path&&w.source.path===x.r?.path))return false;
+   const category=norm(x.equipmentCategory);
+   if(category&&category!=='UNCLASSIFIED')return category===norm(w.equipment)||taWarrantyMatch(category,w.equipment);
+   return taWarrantyMatch(x.issue,w.equipment);
+  });
+  if(matches.length!==1)continue;
+  result.get(matches[0].id).push(x);
+ }
+ for(const items of result.values())items.sort((a,b)=>b.date.localeCompare(a.date)||(b.r?.modified||0)-(a.r?.modified||0));
+ return result;
+}
+function taWarrantyCondition(items){
+ const latest=items?.[0],status=String(latest?.status||'').trim().toLowerCase();
+ return {latest,condition:status==='resolved'?'Operational':status==='defective'?'Defective':status==='pending'?'Under troubleshooting':'No linked incident'};
+}
 async function taWarrantyScan(site,owner,categories,valid,progress){
- const rows=visibleLibrary().filter(r=>r.site===site&&!r.pending&&savedReportType(r)==='TECHNICAL-REPORT'&&/\.docx$/i.test(r.name)),candidates=[];let cursor=0,done=0,unread=0,unclassified=0;
- if(!categories.length)return {candidates,unread,unclassified,total:rows.length,noCategories:true};
- if(!categories.some(cat=>cat.installation!==false||cat.replacement===true))return {candidates,unread,unclassified,total:rows.length,noTriggers:true};
+ const rows=visibleLibrary().filter(r=>r.site===site&&!r.pending&&savedReportType(r)==='TECHNICAL-REPORT'&&/\.docx$/i.test(r.name)),candidates=[],incidents=[];let cursor=0,done=0,unread=0,unclassified=0;
  async function worker(){while(valid()&&cursor<rows.length){const r=rows[cursor++];try{
   const {fields,rawFields,naming,equipmentCategory}=await taReadAnalyticsReport(r,owner,true),report=taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,stem(r.name));
+  const subject=String(fields.Subject||naming?.subject||'').trim(),location=String(fields.Location||naming?.location||'').trim(),date=serviceDateISO(String(fields['Date of Service']||''))||filenameReportDate(r.name)||'',status=String(fields.Status||'').trim();
+  if(subject&&report.mode==='DAMAGED')incidents.push({r,type:'TECHNICAL-REPORT',verified:true,noIssue:false,date,location,issue:subject,status,mode:report.mode,equipmentCategory});
   if(!report.installation&&!report.replacementEvidence.length){if(!report.mode)unclassified++;continue;}
-  const subject=String(fields.Subject||naming?.subject||'').trim(),location=String(fields.Location||naming?.location||'').trim(),date=serviceDateISO(String(fields['Date of Service']||''))||filenameReportDate(r.name)||'';
+  if(!/^resolved$/i.test(status))continue;
   const action=String(fields['Action Taken']||'');
   for(const cat of categories){const matched=taWarrantyCategoryTriggers(report,cat);if(!matched)continue;const {triggers,evidence}=matched;
    const category=taDailySearchNormalize(cat.name),fileId=String(r.handle?.id||''),fingerprint=JSON.stringify([date,taDailySearchNormalize(location),taDailySearchNormalize(subject),taDailySearchNormalize(action)].map(x=>String(x)));
@@ -59,7 +81,7 @@ async function taWarrantyScan(site,owner,categories,valid,progress){
  }catch{unread++;}finally{done++;if(valid())progress(done,rows.length);}}}
  await Promise.all(Array.from({length:Math.min(3,rows.length)},worker));
  const unique=[];for(const c of candidates.sort((a,b)=>b.start.localeCompare(a.start)||a.subject.localeCompare(b.subject)))if(!unique.some(x=>taWarrantySourceMatches(x.source,c.source)))unique.push(c);
- return {candidates:unique,unread,unclassified,total:rows.length};
+ return {candidates:unique,incidents,unread,unclassified,total:rows.length,noCategories:!categories.length,noTriggers:!!categories.length&&!categories.some(cat=>cat.installation!==false||cat.replacement===true)};
 }
 function taWarrantyReferenceRow(site,source,wordOnly=false){if(!source)return null;const rows=visibleLibrary().filter(x=>x.site===site&&!x.pending&&savedReportType(x)==='TECHNICAL-REPORT'&&(!wordOnly||fileFormat(x.name)==='Word'));return (source.fileId&&rows.find(x=>x.handle?.id===source.fileId))||rows.find(x=>x.path===source.path)||null;}
 function taWarrantyActionButton(equipment,disabled,edit,remove,viewWord,canView=()=>false){
@@ -141,7 +163,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
  const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen('Warranty',taSiteDisplayName(site)),$dialog=$('taWorkspaceDialog');$dialog.dataset.view='warranty';
  const valid=()=>owner===taOwner()&&root===libraryRoot&&epoch===taWorkspaceEpoch&&$dialog.open&&sites.includes(site)&&$dialog.dataset.view==='warranty';
  const name=TA_WARRANTY_FILE,path=browserPath(site,name);
- let rows=[],rejected=[],candidates=[],scanInfo=null,scanError='',scanning=false,scanGeneration=0,tab='accepted',healthFilter=['soon','expired'].includes(initialHealth)?initialHealth:'all',searchQuery='',showAll=false,working=false,siteId=null,revision=null,recoveryOpen=false,recoverySearch='';
+ let rows=[],rejected=[],candidates=[],incidents=[],scanInfo=null,scanError='',scanning=false,scanGeneration=0,tab='accepted',healthFilter=['soon','expired'].includes(initialHealth)?initialHealth:'all',searchQuery='',showAll=false,working=false,siteId=null,revision=null,recoveryOpen=false,recoverySearch='';
  const locked=()=>busy||working||taDeletePathPending(site)||window.techOfflineReadOnly?.()||!navigator.onLine;
  const showError=e=>{if(valid())techToast(e.message||String(e),'error');};
  function formatDate(v){return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));}
@@ -174,7 +196,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   const menu=$('taAnalyticsMenu'),back=$('taAnalyticsBack');menu.hidden=true;menu.open=false;back.hidden=true;
   $('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();menu.parentElement.querySelector('.ta-wc-header-tabs')?.remove();
   const returnToWarranty=()=>{if(valid()&&!working&&!busy){recoveryOpen=false;render();}};back.onclick=null;
-  const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only saved Technical Reports matching enabled Warranty Category List installation or replacement triggers appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
+  const section=element('section',undefined,'ta-wc-panel ta-warranty-recovery'),title=element('h3','Add warranty file'),description=element('p','Only Resolved Technical Reports matching enabled Warranty Category List installation or replacement triggers appear. Rejected files can return to Pending for approval.','ta-warranty-muted');
   section.taCanReturn=()=>!working&&!busy;section.taReturn=returnToWarranty;const intro=element('div',undefined,'ta-warranty-recovery-intro'),help=element('details',undefined,'ta-warranty-recovery-help'),helpLabel=element('summary','ⓘ');helpLabel.setAttribute('aria-label','Warranty eligibility information');help.append(helpLabel,description);const headerActions=element('div',undefined,'ta-warranty-recovery-head-actions'),close=button('×',returnToWarranty,'ta-warranty-recovery-close');close.setAttribute('aria-label','Close Add Warranty File');close.disabled=working||busy;headerActions.append(help,close);intro.append(title,headerActions);section.append(intro);
   const toolbar=element('div',undefined,'ta-wc-toolbar'),search=element('input'),list=element('div',undefined,'ta-warranty-list');
   search.type='search';search.placeholder='Search report, equipment or location';search.setAttribute('aria-label','Search eligible warranty files');search.value=recoverySearch;
@@ -203,7 +225,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
         const source=visibleLibrary().find(r=>r.site===site&&!r.pending&&savedReportType(r)==='TECHNICAL-REPORT'&&/\.docx$/i.test(r.name)&&((c.source.fileId&&r.handle?.id===c.source.fileId)||r.path===c.source.path));
         if(!source||!valid())throw Error('Source report is unavailable. Rescan warranty files.');
         const fresh=await taReadAnalyticsReport(source,owner,true),evidence=taWarrantyEvidence(fresh.fields,fresh.rawFields,fresh.naming,fresh.equipmentCategory,stem(source.name));
-        if(!cats.some(cat=>taDailySearchNormalize(cat.name)===c.source.category&&taWarrantyCategoryTriggers(evidence,cat)))throw Error('Report no longer matches the enabled warranty categories. Rescan before adding it.');
+        if(!/^resolved$/i.test(String(fresh.fields.Status||'').trim())||!cats.some(cat=>taDailySearchNormalize(cat.name)===c.source.category&&taWarrantyCategoryTriggers(evidence,cat)))throw Error('Report no longer matches the enabled warranty categories. Rescan before adding it.');
         await persist(old=>{if(old.rows.some(x=>taWarrantySourceMatches(x.source,c.source)))throw Error('Warranty is already accepted.');if(!old.rejected.some(x=>taWarrantySourceMatches(x.source,c.source)))throw Error('File already returned to Pending. Reopen Warranty.');return {rows:old.rows,rejected:old.rejected.filter(x=>!taWarrantySourceMatches(x.source,c.source))};});
         if(valid()){recoveryOpen=false;tab='pending';searchQuery='';showAll=false;render();techToast('File returned to Pending warranty review.','ok');void scan();}
        }catch(e){showError(e);}
@@ -222,7 +244,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   action.onclick=()=>{menu.open=false;if(!valid()||working||busy)return;scanGeneration++;scanning=false;$('taWorkspaceTitle').querySelector('.ta-wc-overview-button')?.remove();$('taAnalyticsMenu').parentElement.querySelector('.ta-wc-header-tabs')?.remove();host.replaceChildren();menu.hidden=true;back.hidden=true;back.onclick=null;const panel=taWarrantyCategoryListPanel(host,site,siteId,valid);panel.taReturn=()=>{if(valid()&&!busy&&panel.taCanReturn()){render();void scan();}};};
   if(window.techOfflineReadOnly?.()||!navigator.onLine)host.append(element('p','Offline · Warranty records are read-only.','ta-warranty-muted'));
   const pending=candidates.filter(c=>!rows.some(x=>taWarrantySourceMatches(x.source,c.source))&&!rejected.some(x=>taWarrantySourceMatches(x.source,c.source)));
-  const today=localDate(),healthCounts={active:0,soon:0,expired:0};for(const row of rows)healthCounts[taWarrantyHealth(row,today).state]++;
+  const today=localDate(),conditionHistory=taWarrantyConditionHistory(rows,incidents,today),healthCounts={active:0,soon:0,expired:0};for(const row of rows)healthCounts[taWarrantyHealth(row,today).state]++;
   const dashboard=element('section',undefined,'ta-warranty-dashboard'),dashHead=element('div',undefined,'ta-warranty-dashboard-head'),dashTitle=element('div'),shield=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});shield.append(taAnalyticsSvg('path',{d:'M12 3 4 6v6c0 4.5 3.3 7.5 8 9 4.7-1.5 8-4.5 8-9V6l-8-3Z'}),taAnalyticsSvg('path',{d:'m8.5 12 2.5 2.5 4.5-5'}));const symbol=element('span',undefined,'ta-warranty-dashboard-icon');symbol.append(shield);dashTitle.append(element('h3','Warranty Center'),element('span',taSiteDisplayName(site)+' · Equipment protection','ta-warranty-muted'));dashHead.append(symbol,dashTitle);dashboard.append(dashHead);
   const metrics=element('div',undefined,'ta-warranty-metrics');
   for(const [key,label] of [['active','Active'],['soon','Expiring soon'],['expired','Expired']]){const metric=button('',()=>{tab='accepted';healthFilter=healthFilter===key?'all':key;showAll=false;render();},'ta-warranty-metric');metric.dataset.state=key;metric.setAttribute('aria-pressed',String(tab==='accepted'&&healthFilter===key));metric.append(element('span',label),element('strong',String(healthCounts[key])));metrics.append(metric);}dashboard.append(metrics);const totals=element('div',undefined,'ta-wc-totals');for(const [label,n] of [['Accepted',rows.length],['Awaiting approval',pending.length]]){const item=element('div');item.append(element('strong',String(n)),element('span',label));totals.append(item);}dashboard.append(totals);const title=$('taWorkspaceTitle');title.querySelector('.ta-wc-overview-button')?.remove();const overview=button('Overview',()=>{tab='accepted';healthFilter='all';searchQuery='';showAll=false;render();},'ta-wc-overview-button');title.append(overview);host.append(dashboard);
@@ -244,12 +266,12 @@ async function taWorkspaceWarranty(initialHealth='all'){
   if(healthFilter!=='all'){const filterBar=element('div',undefined,'ta-warranty-filter-bar');filterBar.append(element('span',filteredRows.length+' '+({active:'active',soon:'expiring soon',expired:'expired'}[healthFilter])+' warranties'),button('Show all',()=>{healthFilter='all';render();}));list.append(filterBar);}
   if(!filteredRows.length){list.append(element('p','No warranties match this status.','ta-warranty-muted'));return;}
   for(const row of [...filteredRows].sort((a,b)=>Number(taWarrantyHealth(b,today).state==='active')-Number(taWarrantyHealth(a,today).state==='active')||a.expiry.localeCompare(b.expiry)||a.equipment.localeCompare(b.equipment))){
-   const {days,state,progress}=taWarrantyHealth(row,today),expired=state==='expired',soon=state==='soon',status=expired?'Expired':soon?'Expiring Soon':'Active';
+   const {days,state,progress}=taWarrantyHealth(row,today),expired=state==='expired',soon=state==='soon',status=expired?'Expired':soon?'Expiring Soon':'Active',history=conditionHistory.get(row.id)||[],{condition,latest}=taWarrantyCondition(history),claim=TA_WARRANTY_CLAIM_STATES.includes(row.claimStatus)?row.claimStatus:TA_WARRANTY_CLAIM_STATES[0];
    const card=element('article',undefined,'ta-warranty-card');
    card.dataset.state=expired?'expired':soon?'soon':'active';card.dataset.wcSearch=[row.equipment,row.location,row.serial,row.supplier,row.subject].filter(Boolean).join(' ').toLowerCase();card.hidden=!card.dataset.wcSearch.includes(searchQuery.trim().toLowerCase());
    const mark=element('span',undefined,'ta-warranty-status');mark.append(element('i'),element('span',status));
    const menu=taWarrantyActionButton(row.equipment,()=>locked()||scanning,()=>edit(row),async()=>{if(locked()||!valid())return;if(!await techConfirm({title:'Delete warranty?',message:'Remove the warranty record for '+row.equipment+'? Reports and equipment are not deleted.',accept:'Delete',tone:'danger'}))return;try{await persist(old=>({rows:old.rows.filter(x=>x.id!==row.id),rejected:old.rejected}));render();techToast('Warranty deleted.','success');}catch(e){showError(e);}},()=>{if(valid())taWarrantyViewReport(site,row.source,true);},()=>!!taWarrantyReferenceRow(site,row.source,true));
-   const compact=element('div',undefined,'ta-wc-card-compact'),name=element('div');const heading=element('div',undefined,'ta-wc-equipment-heading');heading.style.cssText='display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;min-width:0';heading.append(element('strong',row.equipment));if(row.location.trim()){const location=element('span','· '+row.location);location.style.cssText='font-size:11px;font-weight:400;color:#52657d;overflow-wrap:anywhere;min-width:0';heading.append(location);}name.append(heading,mark);compact.append(name,menu);
+   const compact=element('div',undefined,'ta-wc-card-compact'),name=element('div');const heading=element('div',undefined,'ta-wc-equipment-heading');heading.style.cssText='display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;min-width:0';heading.append(element('strong',row.equipment));if(row.location.trim()){const location=element('span','· '+row.location);location.style.cssText='font-size:11px;font-weight:400;color:#52657d;overflow-wrap:anywhere;min-width:0';heading.append(location);}name.append(heading,mark);const conditionLine=element('span',scanning?'Checking equipment condition…':condition,'ta-warranty-muted');conditionLine.style.cssText='display:block;font-size:11px;margin-top:3px;font-weight:600;color:'+(condition==='Defective'?'#b91c1c':condition==='Under troubleshooting'?'#a16207':condition==='Operational'?'#15803d':'#52657d');name.append(conditionLine);if(claim!=='Not claimed')name.append(element('span',claim,'ta-warranty-muted'));compact.append(name,menu);
    const more=button('Equipment details',()=>{if(!valid())return;
     const popup=element('dialog',undefined,'ta-wc-details-popup');popup.setAttribute('aria-label','Equipment details');
     const head=element('div',undefined,'ta-wc-popup-head'),title=element('div');title.append(element('h3',row.equipment),element('p','Equipment details','ta-warranty-muted'));const close=button('×',()=>popup.close());close.setAttribute('aria-label','Close equipment details');head.append(title,close);
@@ -258,7 +280,9 @@ async function taWorkspaceWarranty(initialHealth='all'){
     const remaining=element('div',undefined,'ta-wc-popup-remaining');remaining.append(element('strong',String(Math.abs(days))),element('span',expired?'days overdue':days===0?'expires today':'days remaining'));summary.append(health,remaining);
     if(progress!==null){const bar=element('div',undefined,'ta-wc-popup-track'),fill=element('div');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Warranty period remaining');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(Math.round(progress)));fill.style.width=Math.max(0,Math.min(100,progress))+'%';bar.append(fill);summary.append(bar);}
     const dates=element('div',undefined,'ta-wc-popup-dates');for(const [label,value] of [['Warranty start',row.start?formatDate(row.start):'—'],['Warranty expiry',formatDate(row.expiry)]]){const item=element('div');item.append(element('small',label),element('strong',value));dates.append(item);}summary.append(dates);expanded.append(summary);
-    expanded.append(element('h4','Equipment information','ta-wc-popup-label'));for(const [label,value] of [['Location',row.location],['Trigger',row.triggers?.join(' / ')],...taWarrantyReportInfo(row)]){const line=element('div',undefined,'ta-wc-line');line.append(element('span',label),element('strong',value||'—'));expanded.append(line);}
+    expanded.append(element('h4','Equipment information','ta-wc-popup-label'));for(const [label,value] of [['Location',row.location],['Trigger',row.triggers?.join(' / ')],...taWarrantyReportInfo(row),['Equipment condition',condition],['Warranty claim',claim]]){const line=element('div',undefined,'ta-wc-line');line.append(element('span',label),element('strong',value||'—'));expanded.append(line);}
+    const historySection=element('section',undefined,'ta-warranty-info');historySection.append(element('h4','Troubleshooting history','ta-wc-popup-label'),element('p',scanning?'Checking reports…':history.length?history.length+' matched Technical Report(s).':'No uniquely matched troubleshooting reports.','ta-warranty-muted'));
+    for(const incident of history){const line=element('div',undefined,'ta-warranty-card');line.append(element('strong',incident.issue),element('span',formatDate(incident.date)+' · '+incident.status,'ta-warranty-muted'),button('View Word',()=>{if(valid()&&popup.open)taWarrantyViewReport(site,{fileId:incident.r.handle?.id,path:incident.r.path},true);}));historySection.append(line);}expanded.append(historySection);
     const footer=element('div',undefined,'ta-wc-popup-footer');if(row.source){const view=button('View Report',()=>{if(valid()&&popup.open)taWarrantyViewReport(site,row.source);},'ta-wc-view-report');footer.append(view);}footer.append(button('Close',()=>popup.close()));popup.append(head,expanded,footer);$dialog.append(popup);popup.addEventListener('close',()=>{popup.remove();if(more.isConnected)more.focus();},{once:true});popup.addEventListener('click',e=>{if(e.target===popup){const r=popup.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)popup.close();}});popup.showModal();},'ta-wc-card-more');card.append(compact,more);list.append(card);
   }list.append(seeAll,count);updateVisible();
  }
@@ -271,6 +295,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   for(const [key,label,type,max,required] of [['equipment','Equipment','text',120,true],['location','Location','text',120,false],['start','Warranty start','date',0,false],['expiry','Warranty expiry','date',0,true],['remarks','Remarks','textarea',500,false]]){
    const wrap=element('label',undefined,'ta-warranty-field'),input=element(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;else input.rows=3;if(max)input.maxLength=max;if(type==='date'){input.min='1000-01-01';input.max='9999-12-31';}input.required=required;input.value=row?.[key]||candidate?.[key]||'';if(candidate&&['equipment','location'].includes(key))input.readOnly=true;wrap.append(element('span',label+(required?' *':'')),input);fields.append(wrap);inputs[key]=input;
   }
+  if(row){const wrap=element('label',undefined,'ta-warranty-field'),select=element('select');for(const value of TA_WARRANTY_CLAIM_STATES)select.append(new Option(value,value));select.value=TA_WARRANTY_CLAIM_STATES.includes(row.claimStatus)?row.claimStatus:TA_WARRANTY_CLAIM_STATES[0];wrap.append(element('span','Warranty claim status'),select);fields.append(wrap);inputs.claimStatus=select;}
   if(candidate){const wrap=element('label',undefined,'ta-warranty-field'),period=element('select');period.append(new Option('Enter actual expiry date',''),...([3,6,12,24,36].map(m=>new Option(m+' months',String(m)))));wrap.append(element('span','Warranty period (optional)'),period);fields.append(wrap);const update=()=>{if(period.value)inputs.expiry.value=taWarrantyExpiry(inputs.start.value,Number(period.value));};period.onchange=update;inputs.start.onchange=update;}
   const msg=element('p',undefined,'ta-warranty-error');msg.setAttribute('role','status');
   const actions=element('div',undefined,'ta-warranty-form-actions'),cancel=button('Cancel',()=>form.taReturn()),save=element('button',candidate?'Confirm Warranty':'Save warranty','primary');save.type='submit';actions.append(cancel,save);form.append(fields,msg,actions);host.append(form);
@@ -279,7 +304,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
    const data={serial:row?.serial||'',supplier:row?.supplier||'',...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]))};
    if(!data.equipment||!validDate(data.expiry)||(data.start&&(!validDate(data.start)||data.start>data.expiry))){msg.textContent='Enter equipment and a valid expiry date. Start must not be later than expiry.';return;}
    save.disabled=cancel.disabled=true;msg.textContent='Saving…';
-   try{const id=row?.id||browserEntryId();await persist(old=>{if(candidate&&(old.rows.some(x=>taWarrantySourceMatches(x.source,candidate.source))||old.rejected.some(x=>taWarrantySourceMatches(x.source,candidate.source))))throw Error('Candidate already reviewed. Reopen Warranty.');return {rows:row?old.rows.map(x=>x.id===id?{...x,...data}:x):[...old.rows,{id,...data,...(candidate?{source:candidate.source,subject:candidate.subject,triggers:candidate.triggers||[]}:{})}],rejected:old.rejected};});if(valid()){tab='accepted';healthFilter='all';searchQuery='';render();techToast('Warranty saved.','ok');}}
+   try{if(candidate){const source=taWarrantyReferenceRow(site,candidate.source,true);if(!source)throw Error('Source Word report is unavailable. Rescan warranty files.');const fresh=await taReadAnalyticsReport(source,owner,true);if(!/^resolved$/i.test(String(fresh.fields.Status||'').trim()))throw Error('Only Resolved reports can be accepted into warranty.');}const id=row?.id||browserEntryId();await persist(old=>{if(candidate&&(old.rows.some(x=>taWarrantySourceMatches(x.source,candidate.source))||old.rejected.some(x=>taWarrantySourceMatches(x.source,candidate.source))))throw Error('Candidate already reviewed. Reopen Warranty.');return {rows:row?old.rows.map(x=>x.id===id?{...x,...data}:x):[...old.rows,{id,...data,...(candidate?{source:candidate.source,subject:candidate.subject,triggers:candidate.triggers||[]}:{})}],rejected:old.rejected};});if(valid()){tab='accepted';healthFilter='all';searchQuery='';render();techToast('Warranty saved.','ok');}}
    catch(err){if(valid()){msg.textContent=err.message;save.disabled=cancel.disabled=false;}}
   };
  }
@@ -287,7 +312,7 @@ async function taWorkspaceWarranty(initialHealth='all'){
   if(!valid()||working)return;const generation=++scanGeneration;scanning=true;scanError='';render();const current=()=>valid()&&generation===scanGeneration;
   try{const cats=await browserTransaction('readonly',async store=>{const dir=await idbResult(store.getMeta(site));if(dir?.id!==siteId)throw Error('Site changed. Reopen Warranty.');return taWarrantyReadCategories(await idbResult(store.get(browserPath(site,TA_WARRANTY_CATEGORY_FILE))));});if(!current())return;
    const result=await taWarrantyScan(site,owner,cats,current,(done,total)=>{const label=$('taWarrantyScanStatus');if(current()&&label)label.textContent='Reading warranty reports… '+done+' / '+total;});
-   if(current()){scanInfo=result;candidates=result.candidates;}
+   if(current()){scanInfo=result;candidates=result.candidates;incidents=result.incidents||[];}
   }catch(e){if(current())scanError='Scan incomplete: '+e.message;}
   finally{if(current()){scanning=false;render();}}
  }

@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.78');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.79');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -877,6 +877,15 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyReport,{info:[['Subject','UPS installation'],['Type of Report','Technical Report']],opened:true,bothOpen:true,returned:true,unknown:[['Subject','—'],['Type of Report','—']]});
         console.log('PASS: '+name+' warranty report metadata and nested report preview.');
+        const warrantyCondition=await page.evaluate(()=>{
+          const w={id:'one',equipment:'GP60',location:'T2 Entry',start:'2026-01-01',expiry:'2027-01-01',source:{fileId:'installation'}};
+          const incident=(status,date,id,extra={})=>({r:{path:'MCIA/'+id,handle:{id},modified:1},verified:true,noIssue:false,type:'TECHNICAL-REPORT',mode:'DAMAGED',date,location:'T2 Entry',issue:'GP60 not responding',equipmentCategory:'GP60',status,...extra});
+          const pending=incident('Pending','2026-12-01','pending'),defective=incident('Defective','2026-12-02','defective'),resolved=incident('Resolved','2026-12-03','resolved');
+          const get=(rows,items)=>taWarrantyConditionHistory(rows,items,'2026-12-08').get('one');
+          const history=get([w],[pending,defective,resolved,incident('Pending','2025-12-31','old'),incident('Pending','2026-12-04','wrong',{location:'T1'}),incident('Pending','2026-12-04','install',{mode:'INSTALLATION'})]);
+          return {order:history.map(x=>x.status),condition:taWarrantyCondition(history).condition,pending:taWarrantyCondition(get([w],[pending])).condition,ambiguous:get([w,{...w,id:'two'}],[pending]).length,alert:taSmartAlerts([defective],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),resolvedAlert:taSmartAlerts([defective,resolved],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),expiry:w.expiry};
+        });
+        assert.deepEqual(warrantyCondition,{order:['Resolved','Defective','Pending'],condition:'Operational',pending:'Under troubleshooting',ambiguous:0,alert:true,resolvedAlert:false,expiry:'2027-01-01'});
         const warrantyMenu=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dialog.dataset.view='warranty';
           let edit=0,deleted=0,viewed=0,locked=false,canView=true;

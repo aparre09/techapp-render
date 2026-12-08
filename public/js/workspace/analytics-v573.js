@@ -240,8 +240,13 @@ function taSmartAlerts(items,warranties,today=localDate()){
  }
  for(const x of items){if(!x.verified||x.noIssue||!/^pending$/i.test(String(x.status||'').trim()))continue;const age=taIssueAge(x.date,today);if(age!==null&&age>=7)alerts.push({kind:'pending',severity:age>=15?'high':'warning',key:JSON.stringify(['pending',x.r?.handle?.id||x.r?.path||'',x.date,x.issue,x.location]),age,location:x.location||'Unknown location',title:x.issue,detail:age+' days open',reports:[x]});}
  for(const g of taRecurringIncidents(items,today))alerts.push({kind:'recurring',severity:'warning',key:JSON.stringify(['recurring',g.key,[...g.dates].sort()]),location:g.location,title:g.issue,detail:g.category+' · '+g.dates.size+' service dates in 30 days',reports:g.reports});
+ const conditionHistory=typeof taWarrantyConditionHistory==='function'?taWarrantyConditionHistory(warranties,items,today):new Map();
  for(const w of warranties){
-  const days=taWarrantyDays(w.expiry,today);if(!validDate(w.expiry)||!Number.isFinite(days)||days>30)continue;
+  const history=conditionHistory.get(w.id)||[],{latest,condition}=typeof taWarrantyCondition==='function'?taWarrantyCondition(history):{};
+  const days=taWarrantyDays(w.expiry,today);
+  if(latest&&validDate(w.expiry)&&Number.isFinite(days)&&days>=0&&['Defective','Under troubleshooting'].includes(condition)){
+   alerts.push({kind:'warranty',state:'all',severity:condition==='Defective'?'high':'warning',key:JSON.stringify(['warranty-incident',w.id,latest.r?.handle?.id||latest.r?.path,latest.r?.modified||0,latest.date,latest.status]),days,location:w.location,title:w.equipment+' · '+condition,detail:'Still covered by warranty · '+latest.issue,reports:[latest]});
+  }if(!validDate(w.expiry)||!Number.isFinite(days)||days>30)continue;
   const expired=days<0,state=expired?'expired':'soon',identity=[w.id||w.serial||'',w.equipment,w.location,w.expiry],key=JSON.stringify(expired?['warranty-expired',...identity]:['warranty',...identity]);
   const detail=expired?'Warranty expired '+Math.abs(days)+' day'+(days===-1?'':'s')+' ago':days===0?'Warranty expires today':'Warranty expires in '+days+' day'+(days===1?'':'s');
   alerts.push({kind:'warranty',state,severity:days<=7?'high':'warning',key,days,location:w.location||'Unknown location',title:w.equipment,detail:detail+' · '+w.expiry,reports:[]});
