@@ -18,7 +18,7 @@ function taLiveWorkspaceKey(site){
 function taLiveWorkspaceCanRefresh(){
  const d=$('taWorkspaceDialog'),supported=['pending','analytics','notifications','equipment'];
  if(d.open&&(!supported.includes(d.dataset.view)||$('taWorkspaceBody').querySelector('.ta-category-list')))return false;
- return ![...document.querySelectorAll('dialog[open]')].some(x=>x.id!=='reportDialog'&&!(d.open&&[d.id,'taUnreadReportsDialog'].includes(x.id)));
+ return ![...document.querySelectorAll('dialog[open]')].some(x=>x.id!=='reportDialog'&&!(d.open&&([d.id,'taUnreadReportsDialog'].includes(x.id)||(x.id==='taUnclassifiedTraceDialog'&&x.taLiveReview?.owner===taOwner()&&x.taLiveReview?.site===$('taWorkspaceSite').value))));
 }
 window.taLiveWorkspaceCanRefresh=taLiveWorkspaceCanRefresh;
 let taLiveTimer=0,taLiveRunning=false,taLiveAgain=false;
@@ -30,15 +30,20 @@ async function taLiveRefresh(){
  const key=taLiveWorkspaceKey(site);if(!key||key===d.dataset.liveKey)return;
  const nextEpoch=taWorkspaceEpoch+1;
  const inputs=[...host.querySelectorAll('input[type="search"],select')].map(el=>({id:el.id,label:el.getAttribute('aria-label'),value:el.value})).filter(x=>x.id||x.label);
- const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[];
+ const filter=host.querySelector('.ta-notify-filter[aria-pressed="true"]')?.dataset.kind||'all',scroll=host.scrollTop,unread=$('taUnreadReportsDialog'),paths=unread?.taLivePaths||[],review=$('taUnclassifiedTraceDialog'),reviewContext=review?.taLiveReview,reviewSearch=reviewContext?review.querySelector('input[type="search"]')?.value||'':'';
  taLiveRunning=true;
  try{
   if(unread?.open){unread.close();unread.remove();}
+  if(reviewContext&&review.open){review.close();review.remove();}
   if(view==='pending'||view==='analytics')await taWorkspaceIncidents(view);
   else await taWorkspaceEquipment(view,filter);
   if(!d.open||d.dataset.view!==view||owner!==taOwner()||site!==$('taWorkspaceSite').value||taWorkspaceEpoch!==nextEpoch)return;
   for(const x of inputs){const el=[...host.querySelectorAll('input[type="search"],select')].find(e=>x.id?e.id===x.id:e.getAttribute('aria-label')===x.label);if(!el)continue;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===x.value))continue;el.value=x.value;el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));}
   host.scrollTop=scroll;
+  if(reviewContext&&Array.isArray(host.taLiveItems)&&!busy&&!$('taUnclassifiedTraceDialog')){
+   const remaining=taLiveReviewItems(host.taLiveItems,reviewContext);
+   if(remaining.length){taOpenUnclassifiedTrace(remaining,site,reviewContext.year,reviewContext.month,true);const input=$('taUnclassifiedTraceDialog')?.querySelector('input[type="search"]');if(input){input.value=reviewSearch;input.dispatchEvent(new Event('input',{bubbles:true}));}}
+  }
   if(unread&&Array.isArray(host.taLiveItems)&&!busy&&!$('taUnreadReportsDialog')){
    const items=host.taLiveItems.filter(x=>(x.reason==='Word details could not be read'||x.reason==='No DOCX copy available')&&(view==='pending'||paths.includes(x.r.path)));
    const epoch=taWorkspaceEpoch,valid=()=>d.open&&epoch===taWorkspaceEpoch&&owner===taOwner()&&site===$('taWorkspaceSite').value;

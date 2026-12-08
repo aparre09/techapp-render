@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.15');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.16');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -445,6 +445,26 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(attention,{kinds:[['unreadable','broken.docx'],['unreadable','missing.pdf'],['review','review.docx']],reviewOpened:true,unreadableOpened:true,unread:1,repaired:0});
         console.log('PASS: '+name+' report review and unreadable notifications, trace routing and no duplicate alerts.');
+        const liveReview=await page.evaluate(async()=>{
+          const owner='live-review-smoke',site='MCIA',workspace=$('taWorkspaceDialog'),siteSelect=$('taWorkspaceSite'),filter=$('filter'),host=$('taWorkspaceBody');
+          const oldOwner=taOwner,oldLibrary=library,oldSites=sites,oldCollect=taAnalyticsCollect,oldWarranty=taEquipmentWarrantyRows,oldOptions=[...siteSelect.options].map(o=>o.cloneNode(true)),oldValue=siteSelect.value,oldFilters=[...filter.options].map(o=>o.cloneNode(true)),oldFilter=filter.value,key=taSmartReadStorageKey(owner,site),oldRead=localStorage.getItem(key);
+          const make=(id,modified,mode)=>({r:{name:id+'.docx',site,category:'TECHNICAL-REPORT',path:site+'/2026/12/TECHNICAL-REPORT/'+id+'.docx',modified,handle:{id}},type:'TECHNICAL-REPORT',date:'2026-12-08',location:'T2',issue:id,status:'Resolved',verified:true,mode,reason:''});
+          let items=[make('fix',1,''),make('still',1,'')];
+          try{taOwner=()=>owner;sites=[site];library=items.map(x=>x.r);siteSelect.replaceChildren(new Option(site,site));siteSelect.value=site;filter.replaceChildren(new Option(site,site));filter.value=site;localStorage.removeItem(key);taSmartReadMemory.delete(key);
+            taAnalyticsCollect=async()=>items;taEquipmentWarrantyRows=async()=>[];
+            await taWorkspaceEquipment('notifications','review');
+            const count=()=>host.querySelector('[data-kind="review"].ta-notify-filter')?.textContent;
+            const before=count();host.querySelector('.ta-notify-row').click();const trace=$('taUnclassifiedTraceDialog'),canRefresh=taLiveWorkspaceCanRefresh();
+            await taLiveRefresh();const unchanged=$('taUnclassifiedTraceDialog')===trace;
+            items=[make('fix',2,'INSTALLATION'),make('still',1,'')];library=items.map(x=>x.r);await taLiveRefresh();
+            const after=count(),closed=!$('taUnclassifiedTraceDialog'),other=host.querySelector('.ta-notify-title')?.textContent,remaining=host.querySelectorAll('.ta-notify-row').length,unread=$('taSmartBell').querySelector('.ta-smart-count')?.textContent;
+            host.querySelector('.ta-notify-row').click();items=[make('fix',2,'INSTALLATION'),make('still',2,'')];library=items.map(x=>x.r);await taLiveRefresh();const retained=!!$('taUnclassifiedTraceDialog')?.open,still=count();
+            items=[make('fix',2,'INSTALLATION'),make('still',3,'DAMAGED')];library=items.map(x=>x.r);await taLiveRefresh();const final=count(),empty=!host.querySelector('.ta-notify-row'),noBadge=!$('taSmartBell').querySelector('.ta-smart-count');
+            return {before,canRefresh,unchanged,after,closed,other,remaining,unread,retained,still,final,empty,noBadge};
+          }finally{const d=$('taUnclassifiedTraceDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;library=oldLibrary;sites=oldSites;taAnalyticsCollect=oldCollect;taEquipmentWarrantyRows=oldWarranty;siteSelect.replaceChildren(...oldOptions);siteSelect.value=oldValue;filter.replaceChildren(...oldFilters);filter.value=oldFilter;taSmartReadMemory.delete(key);if(oldRead===null)localStorage.removeItem(key);else localStorage.setItem(key,oldRead);}
+        });
+        assert.deepEqual(liveReview,{before:'Needs review · 2',canRefresh:true,unchanged:true,after:'Needs review · 1',closed:true,other:'still.docx',remaining:1,unread:'1',retained:true,still:'Needs review · 1',final:'Needs review · 0',empty:true,noBadge:true});
+        console.log('PASS: '+name+' live Needs Review clears only verified repairs, preserves unresolved alerts and updates the notification count.');
         const repair=await page.evaluate(async()=>{
           const owner='repair-alert-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key),workspace=$('taWorkspaceDialog'),siteSelect=$('taWorkspaceSite');
           const oldOwner=taOwner,oldLibrary=library,oldSave=savePdfAsWord,oldCollect=taAnalyticsCollect,oldWarranty=taEquipmentWarrantyRows,oldOptions=[...siteSelect.options].map(o=>o.cloneNode(true)),oldValue=siteSelect.value;
