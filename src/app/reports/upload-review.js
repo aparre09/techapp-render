@@ -241,7 +241,9 @@ async function upEmbeddedPictures(zip,xml){
     try{const img=new Image();img.src=url;await img.decode();width=img.naturalWidth;height=img.naturalHeight;if(!width||!height||width*height>50000000)throw Error('Image dimensions exceed the conversion limit.');if(ext==='png'||ext==='jpg'||ext==='jpeg'){photo={blob,width,height,extension:ext==='png'?'png':'jpeg'};}else{const scale=Math.min(1,1600/Math.max(width,height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);const converted=await new Promise(r=>canvas.toBlob(r,'image/png'));if(!converted)throw Error('Image encoding failed.');photo={blob:converted,width:canvas.width,height:canvas.height,extension:'png'};}}catch(e){throw Error('An embedded picture could not be decoded: '+e.message);}finally{URL.revokeObjectURL(url);}
     cache.set(mediaPath,photo);
    }
-   const drawing=nearestWord(node,'drawing');result.push({photo,category:upPictureCategory(node,body,cells),size:drawing?upPictureSize(drawing):null});
+   const drawing=nearestWord(node,'drawing'),geometry=drawing&&upPictureGeometry(drawing);let size=drawing?upPictureSize(drawing):null;
+   if(geometry?.hasTransform&&geometry.rotatable&&mime!=='image/gif'){const normalized=await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),0,geometry),img=await createImageBitmap(normalized);try{photo={blob:normalized,width:img.width,height:img.height,extension:'png'};}finally{img.close();}if(size){const angle=geometry.rotation*Math.PI/180,c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle)),w=Number(geometry.extent.getAttribute('cx')),h=Number(geometry.extent.getAttribute('cy'));size={width:Math.round(w*c+h*s),height:Math.round(w*s+h*c)};}}
+   result.push({photo,category:upPictureCategory(node,body,cells),size});
   }
   return result;
  }catch(e){throw Error('Picture transfer stopped to avoid losing evidence. '+e.message);}
@@ -516,7 +518,8 @@ async function upRotatePictureBytes(blob,turns,geometry=null){
 async function upEditPictureGeometry(zip,xml,target,change){
  const g=upPictureGeometry(target.node);if(!g)throw Error('This picture layout does not support resizing or rotation.');
  const turns=Number(change.turns||0),scale=Number(change.scale??100);if(!Number.isInteger(turns)||turns<0||turns>3||!Number.isFinite(scale)||scale<25||scale>200)throw Error('Invalid picture adjustment.');
- if(turns){
+ const normalize=!!change.normalize&&g.hasTransform;
+ if(turns||normalize){
   if(!g.rotatable)throw Error('This picture has invalid Word rotation or crop settings.');
   const relPart=zip.file('word/_rels/document.xml.rels'),ctPart=zip.file('[Content_Types].xml');if(!relPart||!ctPart)throw Error('Picture package relationships are missing.');
   const rels=xmlDoc(await relPart.async('string')),ct=xmlDoc(await ctPart.async('string')),rel=[...rels.documentElement.children].find(n=>n.getAttribute('Id')===target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')throw Error('Linked pictures cannot be rotated.');
@@ -528,7 +531,7 @@ async function upEditPictureGeometry(zip,xml,target,change){
   if(![...ct.documentElement.children].some(n=>n.localName==='Default'&&n.getAttribute('Extension').toLowerCase()==='png')){const d=ct.createElementNS(NR_CT,'Default');d.setAttribute('Extension','png');d.setAttribute('ContentType','image/png');ct.documentElement.append(d);}
   zip.file('word/'+filename,await blob.arrayBuffer());g.transform.removeAttribute('rot');g.transform.removeAttribute('flipH');g.transform.removeAttribute('flipV');if(g.crop)for(const k of ['l','r','t','b'])g.crop.removeAttribute(k);const ser=new XMLSerializer();zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
  }
- const odd=turns%2!==0;let width=odd?g.height:g.width,height=odd?g.width:g.height;if(turns&&g.hasTransform){const angle=(g.rotation+turns*90)*Math.PI/180,cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle)),w=Number(g.extent.getAttribute('cx')),h=Number(g.extent.getAttribute('cy'));if(w>0&&h>0){width=w*cos+h*sin;height=w*sin+h*cos;}}upApplyPictureSize(g,width*scale/100,height*scale/100);
+ const odd=turns%2!==0;let width=odd?g.height:g.width,height=odd?g.width:g.height;if((turns||normalize)&&g.hasTransform){const angle=(g.rotation+turns*90)*Math.PI/180,cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle)),w=Number(g.extent.getAttribute('cx')),h=Number(g.extent.getAttribute('cy'));if(w>0&&h>0){width=w*cos+h*sin;height=w*sin+h*cos;}}upApplyPictureSize(g,width*scale/100,height*scale/100);
 }
 
 async function upPictureDraft(original,removed,adjustments=new Map(),identities=null){
@@ -553,14 +556,14 @@ async function upAttachEditorPictures(s,zip){
  const xml=xmlDoc(await zip.file('word/document.xml').async('string')),targets=upPictureTargets(xml),part=zip.file('word/_rels/document.xml.rels');
  if(!targets.length||!part)return;
  const rels=xmlDoc(await part.async('string')),relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
- const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),identities:targets.map(upPictureIdentity)};
+ const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),normalize:new Set(),identities:targets.map(upPictureIdentity)};
  const section=element('section',undefined,'editor-section up-inline-pictures');section.append(element('h3','Attached Pictures'));const list=element('div',undefined,'up-inline-picture-list');section.append(list);
  for(const [index,target] of targets.entries()){
   const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
   const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
   const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)continue;
   const asset=URL.createObjectURL(new Blob([await media.async('uint8array')],{type:mime}));if(editSession!==s){URL.revokeObjectURL(asset);return;}s.photoURLs.push(asset);
-  const geometry=upPictureGeometry(target.node),canRotate=!!geometry?.rotatable&&mime!=='image/gif';let thumbnail=asset;if(canRotate&&geometry.hasTransform){try{const normalized=await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),0,geometry);if(editSession!==s)return;thumbnail=URL.createObjectURL(normalized);s.photoURLs.push(thumbnail);}catch(e){if(editSession!==s)return;}}
+  const geometry=upPictureGeometry(target.node),canRotate=!!geometry?.rotatable&&mime!=='image/gif';let thumbnail=asset;if(canRotate&&geometry.hasTransform){try{const normalized=await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),0,geometry);if(editSession!==s)return;thumbnail=URL.createObjectURL(normalized);s.photoURLs.push(thumbnail);if(s.pictureOnly)state.normalize.add(index);}catch(e){if(editSession!==s)return;}}
   const card=element('div',undefined,'up-inline-picture-card'),label=element('strong','Picture '+(index+1)+(['before','after'].includes(target.category)?' · '+target.category:'')),frame=element('div',undefined,'up-inline-picture-frame'),img=element('img'),actions=element('div',undefined,'up-inline-picture-actions'),left=element('button','↶ Left','small'),right=element('button','↷ Right','small'),smaller=element('button','−','small'),larger=element('button','+','small'),size=element('output','100%'),remove=element('button','Remove','small'),reset=element('button','Reset','small');
   const sizeInput=element('input');sizeInput.type='number';sizeInput.min='25';sizeInput.max='200';sizeInput.step='5';sizeInput.value='100';sizeInput.setAttribute('aria-label','Picture '+(index+1)+' size percent');const sizeLabel=element('label',undefined,'up-picture-size-field');sizeLabel.append(element('span','Size'),sizeInput,element('span','%','up-picture-percent'));
   img.src=thumbnail;img.alt=label.textContent;frame.append(img);
