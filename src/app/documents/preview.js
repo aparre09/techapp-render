@@ -29,7 +29,7 @@ async function showPdfCanvas(f,host,serial){const st={page:1,zoom:Number(default
 function changePdfPreview(kind,value){const st=pdfPreviewState;if(!st?.doc||st.rendering)return;if(kind==='page'){const next=Math.min(st.doc.numPages,Math.max(1,st.page+value));if(next===st.page)return;st.page=next;}else if(kind==='zoom'){st.zoom=Math.min(2,Math.max(.2,Math.round((st.zoom+value)*10)/10));}else st.fit=true;paintPdfPage(st);}
 $('pdfPrev').onclick=()=>changePdfPreview('page',-1);$('pdfNext').onclick=()=>changePdfPreview('page',1);$('pdfOut').onclick=()=>changePdfPreview('zoom',-.1);$('pdfIn').onclick=()=>changePdfPreview('zoom',.1);$('pdfFit').onclick=()=>changePdfPreview('fit');
 
-// Excel text editing is deliberately copy-only: generated weekly workbooks remain linked to their reports.
+// Excel text editing updates the original library record and preserves its previous revision.
 let excelEditState=null;
 const excelEditNS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 function excelEditableCell(n){
@@ -53,7 +53,7 @@ async function excelEditedWorkbook(file,changes){
   for(const {ref,value} of items){
    const n=cells.get(ref);if(!excelEditableCell(n))throw Error('Cell '+ref+' cannot be safely edited.');
    if(value.length>32767||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(value))throw Error('Cell '+ref+' contains unsupported text.');
-   n.replaceChildren();n.setAttribute('t','inlineStr');
+   n.replaceChildren();if(value===''){n.removeAttribute('t');continue;}n.setAttribute('t','inlineStr');
    const inline=doc.createElementNS(excelEditNS,'is'),t=doc.createElementNS(excelEditNS,'t');
    t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');t.textContent=value;inline.append(t);n.append(inline);
   }
@@ -61,25 +61,41 @@ async function excelEditedWorkbook(file,changes){
  }
  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
-async function excelSaveEditedCopy(st,file){
+async function excelUpdateExisting(store,row,blob,changes){
+ const current=await idbResult(store.getMeta(row.path));
+ if(current?.kind!=='file'||current.id!==row.handle.id||current.modified!==row.handle.modified)throw Error('Workbook changed. Reopen the editor.');
+ const ledger=await wmReadLedger(store,row.site);
+ const linked=Object.values(ledger.data.weeks).filter(w=>w?.file?.id===current.id);
+ const recovered=Object.values(ledger.data.weeks).filter(w=>w?.legacyRecovery?.output?.id===current.id);
+ if(linked.length+recovered.length>1)throw Error('Workbook has ambiguous weekly links.');
+ const week=linked[0]||recovered[0],ref=linked[0]?week.file:recovered[0]?week.legacyRecovery.output:null;
+ if(ref&&(ref.modified!==current.modified||ref.name!==current.name||(ref.path&&ref.path!==current.path)))throw Error('Weekly workbook link changed. Refresh and reopen the editor.');
+ const next=await editorWriteMoved(store,current,current.parent,current.name,blob);
+ if(week){
+  wmRememberExcelEdits(week,changes);
+  ref.modified=next.modified;
+  if(recovered.length&&week.legacyRecovery.source.id===current.id){week.legacyRecovery.source.modified=next.modified;week.legacyRecovery.editedInPlace=true;}
+  await wmSaveLedger(store,row.site,ledger.record,ledger.data);
+ }
+ return next;
+}
+async function excelSaveExisting(st,file){
  if(st.saving||busy||!st.changes.size)return;
  if(st!==excelEditState||st.owner!==taOwner()||!navigator.onLine||window.techOfflineReadOnly?.()){notice('Reconnect with the same account to save your Excel changes.','error');return;}
- st.saving=true;st.save.disabled=true;setBusy(true);let committed=false;
+ st.saving=true;st.save.disabled=true;setBusy(true);let committed=false,archive=[];
  try{
   const blob=await excelEditedWorkbook(file,st.changes);
-  const name=await browserTransaction('readwrite',async store=>{
+  const next=await browserTransaction('readwrite',async store=>{
    if(st.owner!==taOwner())throw Error('Account changed.');
    const current=await idbResult(store.getMeta(st.row.path));
-   if(current?.kind!=='file'||current.id!==st.row.handle.id||current.modified!==st.row.handle.modified)throw Error('Source workbook changed. Reopen the editor.');
-   const occupied=new Set((await idbResult(store.index('parent').getAll(current.parent))).map(x=>x.name.toLowerCase()));
-   const base=stem(current.name).replace(/_EDITED(?:-\d+)?$/i,'')+'_EDITED';let name=base+'.xlsx',i=2;
-   while(occupied.has(name.toLowerCase()))name=base+'-'+i+++'.xlsx';
-   await idbResult(store.add({path:browserPath(current.parent,name),parent:current.parent,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob}));return name;
+   if(current?.kind!=='file'||current.id!==st.row.handle.id||current.modified!==st.row.handle.modified)throw Error('Workbook changed. Reopen the editor.');
+   archive=await taArchiveStage(store,[current],'version');
+   return excelUpdateExisting(store,st.row,blob,st.changes);
   },'fast-report');
   committed=true;st.changes.clear();st.saving=false;
   if(excelEditState===st)closeSavedPreview();
-  await refreshLibrary();notice('Saved '+name+'. The automatic weekly workbook is unchanged.','ok');
- }catch(e){notice((committed?'Excel copy saved, but refresh failed: ':'Could not save Excel copy: ')+e.message,'error');}
+  await taArchiveFinish(archive);await refreshLibrary();notice('Updated '+next.name+'. Previous version retained.','ok');
+ }catch(e){notice((committed?'Excel saved, but refresh failed: ':'Could not save Excel: ')+e.message,'error');}
  finally{st.saving=false;st.save.disabled=!st.changes.size;setBusy(false);renderLibrary();}
 }
 async function editLibraryExcel(r){
@@ -140,25 +156,25 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
  const frame=element('div',undefined,'excel-preview-frame'),bar=element('div',undefined,'excel-preview-bar'),picker=element('select'),info=element('span','','muted'),stage=element('div',undefined,'excel-preview-grid');picker.setAttribute('aria-label','Worksheet');sheets.forEach((sheet,i)=>picker.append(new Option(sheet.name,String(i))));const zoom=element('select');zoom.setAttribute('aria-label','Excel preview zoom');zoom.append(new Option('Fit width','fit'));for(let percent=10;percent<=200;percent+=10)zoom.append(new Option(percent+'%',String(percent/100)));zoom.value='fit';function applyExcelZoom(){const t=stage.querySelector('table');if(!t)return;const width=parseFloat(t.style.width)||t.offsetWidth;t.style.zoom=zoom.value==='fit'?String(Math.min(1,Math.max(.01,(stage.clientWidth-24)/width))):zoom.value;}zoom.onchange=applyExcelZoom;bar.append(element('strong','Worksheet'),picker,zoom,info);frame.append(bar,stage);host.replaceChildren(frame);
  let generation=0,selected=null;
  const editor=editing?element('div',undefined,'excel-edit-controls'):null;
- let cellLabel,input,apply;
+ let cellLabel,input;
  if(editing){
   editor.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;max-width:100%;box-sizing:border-box;';
   cellLabel=element('span','Select a text cell','muted');input=element('textarea');input.rows=2;input.maxLength=32767;input.disabled=true;input.setAttribute('aria-label','Selected cell value');input.style.cssText='flex:1 1 180px;min-width:0;max-width:100%;resize:vertical;';
-  apply=element('button','Apply cell');apply.type='button';apply.disabled=true;
-  const save=element('button','Save edited copy');save.type='button';save.disabled=true;editing.save=save;
-  const hint=element('span','Edits are saved as a separate XLSX. The linked weekly workbook stays automatic.','muted');hint.style.flexBasis='100%';
-  editor.append(cellLabel,input,apply,save,hint);frame.insertBefore(editor,stage);
-  apply.onclick=()=>{
+  const footer=element('div',undefined,'excel-edit-footer');footer.style.cssText='display:flex;justify-content:flex-end;align-items:center;flex:0 0 auto;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line,#d4dbe4);box-sizing:border-box;';
+  const save=element('button','Save','primary');save.type='button';save.disabled=true;editing.save=save;
+  const hint=element('span','Clear the input to empty the cell. Save updates this workbook.','muted');hint.style.flexBasis='100%';
+  editor.append(cellLabel,input,hint);frame.insertBefore(editor,stage);footer.append(save);(host.closest('.editor-layout')||frame).append(footer);editing.footer=footer;
+  input.oninput=()=>{
    if(!selected||editing.saving||editing.owner!==taOwner())return;
    const value=input.value,key=excelEditKey(selected.path,selected.ref);
-   if(value===selected.original)editing.changes.delete(key);else editing.changes.set(key,{path:selected.path,ref:selected.ref,value});
+   if(value===selected.original)editing.changes.delete(key);else editing.changes.set(key,{path:selected.path,ref:selected.ref,value,sheet:selected.sheet,row:selected.row,col:selected.col,rowValues:selected.rowValues});
    selected.td.textContent=value;selected.td.style.whiteSpace='pre-wrap';save.disabled=!editing.changes.size;
-   cellLabel.textContent=selected.ref+' · applied';
+   cellLabel.textContent=selected.sheet+' · '+selected.ref+(value===''?' · empty':'');
   };
-  save.onclick=()=>void excelSaveEditedCopy(editing,f);
+  save.onclick=()=>void excelSaveExisting(editing,f);
  }
  function clearExcelSelection(){
-  if(!editing)return;selected=null;cellLabel.textContent='Select a text cell';input.value='';input.disabled=true;apply.disabled=true;
+  if(!editing)return;selected=null;cellLabel.textContent='Select a text cell';input.value='';input.disabled=true;
  }
  async function draw(index){
   const turn=++generation;clearExcelSelection();info.textContent='Loading worksheet…';stage.replaceChildren();
@@ -179,16 +195,16 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
      const part=path.pathname.slice(1),ref=n.getAttribute('r'),original=formatValue(n,xf),key=excelEditKey(part,ref);
      if(editing.changes.has(key)){td.textContent=editing.changes.get(key).value;td.style.whiteSpace='pre-wrap';}
      td.tabIndex=0;td.style.cursor='pointer';td.title='Edit '+ref;td.setAttribute('aria-label','Edit cell '+ref);
-     const select=()=>{if(editing.saving||editing.owner!==taOwner())return;selected={path:part,ref,original,td};cellLabel.textContent=sheets[index].name+' · '+ref;input.disabled=false;apply.disabled=false;input.value=editing.changes.get(key)?.value??original;input.focus();};
+     const select=()=>{if(editing.saving||editing.owner!==taOwner())return;const sheet=sheets[index].name,rowValues=Array.from({length:sheet==='Weekly Monitoring'?7:sheet==='Pending Issues'?5:maxC},(_,j)=>{const cell=cells.get(ri+':'+(j+1));return cell?formatValue(cell,xfs[Number(cell.getAttribute('s')||0)]):'';});selected={path:part,ref,original,td,sheet,row:ri,col:ci-1,rowValues};cellLabel.textContent=sheet+' · '+ref;input.disabled=false;input.value=editing.changes.get(key)?.value??original;input.focus();};
      td.onclick=select;td.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};
-    }tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell, enter text and apply. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
+    }tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell to edit or clear it. Save below. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
   }catch(e){if(exportSheet)throw e;if(active()&&turn===generation){info.textContent='Preview unavailable';stage.replaceChildren(element('p',e.message,'excel-preview-error'));}}
  }
  if(exportSheet){for(let i=0;i<sheets.length;i++)await draw(i);return;}picker.onchange=()=>void draw(Number(picker.value));picker.value=String(initialSheet);await draw(initialSheet);
 }
 async function wmPreview(){if(nrWorking||busy||$('nrType').value!=='WEEKLY-MONITORING')return;const data=nrData();if(!sites.includes(data.site)||!validDate(data.date)){nrMessage('Select a registered site and a valid date.',true);return;}nrWorking=true;const button=$('wmPreview');button.disabled=true;try{nrMessage('');const monday=wmWeekStart(data.date),view=await browserTransaction('readonly',async store=>{const {data:ledger}=await wmReadLedger(store,data.site),refresh=await wmRefreshSources(store,data.site,ledger,monday,await idbResult(store.getAll()));return {entries:wmRows(ledger,monday,data),skipped:refresh.skipped.length,pendingSnapshot:await wmPendingSnapshot(store,data.site)};});const f=await wmBuildWorkbook({...data,date:monday,entries:view.entries,pendingSnapshot:view.pendingSnapshot});if(view.skipped)nrMessage(view.skipped+' unsupported Daily Report(s) were skipped.',true);await showSavedPreview({name:f.name,handle:{getFile:async()=>f}});}catch(e){nrMessage(e.message,true);}finally{nrWorking=false;button.disabled=false;}}
 
-function closeSavedPreview(){if(excelEditState?.saving)return;if(excelEditState?.changes.size&&!window.confirm('Discard unsaved Excel changes?'))return;excelEditState=null;previewSerial++;releasePdfPreview();$('savedPreview').close();$('savedPreviewHost').replaceChildren();if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
-async function showSavedPreview(r,initialZoom,hideZoomSelect=false,editing=null){excelEditState=editing;releasePdfPreview();const serial=++previewSerial,host=$('savedPreviewHost');$('savedPreviewName').textContent=r.name;$('savedPreviewStatus').textContent='Loading preview…';$('savedZoom').hidden=hideZoomSelect;$('savedZoom').value=defaultDocumentZoom(initialZoom??(fileFormat(r.name)==='Word'&&savedReportType(r)==='DAILY-REPORT'?'0.7':'fit'));$('savedZoomTools').hidden=fileFormat(r.name)!=='Word';resetZoomControls({percent:$('savedZoomPercent'),out:$('savedZoomOut'),in:$('savedZoomIn')});host.replaceChildren();$('savedPreview').showModal();try{const f=await r.handle.getFile();if(serial!==previewSerial)return;if(fileFormat(r.name)==='PDF'){if(!await isPDF(f))throw Error('This is not a valid PDF.');if(serial!==previewSerial)return;await showPdfCanvas(f,host,serial);}else if(fileFormat(r.name)==='Excel'){await showExcelPreview(f,host,serial,null,editing);}else{const inner=element('div',undefined,'doc-render-host');host.append(inner);await renderDocument(f,inner);if(serial!==previewSerial)return;fitDocument(inner,$('savedZoom').value);$('savedPreviewStatus').textContent='Word preview · scroll to see every rendered page. Browser layout may differ from Word.';}}catch(e){if(serial===previewSerial)$('savedPreviewStatus').textContent='Preview unavailable: '+e.message;}}
+function closeSavedPreview(){if(excelEditState?.saving)return;if(excelEditState?.changes.size&&!window.confirm('Discard unsaved Excel changes?'))return;excelEditState?.footer?.remove();excelEditState=null;previewSerial++;releasePdfPreview();$('savedPreview').close();$('savedPreviewHost').replaceChildren();if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
+async function showSavedPreview(r,initialZoom,hideZoomSelect=false,editing=null){excelEditState?.footer?.remove();excelEditState=editing;releasePdfPreview();const serial=++previewSerial,host=$('savedPreviewHost');$('savedPreviewName').textContent=r.name;$('savedPreviewStatus').textContent='Loading preview…';$('savedZoom').hidden=hideZoomSelect;$('savedZoom').value=defaultDocumentZoom(initialZoom??(fileFormat(r.name)==='Word'&&savedReportType(r)==='DAILY-REPORT'?'0.7':'fit'));$('savedZoomTools').hidden=fileFormat(r.name)!=='Word';resetZoomControls({percent:$('savedZoomPercent'),out:$('savedZoomOut'),in:$('savedZoomIn')});host.replaceChildren();$('savedPreview').showModal();try{const f=await r.handle.getFile();if(serial!==previewSerial)return;if(fileFormat(r.name)==='PDF'){if(!await isPDF(f))throw Error('This is not a valid PDF.');if(serial!==previewSerial)return;await showPdfCanvas(f,host,serial);}else if(fileFormat(r.name)==='Excel'){await showExcelPreview(f,host,serial,null,editing);}else{const inner=element('div',undefined,'doc-render-host');host.append(inner);await renderDocument(f,inner);if(serial!==previewSerial)return;fitDocument(inner,$('savedZoom').value);$('savedPreviewStatus').textContent='Word preview · scroll to see every rendered page. Browser layout may differ from Word.';}}catch(e){if(serial===previewSerial)$('savedPreviewStatus').textContent='Preview unavailable: '+e.message;}}
 $('savedPreviewClose').onclick=closeSavedPreview;$('savedPreview').addEventListener('cancel',e=>{e.preventDefault();closeSavedPreview();});$('savedZoom').onchange=()=>{const h=$('savedPreviewHost').querySelector('.doc-render-host');if(h)fitDocument(h,$('savedZoom').value);};window.addEventListener('resize',()=>{if($('wordEditor').open)fitDocument($('editorPreviewHost'),editorZoomValue);const h=$('savedPreviewHost').querySelector('.doc-render-host');if(h&&$('savedPreview').open)fitDocument(h,$('savedZoom').value);});
 

@@ -1814,7 +1814,7 @@ async function showPdfCanvas(f,host,serial){const st={page:1,zoom:Number(default
 function changePdfPreview(kind,value){const st=pdfPreviewState;if(!st?.doc||st.rendering)return;if(kind==='page'){const next=Math.min(st.doc.numPages,Math.max(1,st.page+value));if(next===st.page)return;st.page=next;}else if(kind==='zoom'){st.zoom=Math.min(2,Math.max(.2,Math.round((st.zoom+value)*10)/10));}else st.fit=true;paintPdfPage(st);}
 $('pdfPrev').onclick=()=>changePdfPreview('page',-1);$('pdfNext').onclick=()=>changePdfPreview('page',1);$('pdfOut').onclick=()=>changePdfPreview('zoom',-.1);$('pdfIn').onclick=()=>changePdfPreview('zoom',.1);$('pdfFit').onclick=()=>changePdfPreview('fit');
 
-// Excel text editing is deliberately copy-only: generated weekly workbooks remain linked to their reports.
+// Excel text editing updates the original library record and preserves its previous revision.
 let excelEditState=null;
 const excelEditNS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 function excelEditableCell(n){
@@ -1838,7 +1838,7 @@ async function excelEditedWorkbook(file,changes){
   for(const {ref,value} of items){
    const n=cells.get(ref);if(!excelEditableCell(n))throw Error('Cell '+ref+' cannot be safely edited.');
    if(value.length>32767||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(value))throw Error('Cell '+ref+' contains unsupported text.');
-   n.replaceChildren();n.setAttribute('t','inlineStr');
+   n.replaceChildren();if(value===''){n.removeAttribute('t');continue;}n.setAttribute('t','inlineStr');
    const inline=doc.createElementNS(excelEditNS,'is'),t=doc.createElementNS(excelEditNS,'t');
    t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');t.textContent=value;inline.append(t);n.append(inline);
   }
@@ -1846,25 +1846,41 @@ async function excelEditedWorkbook(file,changes){
  }
  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
-async function excelSaveEditedCopy(st,file){
+async function excelUpdateExisting(store,row,blob,changes){
+ const current=await idbResult(store.getMeta(row.path));
+ if(current?.kind!=='file'||current.id!==row.handle.id||current.modified!==row.handle.modified)throw Error('Workbook changed. Reopen the editor.');
+ const ledger=await wmReadLedger(store,row.site);
+ const linked=Object.values(ledger.data.weeks).filter(w=>w?.file?.id===current.id);
+ const recovered=Object.values(ledger.data.weeks).filter(w=>w?.legacyRecovery?.output?.id===current.id);
+ if(linked.length+recovered.length>1)throw Error('Workbook has ambiguous weekly links.');
+ const week=linked[0]||recovered[0],ref=linked[0]?week.file:recovered[0]?week.legacyRecovery.output:null;
+ if(ref&&(ref.modified!==current.modified||ref.name!==current.name||(ref.path&&ref.path!==current.path)))throw Error('Weekly workbook link changed. Refresh and reopen the editor.');
+ const next=await editorWriteMoved(store,current,current.parent,current.name,blob);
+ if(week){
+  wmRememberExcelEdits(week,changes);
+  ref.modified=next.modified;
+  if(recovered.length&&week.legacyRecovery.source.id===current.id){week.legacyRecovery.source.modified=next.modified;week.legacyRecovery.editedInPlace=true;}
+  await wmSaveLedger(store,row.site,ledger.record,ledger.data);
+ }
+ return next;
+}
+async function excelSaveExisting(st,file){
  if(st.saving||busy||!st.changes.size)return;
  if(st!==excelEditState||st.owner!==taOwner()||!navigator.onLine||window.techOfflineReadOnly?.()){notice('Reconnect with the same account to save your Excel changes.','error');return;}
- st.saving=true;st.save.disabled=true;setBusy(true);let committed=false;
+ st.saving=true;st.save.disabled=true;setBusy(true);let committed=false,archive=[];
  try{
   const blob=await excelEditedWorkbook(file,st.changes);
-  const name=await browserTransaction('readwrite',async store=>{
+  const next=await browserTransaction('readwrite',async store=>{
    if(st.owner!==taOwner())throw Error('Account changed.');
    const current=await idbResult(store.getMeta(st.row.path));
-   if(current?.kind!=='file'||current.id!==st.row.handle.id||current.modified!==st.row.handle.modified)throw Error('Source workbook changed. Reopen the editor.');
-   const occupied=new Set((await idbResult(store.index('parent').getAll(current.parent))).map(x=>x.name.toLowerCase()));
-   const base=stem(current.name).replace(/_EDITED(?:-\d+)?$/i,'')+'_EDITED';let name=base+'.xlsx',i=2;
-   while(occupied.has(name.toLowerCase()))name=base+'-'+i+++'.xlsx';
-   await idbResult(store.add({path:browserPath(current.parent,name),parent:current.parent,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob}));return name;
+   if(current?.kind!=='file'||current.id!==st.row.handle.id||current.modified!==st.row.handle.modified)throw Error('Workbook changed. Reopen the editor.');
+   archive=await taArchiveStage(store,[current],'version');
+   return excelUpdateExisting(store,st.row,blob,st.changes);
   },'fast-report');
   committed=true;st.changes.clear();st.saving=false;
   if(excelEditState===st)closeSavedPreview();
-  await refreshLibrary();notice('Saved '+name+'. The automatic weekly workbook is unchanged.','ok');
- }catch(e){notice((committed?'Excel copy saved, but refresh failed: ':'Could not save Excel copy: ')+e.message,'error');}
+  await taArchiveFinish(archive);await refreshLibrary();notice('Updated '+next.name+'. Previous version retained.','ok');
+ }catch(e){notice((committed?'Excel saved, but refresh failed: ':'Could not save Excel: ')+e.message,'error');}
  finally{st.saving=false;st.save.disabled=!st.changes.size;setBusy(false);renderLibrary();}
 }
 async function editLibraryExcel(r){
@@ -1925,25 +1941,25 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
  const frame=element('div',undefined,'excel-preview-frame'),bar=element('div',undefined,'excel-preview-bar'),picker=element('select'),info=element('span','','muted'),stage=element('div',undefined,'excel-preview-grid');picker.setAttribute('aria-label','Worksheet');sheets.forEach((sheet,i)=>picker.append(new Option(sheet.name,String(i))));const zoom=element('select');zoom.setAttribute('aria-label','Excel preview zoom');zoom.append(new Option('Fit width','fit'));for(let percent=10;percent<=200;percent+=10)zoom.append(new Option(percent+'%',String(percent/100)));zoom.value='fit';function applyExcelZoom(){const t=stage.querySelector('table');if(!t)return;const width=parseFloat(t.style.width)||t.offsetWidth;t.style.zoom=zoom.value==='fit'?String(Math.min(1,Math.max(.01,(stage.clientWidth-24)/width))):zoom.value;}zoom.onchange=applyExcelZoom;bar.append(element('strong','Worksheet'),picker,zoom,info);frame.append(bar,stage);host.replaceChildren(frame);
  let generation=0,selected=null;
  const editor=editing?element('div',undefined,'excel-edit-controls'):null;
- let cellLabel,input,apply;
+ let cellLabel,input;
  if(editing){
   editor.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;max-width:100%;box-sizing:border-box;';
   cellLabel=element('span','Select a text cell','muted');input=element('textarea');input.rows=2;input.maxLength=32767;input.disabled=true;input.setAttribute('aria-label','Selected cell value');input.style.cssText='flex:1 1 180px;min-width:0;max-width:100%;resize:vertical;';
-  apply=element('button','Apply cell');apply.type='button';apply.disabled=true;
-  const save=element('button','Save edited copy');save.type='button';save.disabled=true;editing.save=save;
-  const hint=element('span','Edits are saved as a separate XLSX. The linked weekly workbook stays automatic.','muted');hint.style.flexBasis='100%';
-  editor.append(cellLabel,input,apply,save,hint);frame.insertBefore(editor,stage);
-  apply.onclick=()=>{
+  const footer=element('div',undefined,'excel-edit-footer');footer.style.cssText='display:flex;justify-content:flex-end;align-items:center;flex:0 0 auto;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line,#d4dbe4);box-sizing:border-box;';
+  const save=element('button','Save','primary');save.type='button';save.disabled=true;editing.save=save;
+  const hint=element('span','Clear the input to empty the cell. Save updates this workbook.','muted');hint.style.flexBasis='100%';
+  editor.append(cellLabel,input,hint);frame.insertBefore(editor,stage);footer.append(save);(host.closest('.editor-layout')||frame).append(footer);editing.footer=footer;
+  input.oninput=()=>{
    if(!selected||editing.saving||editing.owner!==taOwner())return;
    const value=input.value,key=excelEditKey(selected.path,selected.ref);
-   if(value===selected.original)editing.changes.delete(key);else editing.changes.set(key,{path:selected.path,ref:selected.ref,value});
+   if(value===selected.original)editing.changes.delete(key);else editing.changes.set(key,{path:selected.path,ref:selected.ref,value,sheet:selected.sheet,row:selected.row,col:selected.col,rowValues:selected.rowValues});
    selected.td.textContent=value;selected.td.style.whiteSpace='pre-wrap';save.disabled=!editing.changes.size;
-   cellLabel.textContent=selected.ref+' · applied';
+   cellLabel.textContent=selected.sheet+' · '+selected.ref+(value===''?' · empty':'');
   };
-  save.onclick=()=>void excelSaveEditedCopy(editing,f);
+  save.onclick=()=>void excelSaveExisting(editing,f);
  }
  function clearExcelSelection(){
-  if(!editing)return;selected=null;cellLabel.textContent='Select a text cell';input.value='';input.disabled=true;apply.disabled=true;
+  if(!editing)return;selected=null;cellLabel.textContent='Select a text cell';input.value='';input.disabled=true;
  }
  async function draw(index){
   const turn=++generation;clearExcelSelection();info.textContent='Loading worksheet…';stage.replaceChildren();
@@ -1964,17 +1980,17 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
      const part=path.pathname.slice(1),ref=n.getAttribute('r'),original=formatValue(n,xf),key=excelEditKey(part,ref);
      if(editing.changes.has(key)){td.textContent=editing.changes.get(key).value;td.style.whiteSpace='pre-wrap';}
      td.tabIndex=0;td.style.cursor='pointer';td.title='Edit '+ref;td.setAttribute('aria-label','Edit cell '+ref);
-     const select=()=>{if(editing.saving||editing.owner!==taOwner())return;selected={path:part,ref,original,td};cellLabel.textContent=sheets[index].name+' · '+ref;input.disabled=false;apply.disabled=false;input.value=editing.changes.get(key)?.value??original;input.focus();};
+     const select=()=>{if(editing.saving||editing.owner!==taOwner())return;const sheet=sheets[index].name,rowValues=Array.from({length:sheet==='Weekly Monitoring'?7:sheet==='Pending Issues'?5:maxC},(_,j)=>{const cell=cells.get(ri+':'+(j+1));return cell?formatValue(cell,xfs[Number(cell.getAttribute('s')||0)]):'';});selected={path:part,ref,original,td,sheet,row:ri,col:ci-1,rowValues};cellLabel.textContent=sheet+' · '+ref;input.disabled=false;input.value=editing.changes.get(key)?.value??original;input.focus();};
      td.onclick=select;td.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};
-    }tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell, enter text and apply. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
+    }tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell to edit or clear it. Save below. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
   }catch(e){if(exportSheet)throw e;if(active()&&turn===generation){info.textContent='Preview unavailable';stage.replaceChildren(element('p',e.message,'excel-preview-error'));}}
  }
  if(exportSheet){for(let i=0;i<sheets.length;i++)await draw(i);return;}picker.onchange=()=>void draw(Number(picker.value));picker.value=String(initialSheet);await draw(initialSheet);
 }
 async function wmPreview(){if(nrWorking||busy||$('nrType').value!=='WEEKLY-MONITORING')return;const data=nrData();if(!sites.includes(data.site)||!validDate(data.date)){nrMessage('Select a registered site and a valid date.',true);return;}nrWorking=true;const button=$('wmPreview');button.disabled=true;try{nrMessage('');const monday=wmWeekStart(data.date),view=await browserTransaction('readonly',async store=>{const {data:ledger}=await wmReadLedger(store,data.site),refresh=await wmRefreshSources(store,data.site,ledger,monday,await idbResult(store.getAll()));return {entries:wmRows(ledger,monday,data),skipped:refresh.skipped.length,pendingSnapshot:await wmPendingSnapshot(store,data.site)};});const f=await wmBuildWorkbook({...data,date:monday,entries:view.entries,pendingSnapshot:view.pendingSnapshot});if(view.skipped)nrMessage(view.skipped+' unsupported Daily Report(s) were skipped.',true);await showSavedPreview({name:f.name,handle:{getFile:async()=>f}});}catch(e){nrMessage(e.message,true);}finally{nrWorking=false;button.disabled=false;}}
 
-function closeSavedPreview(){if(excelEditState?.saving)return;if(excelEditState?.changes.size&&!window.confirm('Discard unsaved Excel changes?'))return;excelEditState=null;previewSerial++;releasePdfPreview();$('savedPreview').close();$('savedPreviewHost').replaceChildren();if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
-async function showSavedPreview(r,initialZoom,hideZoomSelect=false,editing=null){excelEditState=editing;releasePdfPreview();const serial=++previewSerial,host=$('savedPreviewHost');$('savedPreviewName').textContent=r.name;$('savedPreviewStatus').textContent='Loading preview…';$('savedZoom').hidden=hideZoomSelect;$('savedZoom').value=defaultDocumentZoom(initialZoom??(fileFormat(r.name)==='Word'&&savedReportType(r)==='DAILY-REPORT'?'0.7':'fit'));$('savedZoomTools').hidden=fileFormat(r.name)!=='Word';resetZoomControls({percent:$('savedZoomPercent'),out:$('savedZoomOut'),in:$('savedZoomIn')});host.replaceChildren();$('savedPreview').showModal();try{const f=await r.handle.getFile();if(serial!==previewSerial)return;if(fileFormat(r.name)==='PDF'){if(!await isPDF(f))throw Error('This is not a valid PDF.');if(serial!==previewSerial)return;await showPdfCanvas(f,host,serial);}else if(fileFormat(r.name)==='Excel'){await showExcelPreview(f,host,serial,null,editing);}else{const inner=element('div',undefined,'doc-render-host');host.append(inner);await renderDocument(f,inner);if(serial!==previewSerial)return;fitDocument(inner,$('savedZoom').value);$('savedPreviewStatus').textContent='Word preview · scroll to see every rendered page. Browser layout may differ from Word.';}}catch(e){if(serial===previewSerial)$('savedPreviewStatus').textContent='Preview unavailable: '+e.message;}}
+function closeSavedPreview(){if(excelEditState?.saving)return;if(excelEditState?.changes.size&&!window.confirm('Discard unsaved Excel changes?'))return;excelEditState?.footer?.remove();excelEditState=null;previewSerial++;releasePdfPreview();$('savedPreview').close();$('savedPreviewHost').replaceChildren();if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
+async function showSavedPreview(r,initialZoom,hideZoomSelect=false,editing=null){excelEditState?.footer?.remove();excelEditState=editing;releasePdfPreview();const serial=++previewSerial,host=$('savedPreviewHost');$('savedPreviewName').textContent=r.name;$('savedPreviewStatus').textContent='Loading preview…';$('savedZoom').hidden=hideZoomSelect;$('savedZoom').value=defaultDocumentZoom(initialZoom??(fileFormat(r.name)==='Word'&&savedReportType(r)==='DAILY-REPORT'?'0.7':'fit'));$('savedZoomTools').hidden=fileFormat(r.name)!=='Word';resetZoomControls({percent:$('savedZoomPercent'),out:$('savedZoomOut'),in:$('savedZoomIn')});host.replaceChildren();$('savedPreview').showModal();try{const f=await r.handle.getFile();if(serial!==previewSerial)return;if(fileFormat(r.name)==='PDF'){if(!await isPDF(f))throw Error('This is not a valid PDF.');if(serial!==previewSerial)return;await showPdfCanvas(f,host,serial);}else if(fileFormat(r.name)==='Excel'){await showExcelPreview(f,host,serial,null,editing);}else{const inner=element('div',undefined,'doc-render-host');host.append(inner);await renderDocument(f,inner);if(serial!==previewSerial)return;fitDocument(inner,$('savedZoom').value);$('savedPreviewStatus').textContent='Word preview · scroll to see every rendered page. Browser layout may differ from Word.';}}catch(e){if(serial===previewSerial)$('savedPreviewStatus').textContent='Preview unavailable: '+e.message;}}
 $('savedPreviewClose').onclick=closeSavedPreview;$('savedPreview').addEventListener('cancel',e=>{e.preventDefault();closeSavedPreview();});$('savedZoom').onchange=()=>{const h=$('savedPreviewHost').querySelector('.doc-render-host');if(h)fitDocument(h,$('savedZoom').value);};window.addEventListener('resize',()=>{if($('wordEditor').open)fitDocument($('editorPreviewHost'),editorZoomValue);const h=$('savedPreviewHost').querySelector('.doc-render-host');if(h&&$('savedPreview').open)fitDocument(h,$('savedZoom').value);});
 
 
@@ -2308,7 +2324,7 @@ async function saveWeeklyPdfAsExcel(r){
   const linked=!!(week?.file&&replacing&&week.file.id===before.existing.id&&week.file.modified===before.existing.modified&&week.file.name===name);
   if(!await confirmWordAction({title:replacing?'Excel report already exists':'Save as Excel?',name,type:'Weekly Monitoring · '+r.site,message:replacing?'Replace the existing Excel report in TechApp?':'Save an Excel report in the TechApp library?',notes:[linked?'Rebuild from the verified Weekly Monitoring records, not the PDF.':'Select the original XLSX workbook to preserve its formatting and formulas. PDF conversion cannot recover them.','The PDF remains unchanged. Existing files are backed up before replacement.'],accept:replacing?'Replace Excel':'Download',tone:replacing?'warning':'info'}))return;
   let blob;
-  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday),pendingSnapshot:before.pendingSnapshot});}
+  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday),pendingSnapshot:before.pendingSnapshot,excelEdits:week.excelEdits});}
   else{
    if(week?.file&&(!replacing||week.file.id===before.existing.id))throw Error('The linked weekly workbook could not be verified. Existing weekly records protected.');
    const f=await new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept='.xlsx';input.style.display='none';document.body.append(input);const finish=value=>{input.remove();resolve(value);};input.onchange=()=>finish(input.files[0]||null);input.oncancel=()=>finish(null);input.click();});
@@ -2802,6 +2818,34 @@ async function nrApplyPhotoLayout(zip,layout,photos){
 async function nrBuild(data,photos=nrPhotoSnapshot(),naming=null,signature=$('sigInclude').checked?sigCurrent:null){const zip=await nrBuildUnsignedZip(data,{});if(data.type==='TECHNICAL-REPORT')await nrApplyPhotoLayout(zip,photos.layout==='single'?'single':'pair',data.emptyReport?{}:photos);if(data.type==='TECHNICAL-REPORT'&&!data.emptyReport&&(String(data.remarks??'').trim()||String(data.recommendation??'').trim()))await upFormatRemarksRecommendation(zip,{remarks:data.remarks,recommendation:data.recommendation},false);await nrApplySavedSignature(zip,signature);if(naming)await applyReportNamingToZip(zip,naming);if(data.type==='DAILY-REPORT'&&data.emptyReport===true)await applyReportNamingToZip(zip,true,TA_DAILY_NO_ISSUE_PROP);if(data.equipmentCategory)await applyReportNamingToZip(zip,String(data.equipmentCategory),'TechAppEquipmentCategoryV1');const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return new File([blob],data.type==='DAILY-REPORT'?'Daily Report.docx':'Technical Report.docx',{type:DOCX_MIME});}
 async function nrPreview(){if(nrDetailsBusy){nrMessage('AI draft is still generating. Review it before saving.',true);return;}if(sigBusy){nrMessage('Signature is still loading. Try again.',true);return;}if(nrWorking||busy||(!nrEmptyReportEnabled()&&(!nrRequireMode()||!nrRequireTechnicalNaming())))return;nrWorking=true;try{const f=await nrBuild(nrData());await showSavedPreview({name:f.name,handle:{getFile:async()=>f}},'0.7',true);}catch(e){nrMessage(e.message,true);}finally{nrWorking=false;}}
 const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1,WM_DAILY_READER_VERSION=4;
+// Store edits against the exact source row, never blindly against a row number that may shift.
+function wmRememberExcelEdits(week,changes){
+ const sheets=week.excelEdits||(week.excelEdits={}),groups=new Map();
+ for(const c of changes.values()){
+  const width=c.sheet==='Weekly Monitoring'?7:c.sheet==='Pending Issues'?5:0;
+  if(!width||!Array.isArray(c.rowValues)||c.rowValues.length!==width||c.col<0||c.col>=width||!Number.isInteger(c.row)||c.row<7)continue;
+  const key=c.sheet+'\n'+c.row;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);
+ }
+ for(const list of groups.values()){
+  const first=list[0],arr=sheets[first.sheet]||(sheets[first.sheet]=[]),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const matches=arr.filter(x=>same(x.after,first.rowValues)),existing=matches.length===1?matches[0]:matches.find(x=>x.row===first.row);
+  const before=existing?existing.before.slice():first.rowValues.slice(),after=first.rowValues.slice();
+  for(const c of list)after[c.col]=c.value;
+  if(existing)arr.splice(arr.indexOf(existing),1);
+  if(!same(before,after))arr.push({row:first.row,before,after});
+ }
+}
+function wmApplyExcelRowEdits(rows,edits,sheet){
+ const patches=edits?.[sheet];if(!Array.isArray(patches)||!patches.length)return rows;
+ const indexed=new Map();rows.forEach((r,i)=>{const key=JSON.stringify(r);if(!indexed.has(key))indexed.set(key,[]);indexed.get(key).push(i);});
+ const result=rows.slice(),claimed=new Set();
+ for(const patch of patches){
+  const indices=indexed.get(JSON.stringify(patch.before));
+  if(indices?.length!==1||claimed.has(indices[0])||!Array.isArray(patch.after)||patch.after.length!==rows[indices[0]].length)continue;
+  const i=indices[0];claimed.add(i);result[i]=patch.after.slice();
+ }
+ return result;
+}
 async function wmPendingSnapshot(store,site,records){
  const owner=taOwner(),valid=()=>owner&&owner===taOwner();if(!valid())throw Error('Account changed while reading Pending Issues.');
  const source=records||await idbResult(store.getAll()),rows=[];
@@ -2823,14 +2867,15 @@ async function wmPendingSnapshot(store,site,records){
 async function wmAttachPendingSheet(zip,data){
  const prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const esc=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const cell=(ref,value,style=4)=>'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+ const cell=(ref,value,style=4)=>String(value??'')===''?'<c r="'+ref+'" s="'+style+'"/>':'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
  const snapshot=data.pendingSnapshot||{rows:[],unreadable:0,asOf:localDate()},entries=snapshot.rows,cols=['A','B','C','D','E'],widths=[14,28,52,48,16],end=Math.max(7,entries.length+6);
  const workbook=zip.file('xl/workbook.xml'),rels=zip.file('xl/_rels/workbook.xml.rels'),types=zip.file('[Content_Types].xml');
  if(!workbook||!rels||!types||!zip.file('xl/styles.xml'))throw Error('Weekly workbook structure unavailable.');
  const w=await workbook.async('string'),r=await rels.async('string'),t=await types.async('string');
  if(zip.file('xl/worksheets/sheet2.xml')||/<sheet\b[^>]*name="Pending Issues"/i.test(w))throw Error('Existing additional worksheets were preserved.');
  if(!w.includes('<sheet name="Weekly Monitoring" sheetId="1" r:id="rId1"/>')||!w.includes('</sheets>')||r.includes('Id="rId3"')||!r.includes('</Relationships>')||!t.includes('</Types>'))throw Error('Unrecognized Weekly Monitoring workbook. Existing file preserved.');
- const body=entries.length?entries.map((e,i)=>{const n=i+7,values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.details,e.remarks,e.status],height=Math.min(409,Math.max(18,15*Math.max(...values.map((v,j)=>String(v??'').split(/\r?\n/).reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/Math.max(10,widths[j]-4))),0)))+3));return '<row r="'+n+'" ht="'+height+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:6)).join('')+'</row>';}).join(''):'<row r="7">'+cell('A7',snapshot.unreadable?'No verified pending issues found. Review unreadable reports.':'No pending issues.',4)+'</row>';
+ const pendingValues=wmApplyExcelRowEdits(entries.map(e=>[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.details,e.remarks,e.status].map(v=>String(v??''))),data.excelEdits,'Pending Issues');
+ const body=entries.length?pendingValues.map((values,i)=>{const n=i+7,height=Math.min(409,Math.max(18,15*Math.max(...values.map((v,j)=>String(v??'').split(/\r?\n/).reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/Math.max(10,widths[j]-4))),0)))+3));return '<row r="'+n+'" ht="'+height+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:6)).join('')+'</row>';}).join(''):'<row r="7">'+cell('A7',snapshot.unreadable?'No verified pending issues found. Review unreadable reports.':'No pending issues.',4)+'</row>';
  const note=snapshot.unreadable?snapshot.unreadable+' report(s) could not be read; pending list may be incomplete.':'';
  zip.file('xl/worksheets/sheet2.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:E'+end+'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||data.site||''),1)+'</row><row r="3">'+cell('A3','Outstanding as of '+snapshot.asOf+' · '+entries.length+' pending issue(s)',4)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','PENDING ISSUES',2)+'</row><row r="5">'+cell('A5',note,4)+'</row><row r="6">'+['DATE','LOCATION','DETAILS','REMARKS','STATUS'].map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+body+'</sheetData><autoFilter ref="A6:E'+end+'"/><mergeCells count="5"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/><mergeCell ref="A3:E3"/><mergeCell ref="A4:E4"/><mergeCell ref="A5:E5"/></mergeCells><pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
  zip.file('xl/workbook.xml',w.replace('</sheets>','<sheet name="Pending Issues" sheetId="2" r:id="rId3"/></sheets>'));
@@ -2843,7 +2888,7 @@ async function wmBuildWorkbook(data){
  const esc=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
  const prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  const ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', pkg='http://schemas.openxmlformats.org/package/2006/relationships';
- const cell=(ref,value,style=4)=>'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+ const cell=(ref,value,style=4)=>String(value??'')===''?'<c r="'+ref+'" s="'+style+'"/>':'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
  const headings=['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'], entries=Array.isArray(data.entries)?data.entries:(wmHasEntry(data)?[data]:[]), cols=['A','B','C','D','E','F','G'], widths=[9.85546875,30,25.7109375,39.5703125,30.140625,20.42578125,46.28515625];
  const rowHeight=values=>Math.min(409,Math.max(15,15*Math.max(...values.map((v,i)=>String(v??'').split(/\r?\n/).reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/Math.max(10,widths[i]-4))),0)))+3));
  const zip=new JSZip();
@@ -2852,7 +2897,7 @@ async function wmBuildWorkbook(data){
  zip.file('xl/workbook.xml',prolog+'<workbook xmlns="'+ss+'" xmlns:r="'+rel+'"><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Weekly Monitoring" sheetId="1" r:id="rId1"/></sheets></workbook>');
  zip.file('xl/_rels/workbook.xml.rels',prolog+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+rel+'/styles" Target="styles.xml"/></Relationships>');
  zip.file('xl/styles.xml',prolog+'<styleSheet xmlns="'+ss+'"><fonts count="4"><font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FF000000"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF000000"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
- const rowCount=Math.max(25,entries.length),bodyRows=Array.from({length:rowCount},(_,i)=>{const n=i+7,e=entries[i];if(!e)return '<row r="'+n+'">'+cols.map((c,j)=>'<c r="'+c+n+'" s="'+(j===0?5:j===1?6:0)+'"/>').join('')+'</row>';const values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.concern,wmDetailsSentence(e),e.finding,e.remarks,e.recommendation];return '<row r="'+n+'" ht="'+rowHeight(values)+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:j===1?6:4)).join('')+'</row>';}).join('');
+ const rowCount=Math.max(25,entries.length),mainValues=wmApplyExcelRowEdits(entries.map(e=>[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.concern,wmDetailsSentence(e),e.finding,e.remarks,e.recommendation].map(v=>String(v??''))),data.excelEdits,'Weekly Monitoring'),bodyRows=Array.from({length:rowCount},(_,i)=>{const n=i+7,values=mainValues[i];if(!values)return '<row r="'+n+'">'+cols.map((c,j)=>'<c r="'+c+n+'" s="'+(j===0?5:j===1?6:0)+'"/>').join('')+'</row>';return '<row r="'+n+'" ht="'+rowHeight(values)+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:j===1?6:4)).join('')+'</row>';}).join('');
  zip.file('xl/worksheets/sheet1.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:G'+(rowCount+6)+'"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="8.7109375" defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||''),1)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','MONITORING REPORT',2)+'</row><row r="6">'+headings.map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+bodyRows+'</sheetData><mergeCells count="1"><mergeCell ref="A4:G4"/></mergeCells><pageMargins left="0.6993055556" right="0.6993055556" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
  await wmAttachPendingSheet(zip,data);
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:MIME});
@@ -3074,15 +3119,15 @@ async function wmSyncPendingWorkbooks(store,site,ledger,snapshot=null,skip=new S
    if(!current||seen.has(current.path))continue;
    seen.add(current.path);snapshot??=await wmPendingSnapshot(store,site);
    const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Workbook contents unavailable');
-   const result=await wmUpgradeLegacyWorkbook(full.blob,{...q,pendingSnapshot:snapshot},true);
+   const result=await wmUpgradeLegacyWorkbook(full.blob,{...q,pendingSnapshot:snapshot,excelEdits:w.excelEdits},true);
    if(result.existing&&!result.changed)continue;
    if(!recovery){await wmWriteNamedWeek(store,parent,w,current,current.name,result.blob);w.pendingSheetVersion=WM_PENDING_VERSION;}
    else{
     const sourcePath=recovery.source.path||parent+'/'+recovery.source.name;
     let output;
-    if(sourcePath===current.path){const folder=current.parent,name=await wmTargetName(store,folder,reportBase(q),null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
+    if(sourcePath===current.path&&!recovery.editedInPlace){const folder=current.parent,name=await wmTargetName(store,folder,reportBase(q),null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
     else{output={path:current.path,parent:current.parent,name:current.name,kind:'file',id:current.id,modified:Math.max(Date.now(),current.modified+1),blob:result.blob};await idbResult(store.put(output));}
-    recovery.output={path:output.path,name:output.name,id:output.id,modified:output.modified};
+    recovery.output={path:output.path,name:output.name,id:output.id,modified:output.modified};if(recovery.editedInPlace&&sourcePath===output.path)recovery.source={...recovery.output};
    }
    updated++;
   }catch(e){failed.push(m+': '+e.message);}
@@ -3123,7 +3168,7 @@ async function wmMigrateSiteNames(site){
      skipped.push(m+': '+reason);continue;
     }
     if(w.recoveryState){delete w.recoveryState;referenceChanges++;}
-    let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
+    let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot,excelEdits:w.excelEdits});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot,excelEdits:w.excelEdits});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
     const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}if(generate||upgrade){w.pendingSheetVersion=WM_PENDING_VERSION;upgraded++;}
    }
    let liveUpdated=0;
@@ -3143,7 +3188,7 @@ async function wmMigrateSiteNames(site){
 }
 
 async function wmSaveWeek(store,site,ledger,monday,pendingSnapshot=null){
- if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday),pendingSnapshot:pendingSnapshot||await wmPendingSnapshot(store,site)};
+ if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday),pendingSnapshot:pendingSnapshot||await wmPendingSnapshot(store,site),excelEdits:week.excelEdits};
  const parts=pathFor(data);let parent='';for(const name of parts){const path=browserPath(parent,name),current=await idbResult(store.getMeta(path));if(!current)await idbResult(store.add({path,parent,name,kind:'directory',id:browserEntryId(),modified:Date.now()}));else if(current.kind!=='directory')throw Error('Weekly report folder conflicts with a file.');parent=path;}
  const current=await wmTrustedFile(store,parent,week),name=await wmTargetName(store,parent,reportBase(data),current),blob=await wmBuildWorkbook(data);
  const savedName=await wmWriteNamedWeek(store,parent,week,current,name,blob);week.detailsVersion=WM_DETAILS_VERSION;week.pendingSheetVersion=WM_PENDING_VERSION;return savedName;

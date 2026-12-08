@@ -1,4 +1,32 @@
 const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1,WM_DAILY_READER_VERSION=4;
+// Store edits against the exact source row, never blindly against a row number that may shift.
+function wmRememberExcelEdits(week,changes){
+ const sheets=week.excelEdits||(week.excelEdits={}),groups=new Map();
+ for(const c of changes.values()){
+  const width=c.sheet==='Weekly Monitoring'?7:c.sheet==='Pending Issues'?5:0;
+  if(!width||!Array.isArray(c.rowValues)||c.rowValues.length!==width||c.col<0||c.col>=width||!Number.isInteger(c.row)||c.row<7)continue;
+  const key=c.sheet+'\n'+c.row;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);
+ }
+ for(const list of groups.values()){
+  const first=list[0],arr=sheets[first.sheet]||(sheets[first.sheet]=[]),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const matches=arr.filter(x=>same(x.after,first.rowValues)),existing=matches.length===1?matches[0]:matches.find(x=>x.row===first.row);
+  const before=existing?existing.before.slice():first.rowValues.slice(),after=first.rowValues.slice();
+  for(const c of list)after[c.col]=c.value;
+  if(existing)arr.splice(arr.indexOf(existing),1);
+  if(!same(before,after))arr.push({row:first.row,before,after});
+ }
+}
+function wmApplyExcelRowEdits(rows,edits,sheet){
+ const patches=edits?.[sheet];if(!Array.isArray(patches)||!patches.length)return rows;
+ const indexed=new Map();rows.forEach((r,i)=>{const key=JSON.stringify(r);if(!indexed.has(key))indexed.set(key,[]);indexed.get(key).push(i);});
+ const result=rows.slice(),claimed=new Set();
+ for(const patch of patches){
+  const indices=indexed.get(JSON.stringify(patch.before));
+  if(indices?.length!==1||claimed.has(indices[0])||!Array.isArray(patch.after)||patch.after.length!==rows[indices[0]].length)continue;
+  const i=indices[0];claimed.add(i);result[i]=patch.after.slice();
+ }
+ return result;
+}
 async function wmPendingSnapshot(store,site,records){
  const owner=taOwner(),valid=()=>owner&&owner===taOwner();if(!valid())throw Error('Account changed while reading Pending Issues.');
  const source=records||await idbResult(store.getAll()),rows=[];
@@ -20,14 +48,15 @@ async function wmPendingSnapshot(store,site,records){
 async function wmAttachPendingSheet(zip,data){
  const prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const esc=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const cell=(ref,value,style=4)=>'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+ const cell=(ref,value,style=4)=>String(value??'')===''?'<c r="'+ref+'" s="'+style+'"/>':'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
  const snapshot=data.pendingSnapshot||{rows:[],unreadable:0,asOf:localDate()},entries=snapshot.rows,cols=['A','B','C','D','E'],widths=[14,28,52,48,16],end=Math.max(7,entries.length+6);
  const workbook=zip.file('xl/workbook.xml'),rels=zip.file('xl/_rels/workbook.xml.rels'),types=zip.file('[Content_Types].xml');
  if(!workbook||!rels||!types||!zip.file('xl/styles.xml'))throw Error('Weekly workbook structure unavailable.');
  const w=await workbook.async('string'),r=await rels.async('string'),t=await types.async('string');
  if(zip.file('xl/worksheets/sheet2.xml')||/<sheet\b[^>]*name="Pending Issues"/i.test(w))throw Error('Existing additional worksheets were preserved.');
  if(!w.includes('<sheet name="Weekly Monitoring" sheetId="1" r:id="rId1"/>')||!w.includes('</sheets>')||r.includes('Id="rId3"')||!r.includes('</Relationships>')||!t.includes('</Types>'))throw Error('Unrecognized Weekly Monitoring workbook. Existing file preserved.');
- const body=entries.length?entries.map((e,i)=>{const n=i+7,values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.details,e.remarks,e.status],height=Math.min(409,Math.max(18,15*Math.max(...values.map((v,j)=>String(v??'').split(/\r?\n/).reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/Math.max(10,widths[j]-4))),0)))+3));return '<row r="'+n+'" ht="'+height+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:6)).join('')+'</row>';}).join(''):'<row r="7">'+cell('A7',snapshot.unreadable?'No verified pending issues found. Review unreadable reports.':'No pending issues.',4)+'</row>';
+ const pendingValues=wmApplyExcelRowEdits(entries.map(e=>[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.details,e.remarks,e.status].map(v=>String(v??''))),data.excelEdits,'Pending Issues');
+ const body=entries.length?pendingValues.map((values,i)=>{const n=i+7,height=Math.min(409,Math.max(18,15*Math.max(...values.map((v,j)=>String(v??'').split(/\r?\n/).reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/Math.max(10,widths[j]-4))),0)))+3));return '<row r="'+n+'" ht="'+height+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:6)).join('')+'</row>';}).join(''):'<row r="7">'+cell('A7',snapshot.unreadable?'No verified pending issues found. Review unreadable reports.':'No pending issues.',4)+'</row>';
  const note=snapshot.unreadable?snapshot.unreadable+' report(s) could not be read; pending list may be incomplete.':'';
  zip.file('xl/worksheets/sheet2.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:E'+end+'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||data.site||''),1)+'</row><row r="3">'+cell('A3','Outstanding as of '+snapshot.asOf+' · '+entries.length+' pending issue(s)',4)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','PENDING ISSUES',2)+'</row><row r="5">'+cell('A5',note,4)+'</row><row r="6">'+['DATE','LOCATION','DETAILS','REMARKS','STATUS'].map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+body+'</sheetData><autoFilter ref="A6:E'+end+'"/><mergeCells count="5"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/><mergeCell ref="A3:E3"/><mergeCell ref="A4:E4"/><mergeCell ref="A5:E5"/></mergeCells><pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
  zip.file('xl/workbook.xml',w.replace('</sheets>','<sheet name="Pending Issues" sheetId="2" r:id="rId3"/></sheets>'));
@@ -40,7 +69,7 @@ async function wmBuildWorkbook(data){
  const esc=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
  const prolog='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  const ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', pkg='http://schemas.openxmlformats.org/package/2006/relationships';
- const cell=(ref,value,style=4)=>'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+ const cell=(ref,value,style=4)=>String(value??'')===''?'<c r="'+ref+'" s="'+style+'"/>':'<c r="'+ref+'" s="'+style+'" t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
  const headings=['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'], entries=Array.isArray(data.entries)?data.entries:(wmHasEntry(data)?[data]:[]), cols=['A','B','C','D','E','F','G'], widths=[9.85546875,30,25.7109375,39.5703125,30.140625,20.42578125,46.28515625];
  const rowHeight=values=>Math.min(409,Math.max(15,15*Math.max(...values.map((v,i)=>String(v??'').split(/\r?\n/).reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/Math.max(10,widths[i]-4))),0)))+3));
  const zip=new JSZip();
@@ -49,7 +78,7 @@ async function wmBuildWorkbook(data){
  zip.file('xl/workbook.xml',prolog+'<workbook xmlns="'+ss+'" xmlns:r="'+rel+'"><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Weekly Monitoring" sheetId="1" r:id="rId1"/></sheets></workbook>');
  zip.file('xl/_rels/workbook.xml.rels',prolog+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+rel+'/styles" Target="styles.xml"/></Relationships>');
  zip.file('xl/styles.xml',prolog+'<styleSheet xmlns="'+ss+'"><fonts count="4"><font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FF000000"/><name val="Calibri"/></font><font><sz val="9"/><color rgb="FF000000"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
- const rowCount=Math.max(25,entries.length),bodyRows=Array.from({length:rowCount},(_,i)=>{const n=i+7,e=entries[i];if(!e)return '<row r="'+n+'">'+cols.map((c,j)=>'<c r="'+c+n+'" s="'+(j===0?5:j===1?6:0)+'"/>').join('')+'</row>';const values=[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.concern,wmDetailsSentence(e),e.finding,e.remarks,e.recommendation];return '<row r="'+n+'" ht="'+rowHeight(values)+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:j===1?6:4)).join('')+'</row>';}).join('');
+ const rowCount=Math.max(25,entries.length),mainValues=wmApplyExcelRowEdits(entries.map(e=>[validDate(e.date)?e.date.slice(5)+'-'+e.date.slice(0,4):'',e.location,e.concern,wmDetailsSentence(e),e.finding,e.remarks,e.recommendation].map(v=>String(v??''))),data.excelEdits,'Weekly Monitoring'),bodyRows=Array.from({length:rowCount},(_,i)=>{const n=i+7,values=mainValues[i];if(!values)return '<row r="'+n+'">'+cols.map((c,j)=>'<c r="'+c+n+'" s="'+(j===0?5:j===1?6:0)+'"/>').join('')+'</row>';return '<row r="'+n+'" ht="'+rowHeight(values)+'" customHeight="1">'+values.map((v,j)=>cell(cols[j]+n,v,j===0?5:j===1?6:4)).join('')+'</row>';}).join('');
  zip.file('xl/worksheets/sheet1.xml',prolog+'<worksheet xmlns="'+ss+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:G'+(rowCount+6)+'"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="8.7109375" defaultRowHeight="15"/><cols>'+widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>').join('')+'</cols><sheetData><row r="1">'+cell('A1','COMPANY NAME: '+(data.company||''),1)+'</row><row r="2">'+cell('A2','BRANCH: '+(data.branch||''),1)+'</row><row r="4" ht="21" customHeight="1">'+cell('A4','MONITORING REPORT',2)+'</row><row r="6">'+headings.map((h,i)=>cell(cols[i]+'6',h,3)).join('')+'</row>'+bodyRows+'</sheetData><mergeCells count="1"><mergeCell ref="A4:G4"/></mergeCells><pageMargins left="0.6993055556" right="0.6993055556" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>');
  await wmAttachPendingSheet(zip,data);
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:MIME});
@@ -271,15 +300,15 @@ async function wmSyncPendingWorkbooks(store,site,ledger,snapshot=null,skip=new S
    if(!current||seen.has(current.path))continue;
    seen.add(current.path);snapshot??=await wmPendingSnapshot(store,site);
    const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Workbook contents unavailable');
-   const result=await wmUpgradeLegacyWorkbook(full.blob,{...q,pendingSnapshot:snapshot},true);
+   const result=await wmUpgradeLegacyWorkbook(full.blob,{...q,pendingSnapshot:snapshot,excelEdits:w.excelEdits},true);
    if(result.existing&&!result.changed)continue;
    if(!recovery){await wmWriteNamedWeek(store,parent,w,current,current.name,result.blob);w.pendingSheetVersion=WM_PENDING_VERSION;}
    else{
     const sourcePath=recovery.source.path||parent+'/'+recovery.source.name;
     let output;
-    if(sourcePath===current.path){const folder=current.parent,name=await wmTargetName(store,folder,reportBase(q),null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
+    if(sourcePath===current.path&&!recovery.editedInPlace){const folder=current.parent,name=await wmTargetName(store,folder,reportBase(q),null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
     else{output={path:current.path,parent:current.parent,name:current.name,kind:'file',id:current.id,modified:Math.max(Date.now(),current.modified+1),blob:result.blob};await idbResult(store.put(output));}
-    recovery.output={path:output.path,name:output.name,id:output.id,modified:output.modified};
+    recovery.output={path:output.path,name:output.name,id:output.id,modified:output.modified};if(recovery.editedInPlace&&sourcePath===output.path)recovery.source={...recovery.output};
    }
    updated++;
   }catch(e){failed.push(m+': '+e.message);}
@@ -320,7 +349,7 @@ async function wmMigrateSiteNames(site){
      skipped.push(m+': '+reason);continue;
     }
     if(w.recoveryState){delete w.recoveryState;referenceChanges++;}
-    let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
+    let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot,excelEdits:w.excelEdits});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot,excelEdits:w.excelEdits});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
     const name=await wmTargetName(store,parent,base,current);await wmWriteNamedWeek(store,parent,w,current,name,blob);if(rename)renamed++;if(generate){w.detailsVersion=WM_DETAILS_VERSION;generated++;}if(generate||upgrade){w.pendingSheetVersion=WM_PENDING_VERSION;upgraded++;}
    }
    let liveUpdated=0;
@@ -340,7 +369,7 @@ async function wmMigrateSiteNames(site){
 }
 
 async function wmSaveWeek(store,site,ledger,monday,pendingSnapshot=null){
- if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday),pendingSnapshot:pendingSnapshot||await wmPendingSnapshot(store,site)};
+ if(!validDate(monday))return null;const week=wmWeek(ledger,monday),profile=profileFor(site),data={...profile,site,date:monday,type:'WEEKLY-MONITORING',entries:wmRows(ledger,monday),pendingSnapshot:pendingSnapshot||await wmPendingSnapshot(store,site),excelEdits:week.excelEdits};
  const parts=pathFor(data);let parent='';for(const name of parts){const path=browserPath(parent,name),current=await idbResult(store.getMeta(path));if(!current)await idbResult(store.add({path,parent,name,kind:'directory',id:browserEntryId(),modified:Date.now()}));else if(current.kind!=='directory')throw Error('Weekly report folder conflicts with a file.');parent=path;}
  const current=await wmTrustedFile(store,parent,week),name=await wmTargetName(store,parent,reportBase(data),current),blob=await wmBuildWorkbook(data);
  const savedName=await wmWriteNamedWeek(store,parent,week,current,name,blob);week.detailsVersion=WM_DETAILS_VERSION;week.pendingSheetVersion=WM_PENDING_VERSION;return savedName;

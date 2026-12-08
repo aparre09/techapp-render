@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.96');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.97');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -98,6 +98,23 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(excelEdit,{main:'Edited <&> detail',pending:'Follow up',original:'Open',sameStyles:true,sameWorkbook:true});
         console.log('PASS: '+name+' Excel editing preserves both worksheets, styles and original bytes.');
+        const excelInPlace=await page.evaluate(async()=>{
+          const site='MCIA',date='2026-12-07',parent=pathFor({site,date,type:'WEEKLY-MONITORING'}).join('/'),name=reportBase({site,date,type:'WEEKLY-MONITORING'})+'.xlsx',path=parent+'/'+name;
+          const data={site,date,company:'Test',branch:'Test',entries:[{date,location:'Gate',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}],pendingSnapshot:{rows:[{date,location:'Gate',details:'Fault',remarks:'Open',status:'Pending'}],unreadable:0,asOf:date}};
+          const file=await wmBuildWorkbook(data),zip=await JSZip.loadAsync(await file.arrayBuffer()),main='xl/worksheets/sheet1.xml',pending='xl/worksheets/sheet2.xml';
+          const getCells=async(z,p,r)=>{const d=new DOMParser().parseFromString(await z.file(p).async('string'),'application/xml');return [...d.getElementsByTagNameNS('*','c')].filter(c=>c.getAttribute('r')?.match(new RegExp('^[A-Z]+'+r+'$')));};
+          const base=(await getCells(zip,main,7)).map(c=>c.textContent),basePending=(await getCells(zip,pending,7)).map(c=>c.textContent);
+          const changes=new Map([['one',{path:main,ref:'D7',value:'',sheet:'Weekly Monitoring',row:7,col:3,rowValues:base}],['two',{path:pending,ref:'D7',value:'Updated',sheet:'Pending Issues',row:7,col:3,rowValues:basePending}]]);
+          const blob=await excelEditedWorkbook(file,changes),edited=await JSZip.loadAsync(await blob.arrayBuffer()),cleared=(await getCells(edited,main,7))[3];
+          const current={path,parent,name,kind:'file',id:'same-id',modified:2,blob:file},ledgerPath=site+'/'+WM_LEDGER,ledger={version:1,sources:{},weeks:{[date]:{manual:[],file:{id:current.id,name,modified:2}}}},ledgerRec={path:ledgerPath,parent:site,name:WM_LEDGER,kind:'file',id:'ledger',modified:1,blob:new Blob([JSON.stringify(ledger)])},map=new Map([[path,current],[ledgerPath,ledgerRec]]);
+          const req=result=>{const r={};queueMicrotask(()=>{r.result=result;r.onsuccess?.();});return r;},store={getMeta:k=>req(map.get(k)),get:k=>req(map.get(k)),put:v=>{map.set(v.path,v);return req(v);},add:()=>{throw Error('Unexpected new file');}};
+          const next=await excelUpdateExisting(store,{path,site,handle:{id:current.id,modified:2}},blob,changes),saved=await wmReadLedger(store,site),edits=saved.data.weeks[date].excelEdits;
+          const rebuilt=await wmBuildWorkbook({...data,excelEdits:edits}),rebuiltZip=await JSZip.loadAsync(await rebuilt.arrayBuffer()),clearedAgain=(await getCells(rebuiltZip,main,7))[3],pendingAgain=(await getCells(rebuiltZip,pending,7))[3];
+          let stale=false;try{await excelUpdateExisting(store,{path,site,handle:{id:current.id,modified:2}},blob,changes);}catch{stale=true;}
+          return {sameId:next.id===current.id,samePath:next.path===path,count:map.size,linked:saved.data.weeks[date].file.modified===next.modified,empty:!cleared.hasAttribute('t')&&!cleared.children.length,rebuiltEmpty:!clearedAgain.children.length,pending:pendingAgain.textContent,stale};
+        });
+        assert.deepEqual(excelInPlace,{sameId:true,samePath:true,count:2,linked:true,empty:true,rebuiltEmpty:true,pending:'Updated',stale:true});
+        console.log('PASS: '+name+' in-place Excel save, true blank cell, retained weekly edits, unchanged file count and stale-write protection.');
         const recovery=await page.evaluate(async()=>{
           const site='MCIA',monday='2026-12-07',q={site,date:monday,type:'WEEKLY-MONITORING'},parent=pathFor(q).join('/'),name=reportBase(q)+'.xlsx',original={path:parent+'/'+name,parent,name,kind:'file',id:'original',modified:2,blob:new Blob(['original content'])},map=new Map([[original.path,original]]);
           const req=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;};

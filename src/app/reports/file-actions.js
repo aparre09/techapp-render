@@ -328,7 +328,7 @@ async function saveWeeklyPdfAsExcel(r){
   const linked=!!(week?.file&&replacing&&week.file.id===before.existing.id&&week.file.modified===before.existing.modified&&week.file.name===name);
   if(!await confirmWordAction({title:replacing?'Excel report already exists':'Save as Excel?',name,type:'Weekly Monitoring · '+r.site,message:replacing?'Replace the existing Excel report in TechApp?':'Save an Excel report in the TechApp library?',notes:[linked?'Rebuild from the verified Weekly Monitoring records, not the PDF.':'Select the original XLSX workbook to preserve its formatting and formulas. PDF conversion cannot recover them.','The PDF remains unchanged. Existing files are backed up before replacement.'],accept:replacing?'Replace Excel':'Download',tone:replacing?'warning':'info'}))return;
   let blob;
-  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday),pendingSnapshot:before.pendingSnapshot});}
+  if(linked){blob=await wmBuildWorkbook({...profileFor(r.site),site:r.site,date:monday,entries:wmRows(before.ledger.data,monday),pendingSnapshot:before.pendingSnapshot,excelEdits:week.excelEdits});}
   else{
    if(week?.file&&(!replacing||week.file.id===before.existing.id))throw Error('The linked weekly workbook could not be verified. Existing weekly records protected.');
    const f=await new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept='.xlsx';input.style.display='none';document.body.append(input);const finish=value=>{input.remove();resolve(value);};input.onchange=()=>finish(input.files[0]||null);input.oncancel=()=>finish(null);input.click();});
