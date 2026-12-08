@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.14');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.15');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1114,6 +1114,20 @@ const server=http.createServer((req,res)=>{
         });
         assert.equal(fixedWarrantyDates.start,'2026-04-17');assert.equal(fixedWarrantyDates.expiry,'2027-04-17');assert.equal(fixedWarrantyDates.service,'2026-12-08');assert.ok(fixedWarrantyDates.unchanged&&fixedWarrantyDates.rejectStart&&fixedWarrantyDates.rejectExpiry&&fixedWarrantyDates.rejectMissing);
         console.log('PASS: '+name+' warranty start and expiry are protected from troubleshooting service dates.');
+        const modeRepair=await page.evaluate(async()=>{
+          const q={type:'TECHNICAL-REPORT',mode:'INSTALLATION',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'TEST INSTALLATION',action:'Installed and tested',status:'Resolved',subjectNaming:true};
+          const original=await nrBuild(q,{},null,null),zip=await JSZip.loadAsync(await original.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),groups=fieldGroups(xml).groups;
+          for(const g of groups){g.input=element('input');g.input.value=String(g.original||'').slice((g.prefix||'').length).trim();g.row=element('div');}
+          const section=element('section');for(const g of groups)section.append(g.row);
+          const state={q:{savedRow:{name:'TR-2026-12-08-MCIA-T2-TEST.docx',site:'MCIA',category:'TECHNICAL-REPORT'}},parts:[{groups,xml,section}],photoURLs:[],original};
+          const subject=groups.find(g=>g.field==='Subject').input,location=groups.find(g=>g.field==='Location').input;
+          state.naming={values:{subjectNaming:true,subject:subject.value,location:location.value},original:namingData({subjectNaming:true,subject:subject.value,location:location.value}),initialSubject:subject.value,initialLocation:location.value,controls:{subject,location},section:element('section'),preview:element('div')};
+          const before=taRecordedTechnicalMode(await readReportNaming(zip),xml),oldPreview=savedNamingPreview,oldFilter=filterEditor,oldCount=updateEditorCount;
+          try{savedNamingPreview=()=>{};filterEditor=()=>{};updateEditorCount=()=>{};await attachTechnicalEditor(state,zip);const changed=savedNamingChanged(state),suggested=state.tech.modeSuggested,requires=state.tech.modeNeedsRecording,displayed=state.tech.mode;const saved=await withReportNaming(original,state.naming.values),parsed=await taParseIndexedReport({handle:{getFile:async()=>saved}}),mode=upMode(parsed.naming?.mode)||upMode(parsed.fields.Mode);return {before,changed,suggested,requires,displayed,mode,review:taTechnicalModeReview({type:'TECHNICAL-REPORT',mode}),category:parsed.equipmentCategory};}
+          finally{savedNamingPreview=oldPreview;filterEditor=oldFilter;updateEditorCount=oldCount;for(const url of state.photoURLs)URL.revokeObjectURL(url);}
+        });
+        assert.deepEqual(modeRepair,{before:'',changed:true,suggested:true,requires:true,displayed:'INSTALLATION',mode:'INSTALLATION',review:false,category:'GP60'});
+        console.log('PASS: '+name+' legacy suggested mode is recognized as an unsaved change and recorded without changing category.');
         const realWarrantyScan=await page.evaluate(async()=>{
           const base={type:'TECHNICAL-REPORT',mode:'INSTALLATION',site:'MCIA',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'TEST DEVICE',action:'Installed and tested',status:'Resolved',remarks:'',recommendation:'',subjectNaming:true};
           const make=async(id,extra={})=>{const q={...base,...extra},f=await nrBuild(q,{},q,null);return {name:'TR-2026-12-08-MCIA-T2-'+id+'.docx',site:'MCIA',category:'TECHNICAL-REPORT',path:'MCIA/2026/12/TECHNICAL-REPORT/'+id+'.docx',handle:{id,getFile:async()=>f}};};
