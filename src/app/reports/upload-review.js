@@ -241,7 +241,7 @@ async function upEmbeddedPictures(zip,xml){
     try{const img=new Image();img.src=url;await img.decode();width=img.naturalWidth;height=img.naturalHeight;if(!width||!height||width*height>50000000)throw Error('Image dimensions exceed the conversion limit.');if(ext==='png'||ext==='jpg'||ext==='jpeg'){photo={blob,width,height,extension:ext==='png'?'png':'jpeg'};}else{const scale=Math.min(1,1600/Math.max(width,height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);const converted=await new Promise(r=>canvas.toBlob(r,'image/png'));if(!converted)throw Error('Image encoding failed.');photo={blob:converted,width:canvas.width,height:canvas.height,extension:'png'};}}catch(e){throw Error('An embedded picture could not be decoded: '+e.message);}finally{URL.revokeObjectURL(url);}
     cache.set(mediaPath,photo);
    }
-   result.push({photo,category:upPictureCategory(node,body,cells)});
+   const drawing=nearestWord(node,'drawing');result.push({photo,category:upPictureCategory(node,body,cells),size:drawing?upPictureSize(drawing):null});
   }
   return result;
  }catch(e){throw Error('Picture transfer stopped to avoid losing evidence. '+e.message);}
@@ -275,7 +275,7 @@ async function upInsertPictures(built,pictures,type){
  let anchor=technical?table.nextElementSibling:end;
  if(!technical){const title=nrW(xml,'p');title.append(nrRun(xml,'Attached Pictures'));body.insertBefore(title,anchor);}
  if(technical&&!plan.pair.length)table.remove();
- const insert=async(cell,item,w,h)=>nrInsertPhoto(built,xml,rels,ct,cell,item.photo,'upload-photo-'+(++seq),id++,{extension:item.photo.extension,width:w,height:h});
+ const insert=async(cell,item,w,h)=>{const name='upload-photo-'+(++seq);await nrInsertPhoto(built,xml,rels,ct,cell,item.photo,name,id++,{extension:item.photo.extension,width:item.size?Math.min(w,item.size.width):w,height:item.size?Math.min(h,item.size.height):h});if(item.size){const node=[...cell.getElementsByTagNameNS(WORD_NS,'drawing')].find(n=>n.getElementsByTagNameNS(UP_WP_NS,'docPr')[0]?.getAttribute('name')===name),g=upPictureGeometry(node);if(g)upApplyPictureSize(g,g.width,g.height);}};
  if(technical&&plan.pair.length){for(let i=0;i<2;i++)await insert(cells[i],plan.pair[i],Math.min(3010000,Math.floor((width/2-200)*635)),1470000);}
  // General picture rows use the available page width. An odd final image spans both columns.
  async function addGrid(rows,showLabels){
@@ -479,79 +479,100 @@ function upPictureTargets(xml){
   if(node.localName==='pict'&&[...node.getElementsByTagName('*')].filter(n=>n.namespaceURI==='urn:schemas-microsoft-com:vml'&&['shape','rect','oval','group','line','polyline','roundrect'].includes(n.localName)).length!==1)continue;
   const pic=pics[0],id=pic.getAttributeNS(NR_OFFREL,'embed')||pic.getAttributeNS(NR_OFFREL,'id')||pic.getAttributeNS('urn:schemas-microsoft-com:office:office','relid');
   if(!id)continue;
-  targets.push({node,id,category:upPictureCategory(pic,body,techEvidence(xml))});
+  targets.push({node,pic,id,category:upPictureCategory(pic,body,techEvidence(xml))});
  }
  return targets;
 }
-async function upPictureDraft(original,removed){
+
+const UP_DRAW_NS='http://schemas.openxmlformats.org/drawingml/2006/main',UP_WP_NS='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',UP_PIC_NS='http://schemas.openxmlformats.org/drawingml/2006/picture',UP_SIZE_SUFFIX=' [TechApp picture size]';
+function upPictureGeometry(node){
+ if(node?.localName!=='drawing')return null;
+ const picture=node.getElementsByTagNameNS(UP_PIC_NS,'pic')[0],shape=picture&&childNS(picture,UP_PIC_NS,'spPr'),transform=shape&&childNS(shape,UP_DRAW_NS,'xfrm'),extent=transform&&childNS(transform,UP_DRAW_NS,'ext'),frame=node.getElementsByTagNameNS(UP_WP_NS,'extent')[0],meta=node.getElementsByTagNameNS(UP_WP_NS,'docPr')[0];
+ const width=Number(frame?.getAttribute('cx')),height=Number(frame?.getAttribute('cy'));
+ if(!extent||!frame||!meta||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return null;
+ const crop=picture.getElementsByTagNameNS(UP_DRAW_NS,'srcRect')[0];
+ const rotatable=!['1','true'].includes(transform.getAttribute('flipH'))&&!['1','true'].includes(transform.getAttribute('flipV'))&&!(crop&&['l','r','t','b'].some(k=>Number(crop.getAttribute(k))))&&!Number(transform.getAttribute('rot'));
+ return {width,height,extent,frame,meta,rotatable};
+}
+function upPictureIdentity(target){return target.id+'|'+(target.node.getElementsByTagNameNS(UP_WP_NS,'docPr')[0]?.getAttribute('name')||'');}
+function upPictureSize(node){const g=upPictureGeometry(node);return g&&g.meta.getAttribute('name').endsWith(UP_SIZE_SUFFIX)?{width:g.width,height:g.height}:null;}
+function upApplyPictureSize(g,width,height){
+ for(const x of [g.extent,g.frame]){x.setAttribute('cx',String(Math.max(1,Math.round(width))));x.setAttribute('cy',String(Math.max(1,Math.round(height))));}
+ const name=g.meta.getAttribute('name')||'Picture';if(!name.endsWith(UP_SIZE_SUFFIX))g.meta.setAttribute('name',name+UP_SIZE_SUFFIX);
+}
+async function upRotatePictureBytes(blob,turns){
+ const url=URL.createObjectURL(blob);try{const img=new Image();img.src=url;await img.decode();const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w*h>50000000)throw Error('Picture dimensions exceed the rotation limit.');
+ const c=document.createElement('canvas'),odd=turns%2!==0;c.width=odd?h:w;c.height=odd?w:h;const ctx=c.getContext('2d');if(!ctx)throw Error('Picture rotation is unavailable.');
+ ctx.translate(c.width/2,c.height/2);ctx.rotate(turns*Math.PI/2);ctx.drawImage(img,-w/2,-h/2);const output=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!output)throw Error('Picture rotation failed.');return output;
+ }finally{URL.revokeObjectURL(url);}
+}
+async function upEditPictureGeometry(zip,xml,target,change){
+ const g=upPictureGeometry(target.node);if(!g)throw Error('This picture layout does not support resizing or rotation.');
+ const turns=Number(change.turns||0),scale=Number(change.scale??100);if(!Number.isInteger(turns)||turns<0||turns>3||!Number.isFinite(scale)||scale<25||scale>200)throw Error('Invalid picture adjustment.');
+ if(turns){
+  if(!g.rotatable)throw Error('Cropped, flipped, or previously rotated pictures cannot safely be rotated here.');
+  const relPart=zip.file('word/_rels/document.xml.rels'),ctPart=zip.file('[Content_Types].xml');if(!relPart||!ctPart)throw Error('Picture package relationships are missing.');
+  const rels=xmlDoc(await relPart.async('string')),ct=xmlDoc(await ctPart.async('string')),rel=[...rels.documentElement.children].find(n=>n.getAttribute('Id')===target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')throw Error('Linked pictures cannot be rotated.');
+  const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')throw Error('External pictures cannot be rotated.');
+  const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)throw Error('This picture type cannot safely be rotated.');
+  const blob=await upRotatePictureBytes(new Blob([await media.async('uint8array')],{type:mime}),turns);
+  let n=1,rid,filename;do{rid='rIdTechAppRotated'+n;filename='media/techapp-rotated-'+n+'.png';n++;}while(zip.file('word/'+filename)||[...rels.documentElement.children].some(x=>x.getAttribute('Id')===rid));
+  const next=rel.cloneNode(true);next.setAttribute('Id',rid);next.setAttribute('Target',filename);rels.documentElement.append(next);target.pic.setAttributeNS(NR_OFFREL,'r:embed',rid);
+  if(![...ct.documentElement.children].some(n=>n.localName==='Default'&&n.getAttribute('Extension').toLowerCase()==='png')){const d=ct.createElementNS(NR_CT,'Default');d.setAttribute('Extension','png');d.setAttribute('ContentType','image/png');ct.documentElement.append(d);}
+  zip.file('word/'+filename,await blob.arrayBuffer());const ser=new XMLSerializer();zip.file('word/_rels/document.xml.rels',ser.serializeToString(rels));zip.file('[Content_Types].xml',ser.serializeToString(ct));
+ }
+ const odd=turns%2!==0;upApplyPictureSize(g,(odd?g.height:g.width)*scale/100,(odd?g.width:g.height)*scale/100);
+}
+
+async function upPictureDraft(original,removed,adjustments=new Map(),identities=null){
  const zip=await JSZip.loadAsync(await original.arrayBuffer()),part=zip.file('word/document.xml');
  if(!part)throw Error('Invalid Word document.');
  if(Object.keys(zip.files).some(n=>n.startsWith('_xmlsignatures/')))throw Error('Digitally signed documents cannot be edited.');
  const settings=zip.file('word/settings.xml');if(settings){const x=xmlDoc(await settings.async('string')),p=x.getElementsByTagNameNS(WORD_NS,'documentProtection')[0];if(p&&['1','true','on'].includes(p.getAttributeNS(WORD_NS,'enforcement')))throw Error('This document is protected against editing.');}
  const raw=await part.async('string'),xml=xmlDoc(raw),targets=upPictureTargets(xml);
- if(!removed.size)return {zip,xml,targets,file:original};
+ if(!removed.size&&!adjustments.size)return {zip,xml,targets,file:original};
+ if(identities&&(identities.length!==targets.length||targets.some((target,index)=>upPictureIdentity(target)!==identities[index])))throw Error('The editable picture list changed. Reopen Edit Word.');
+ for(const [index,change] of adjustments){if(removed.has(index))continue;if(!Number.isInteger(index)||!targets[index])throw Error('Picture selection is no longer valid.');await upEditPictureGeometry(zip,xml,targets[index],change);}
  for(const index of removed){if(!Number.isInteger(index)||!targets[index])throw Error('Picture selection is no longer valid.');targets[index].node.remove();}
  // Keep all original relationships and media, including those shared with untouched images.
  zip.file('word/document.xml',new XMLSerializer().serializeToString(xml));
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});
  return {file:new File([blob],original.name,{type:DOCX_MIME})};
 }
-async function upOpenPictureEditor(q){
- if(busy||editSession||taUploadStep!==2||!queue.includes(q)||!q.wordFile||!(/\.docx$/i.test(q.wordFile.name))||document.getElementById('upPictureEditor'))return;
- const original=q.wordFile,owner=taOwner(),removed=new Set(),urls=[],assets=[],byBytes=new Map(),rows=new Map(),previewImages=new Map();
- const dialog=element('dialog');dialog.id='upPictureEditor';dialog.setAttribute('aria-labelledby','upPictureTitle');dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;max-height:94dvh;padding:16px;overflow:auto;box-sizing:border-box';
- const title=element('h2','Edit Word pictures');title.id='upPictureTitle';
- const subtitle=element('p','Select an evidence picture in the document or in the picture list, then apply changes. Your original uploaded file is preserved.','muted');
- const status=element('p','Loading Word pictures…','muted');status.setAttribute('role','status');
- const layout=element('div',undefined,'up-picture-layout'),list=element('div',undefined,'up-picture-list'),preview=element('div',undefined,'doc-render-host up-picture-preview');
- const actions=element('div',undefined,'row'),cancel=element('button','Cancel'),apply=element('button','Apply changes','primary'),refresh=element('button','Preview changes','small');
- for(const b of [cancel,apply,refresh])b.type='button';apply.disabled=refresh.disabled=true;
- actions.style.cssText='position:sticky;bottom:0;justify-content:flex-end;background:var(--panel,#fff);padding:8px 0;z-index:2';actions.append(cancel,refresh,apply);
- layout.append(list,preview);dialog.append(title,subtitle,status,layout,actions);document.body.append(dialog);dialog.showModal();
- let working=false,revision=0,closed=false;
- const valid=()=>!closed&&queue.includes(q)&&q.wordFile===original&&taOwner()===owner&&taUploadStep===2;
- const close=()=>{if(working)return;closed=true;revision++;for(const url of urls)URL.revokeObjectURL(url);dialog.close();dialog.remove();};
- const requestClose=async()=>{if(working)return;if(removed.size&&!await techConfirm({title:'Discard picture changes?',message:'The queued Word will remain unchanged.',accept:'Discard changes',tone:'warning'}))return;close();};
- cancel.onclick=requestClose;dialog.addEventListener('cancel',e=>{e.preventDefault();void requestClose();});
- const paint=()=>{for(const [index,{row,button}] of rows){const off=removed.has(index);row.dataset.removed=String(off);button.textContent=off?'Restore picture':'Remove picture';button.setAttribute('aria-pressed',String(off));}for(const [index,img] of previewImages)img.dataset.removed=String(removed.has(index));apply.disabled=working||!removed.size;refresh.disabled=working||!assets.length;status.textContent=removed.size?removed.size+' picture(s) selected for removal. Apply changes to update the Word file.':assets.length+' editable picture(s). Select a picture to remove.';};
- const toggle=index=>{if(working||!valid()||!rows.has(index))return;if(removed.has(index))removed.delete(index);else removed.add(index);paint();};
- async function render(file,interactive){
-  const serial=++revision,host=element('div',undefined,'doc-render-host');preview.replaceChildren(host);previewImages.clear();
-  try{await renderDocument(file,host);if(closed||serial!==revision)return;fitDocument(host);
-   if(interactive){const groups=new Map();for(const img of host.querySelectorAll('img')){const bytes=(img.getAttribute('src')||'').match(/^data:[^,]*;base64,(.*)$/i)?.[1];if(!bytes||!byBytes.has(bytes))continue;const group=groups.get(bytes)||[];group.push(img);groups.set(bytes,group);}
-    for(const [bytes,imgs] of groups){const indices=byBytes.get(bytes);if(indices.length!==1||imgs.length!==1)continue;const index=indices[0],img=imgs[0];previewImages.set(index,img);img.classList.add('up-picture-selectable');img.dataset.removed=String(removed.has(index));img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-label','Toggle removal of picture '+(index+1));img.onclick=()=>toggle(index);img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle(index);}};}
-   }
-  }catch(e){if(!closed&&serial===revision)host.replaceChildren(element('p','Word preview unavailable: '+e.message+'. You can still edit pictures from the list.','muted'));}
+
+// Pictures are part of the upload Word editor; they share its Apply/Cancel and preview.
+async function upAttachEditorPictures(s,zip){
+ if(s.q.savedRow||!s.q.up||!queue.includes(s.q))return;
+ const xml=xmlDoc(await zip.file('word/document.xml').async('string')),targets=upPictureTargets(xml),part=zip.file('word/_rels/document.xml.rels');
+ if(!targets.length||!part)return;
+ const rels=xmlDoc(await part.async('string')),relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
+ const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),identities:targets.map(upPictureIdentity)};
+ const section=element('section',undefined,'editor-section up-inline-pictures');section.append(element('h3','Attached Pictures'));const list=element('div',undefined,'up-inline-picture-list');section.append(list);
+ for(const [index,target] of targets.entries()){
+  const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
+  const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
+  const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)continue;
+  const asset=URL.createObjectURL(new Blob([await media.async('uint8array')],{type:mime}));if(editSession!==s){URL.revokeObjectURL(asset);return;}s.photoURLs.push(asset);
+  const geometry=upPictureGeometry(target.node),canRotate=!!geometry?.rotatable&&mime!=='image/gif';
+  const card=element('div',undefined,'up-inline-picture-card'),label=element('strong','Picture '+(index+1)+(['before','after'].includes(target.category)?' · '+target.category:'')),frame=element('div',undefined,'up-inline-picture-frame'),img=element('img'),actions=element('div',undefined,'up-inline-picture-actions'),left=element('button','↶ Left','small'),right=element('button','↷ Right','small'),smaller=element('button','−','small'),larger=element('button','+','small'),size=element('output','100%'),remove=element('button','Remove','small'),reset=element('button','Reset','small');
+  img.src=asset;img.alt=label.textContent;frame.append(img);
+  for(const b of [left,right,smaller,larger,remove,reset])b.type='button';
+  left.setAttribute('aria-label','Rotate picture '+(index+1)+' left');right.setAttribute('aria-label','Rotate picture '+(index+1)+' right');smaller.setAttribute('aria-label','Decrease picture '+(index+1)+' size');larger.setAttribute('aria-label','Increase picture '+(index+1)+' size');
+  if(canRotate)actions.append(left,right);if(geometry)actions.append(smaller,size,larger);actions.append(remove,reset);card.append(label,frame,actions);list.append(card);
+  const current=()=>state.adjustments.get(index)||{turns:0,scale:100};
+  const draw=()=>{const v=current(),off=state.removed.has(index);card.dataset.removed=String(off);img.style.transform='rotate('+(v.turns*90)+'deg) scale('+Math.min(v.scale/100,.95)+')';size.textContent=v.scale+'%';remove.textContent=off?'Restore':'Remove';reset.hidden=!off&&!state.adjustments.has(index);for(const b of [left,right,smaller,larger])b.disabled=off||editorWorking;};
+  const update=(turns,scale)=>{if(editSession!==s||editorWorking||state.removed.has(index))return;turns=(turns+4)%4;scale=Math.min(200,Math.max(25,scale));if(turns===0&&scale===100)state.adjustments.delete(index);else state.adjustments.set(index,{turns,scale});draw();updateEditorCount();queueLivePreview(s);};
+  left.onclick=()=>update(current().turns-1,current().scale);right.onclick=()=>update(current().turns+1,current().scale);smaller.onclick=()=>update(current().turns,current().scale-10);larger.onclick=()=>update(current().turns,current().scale+10);
+  remove.onclick=()=>{if(editSession!==s||editorWorking)return;if(state.removed.has(index))state.removed.delete(index);else state.removed.add(index);draw();updateEditorCount();queueLivePreview(s);};
+  reset.onclick=()=>{if(editSession!==s||editorWorking)return;state.removed.delete(index);state.adjustments.delete(index);draw();updateEditorCount();queueLivePreview(s);};draw();
  }
- refresh.onclick=async()=>{if(working||!valid())return;working=true;paint();try{const draft=await upPictureDraft(original,removed);await render(draft.file,!removed.size);}catch(e){status.textContent=e.message;}finally{working=false;paint();}};
- apply.onclick=async()=>{if(working||!valid()||!removed.size)return;working=true;paint();try{
-  if(q.pdfFile&&!await techConfirm({title:'Remove outdated PDF?',message:'The queued PDF will no longer match the edited Word. A fresh PDF can be generated when saving.',accept:'Continue',tone:'warning'}))return;
-  const draft=await upPictureDraft(original,removed);if(!valid())throw Error('The upload or account changed. Review the report again.');
-  q.wordFile=q.file=draft.file;q.edited=true;q.pdfFile=null;working=false;close();renderQueue();notice('Picture changes applied to the queued Word.','ok');
- }catch(e){status.textContent=e.message;}finally{working=false;if(!closed){apply.disabled=!removed.size;refresh.disabled=!assets.length;}}};
- try{
-  const draft=await upPictureDraft(original,new Set());if(!valid()){close();return;}
-  const part=draft.zip.file('word/_rels/document.xml.rels');if(!part)throw Error('The document has no embedded picture relationships.');
-  const rels=xmlDoc(await part.async('string')),relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
-  if(draft.targets.length>100)throw Error('This editor supports up to 100 individual evidence pictures per document.');
-  for(const [index,target] of draft.targets.entries()){
-   const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
-   const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
-   const mediaPath=decodeURIComponent(uri.pathname.slice(1)),media=draft.zip.file(mediaPath),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'}[mediaPath.split('.').pop().toLowerCase()];if(!media||!mime)continue;
-   const base64=await media.async('base64');if(!valid()){close();return;}
-   const asset=URL.createObjectURL(new Blob([await media.async('uint8array')],{type:mime}));if(!valid()){URL.revokeObjectURL(asset);close();return;}urls.push(asset);assets.push(index);
-   const same=byBytes.get(base64)||[];same.push(index);byBytes.set(base64,same);
-   const row=element('div',undefined,'up-picture-card'),label=element('strong','Picture '+(index+1)+(['before','after'].includes(target.category)?' · '+target.category:'')),img=element('img'),button=element('button','Remove picture','small');img.src=asset;img.alt=label.textContent;button.type='button';button.onclick=()=>toggle(index);img.onclick=()=>toggle(index);row.append(label,img,button);list.append(row);rows.set(index,{row,button});
-  }
-  if(!assets.length){status.textContent='No safely editable embedded evidence pictures were found. Signatures, linked images, and complex drawings are left unchanged.';return;}
-  paint();await render(original,true);
- }catch(e){if(!closed)status.textContent='Cannot open picture editor: '+e.message;}
+ if(list.children.length)$('editorFields').append(section);
 }
 
 async function upEditReviewWord(q){
  if(busy||editSession||taUploadStep!==2||!queue.includes(q)||!q.wordFile||!(/\.docx$/i.test(q.wordFile.name)))return;
  if(upSupported(q)){
-  const required=missing(q);if(required.length){notice('Review report: '+required.join(', ')+'.','error');return;}
+  const required=missing(q);if(required.length){await openWordEditor(q);return;}
   await upWithWord(q,()=>openWordEditor(q));
  }else await openWordEditor(q);
 }
@@ -563,7 +584,7 @@ function upFileActions(q){
  if(taUploadStep===2&&word&&/\.docx$/i.test(word.name)){
   const edit=button('Edit Word','<svg viewBox="0 0 24 24"><path d="M13 6H5v15h14v-8M16 3l5 5-9 9-5 1 1-5z"/></svg>',()=>upEditReviewWord(q));
   edit.append(element('span','Edit Word'));edit.style.width='auto';edit.style.paddingInline='9px';edit.style.gap='5px';
-  const photos=button('Edit Pictures','<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg>',()=>upOpenPictureEditor(q));photos.append(element('span','Pictures'));photos.style.width='auto';photos.style.paddingInline='9px';photos.style.gap='5px';
+
  }
  button('Replace file','<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg>',()=>{$('taUploadReplace').value='';$('taUploadReplace').click();});
  button('Remove report','<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>',()=> $('clear').click()).classList.add('up-remove');
