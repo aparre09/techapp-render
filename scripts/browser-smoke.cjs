@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.06');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.07');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -636,6 +636,25 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
         assert.ok(Object.values(nonempty.search).flat().every(f=>f.count>0));
         console.log('PASS: '+name+' only nonempty confirmed report folders and search results, including PDF-only folders, deletion and new file visibility.');
+
+        const virtual=await page.evaluate(async()=>{
+          const row=(name,site='MCIA',modified=1)=>({name,site,modified,category:'TECHNICAL-REPORT',path:site+'/2025/01/TECHNICAL-REPORT/'+name,handle:{id:name,modified}});
+          const a=row('TR-2025-01-01-MCIA-T2-UPS.docx'),pdf=row('TR-2025-01-01-MCIA-T2-UPS.pdf'),b=row('TR-2025-01-02-MCIA-T2-OTHER.docx'),c=row('TR-2025-01-03-MCIA-T2-OLD.pdf'),d=row('TR-2025-01-04-MCIA-T2-BROKEN.docx');
+          const owner=taOwner,old=taVirtualEquipment,oldFolder=folderEquipment;
+          try{taOwner=()=> 'virtual-fixture';
+            const rows=[a,pdf,b,c,d],read=async r=>{if(r===d)throw Error('Unreadable');return {equipmentCategory:r===a?' ups ':''};};
+            const result=await taVirtualClassify(rows,taOwner(),read);taVirtualEquipment={owner:taOwner(),site:'MCIA',ready:true,...result};
+            const grouped=taVirtualGroups(rows).map(([key,files])=>[taVirtualLabel(key),countLogicalReports(files)]);
+            const scope={key:'TECHNICAL-REPORT',equipment:'category:UPS'};folderEquipment='category:UPS';
+            const correct=rows.filter(r=>folderMatches(r,scope)).map(r=>r.name);
+            const revisionSafe=taVirtualRowCategory({...a,modified:2})===null,siteSafe=taVirtualRowCategory({...a,site:'OTHER'})===null;
+            taOwner=()=> 'other';const ownerSafe=taVirtualRowCategory(a)===null;
+            return {grouped,correct,revisionSafe,siteSafe,ownerSafe,failed:result.failed};
+          }finally{taOwner=owner;taVirtualEquipment=old;folderEquipment=oldFolder;}
+        });
+        assert.deepEqual(virtual.grouped,[['UPS',1],['Unclassified',1],['Needs review',2]]);
+        assert.equal(virtual.correct.length,2);assert.ok(virtual.revisionSafe&&virtual.siteSafe&&virtual.ownerSafe);assert.equal(virtual.failed,1);
+        console.log('PASS: '+name+' virtual equipment folders share Word/PDF classification, isolate account/site/revision, and retain unclassified and unreadable reports.');
         const aiRegenerate=await page.evaluate(async()=>{
           const old={root,owner:taOwner,confirm:techConfirm,generate:window.techGeneratePresetSuggestions,mode:$('nrMode').value,type:$('nrType').value,site:$('nrSite').value,subject:$('nrSubject').value,action:$('nrAction').value,causes:$('nrCauses').value,recommendation:$('nrRecommendation').value,epoch:nrDetailsEpoch,last:nrDetailsLast,siteOptions:[...$('nrSite').children],location:nrState.location};
           const calls=[],confirmations=[];let accept=true,fail=false;
