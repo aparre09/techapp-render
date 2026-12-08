@@ -1,4 +1,4 @@
-const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1,WM_DAILY_READER_VERSION=3;
+const WM_PENDING_VERSION=1,WM_PENDING_LIVE_VERSION=1,WM_DAILY_READER_VERSION=4;
 async function wmPendingSnapshot(store,site,records){
  const owner=taOwner(),valid=()=>owner&&owner===taOwner();if(!valid())throw Error('Account changed while reading Pending Issues.');
  const source=records||await idbResult(store.getAll()),rows=[];
@@ -135,7 +135,7 @@ function wmDetailsSentence(e){
 }
 function wmNeedsDetails(ledger,monday){return wmNeedsActionSummary(ledger,monday)||wmRows(ledger,monday).some(e=>!String(e.details??'').trim()&&!!wmDetailsSentence(e));}
 const WM_DETAILS_VERSION=3;
-function wmHasEntry(e){return (e.emptyDailyReport===true&&validDate(e.date))||['location','concern','details','finding','remarks','recommendation'].some(k=>String(e[k]??'').trim());}
+function wmHasEntry(e){return e.emptyDailyReport!==true&&['location','concern','details','finding','remarks','recommendation'].some(k=>String(e[k]??'').trim());}
 function wmEntry(e){return Object.fromEntries(['date','location','concern','details','finding','remarks','recommendation'].map(k=>[k,String(e[k]??'').trim()]));}
 function wmDaily(r){const p=r.path.split('/');return r.kind==='file'&&p.length===5&&/\.docx$/i.test(r.name)&&savedReportType({category:p[3],name:r.name})==='DAILY-REPORT';}
 /* Utility extracted: wmNameDate */
@@ -149,7 +149,7 @@ async function wmReadDaily(store,r){
  try{for(const g of fieldGroups(xml).groups)if(g.field){const value=String(g.original||'').slice((g.prefix||'').length).trim();if(value||!Object.hasOwn(values,g.field))values[g.field]=value;}}catch{}
  const date=serviceDateISO(values['Date of Service']);if(!date)return null;
  // The explicit Empty Report document tag is authoritative for Weekly Monitoring.
- // Retain the service date, but do not copy the location, routine task text or any incident fields.
+ // Retain the service date internally for reconciliation, but omit the entire row from Weekly Monitoring.
  if(await taReadDailyNoIssue(zip))return {...wmEntry({date}),emptyDailyReport:true};
  if(!Object.hasOwn(values,'Issue')&&!Object.hasOwn(values,'Daily Task'))return null;
  return wmEntry({date,location:values.Location,concern:values.Issue,details:values.Remarks,finding:values['Action Taken'],remarks:values.Status,recommendation:values.Recommendation});
@@ -293,7 +293,7 @@ async function wmReconcileDailyReports(store,site,ledger,records){
  const candidates=records.filter(r=>wmDaily(r)&&r.path.split('/')[0]===site&&wmDailyNeedsReconcile(r,ledger)),affected=new Set(),skipped=[];let changed=0;
  for(let i=0;i<candidates.length;i+=3){
   const results=await Promise.all(candidates.slice(i,i+3).map(async r=>{try{return {r,entry:await wmReadDaily(store,r)};}catch{return {r,entry:null};}}));
-  for(const {r,entry} of results){if(!entry){skipped.push(r.name);continue;}const old=ledger.sources[r.id];ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};changed++;if(JSON.stringify(old?.entry)!==JSON.stringify(entry)){if(old?.entry&&wmHasEntry(old.entry))affected.add(wmWeekStart(old.entry.date));if(wmHasEntry(entry))affected.add(wmWeekStart(entry.date));}}
+  for(const {r,entry} of results){if(!entry){skipped.push(r.name);continue;}const old=ledger.sources[r.id];ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};changed++;const hadDateOnlyRow=old?.readerVersion===3&&old.entry?.emptyDailyReport===true;if(hadDateOnlyRow||JSON.stringify(old?.entry)!==JSON.stringify(entry)){if(old?.entry&&(hadDateOnlyRow||wmHasEntry(old.entry)))affected.add(wmWeekStart(old.entry.date));if(wmHasEntry(entry))affected.add(wmWeekStart(entry.date));}}
  }
  return {affected,skipped,changed};
 }
