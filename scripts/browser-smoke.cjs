@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.98');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.99');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -116,6 +116,25 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(excelInPlace,{sameId:true,samePath:true,count:2,linked:true,empty:true,rebuiltEmpty:true,pending:'Updated',stale:true});
         console.log('PASS: '+name+' in-place Excel save, true blank cell, retained weekly edits, unchanged file count and stale-write protection.');
+        const excelCompact=await page.evaluate(async()=>{
+          const date='2026-12-07',entries=['First','Delete me','Third','Fourth'].map((location,i)=>({date,location,concern:'Issue '+i,details:'Detail '+i,finding:'Checked',remarks:'Pending',recommendation:'Monitor'})),rows=entries.map(e=>({date,location:e.location,details:e.concern,remarks:e.finding,status:'Pending'}));
+          const data={date,company:'Test',branch:'Test',entries,pendingSnapshot:{rows,unreadable:0,asOf:date}},file=await wmBuildWorkbook(data),original=await JSZip.loadAsync(await file.arrayBuffer()),main='xl/worksheets/sheet1.xml',pending='xl/worksheets/sheet2.xml';
+          const doc=async(z,path)=>new DOMParser().parseFromString(await z.file(path).async('string'),'application/xml');
+          const row=(d,r)=>[...d.getElementsByTagNameNS('*','c')].filter(c=>c.getAttribute('r')?.match(new RegExp('^[A-Z]+'+r+'$')));
+          const val=(d,r)=>row(d,r).map(c=>c.textContent);
+          const m=await doc(original,main),p=await doc(original,pending),changes=new Map();
+          for(const [path,sheet,d] of [[main,'Weekly Monitoring',m],[pending,'Pending Issues',p]])for(const [col,c] of row(d,8).entries()){changes.set(path+col,{path,ref:c.getAttribute('r'),value:'',sheet,row:8,col,rowValues:val(d,8)});}
+          // A partly blank row stays; a fully blank row moves behind the last nonempty row.
+          changes.set('partial',{path:main,ref:'D9',value:'',sheet:'Weekly Monitoring',row:9,col:3,rowValues:val(m,9)});
+          const blob=await excelEditedWorkbook(file,changes),edited=await JSZip.loadAsync(await blob.arrayBuffer()),em=await doc(edited,main),ep=await doc(edited,pending);
+          const week={};wmRememberExcelEdits(week,changes);
+          const regen=await JSZip.loadAsync(await (await wmBuildWorkbook({...data,excelEdits:week.excelEdits})).arrayBuffer()),rm=await doc(regen,main),rp=await doc(regen,pending);
+          const oldGap=await doc(original,main);for(const c of row(oldGap,8)){c.replaceChildren();c.removeAttribute('t');}original.file(main,new XMLSerializer().serializeToString(oldGap));const oldFile=await original.generateAsync({type:'blob'}),fixed=await JSZip.loadAsync(await (await excelEditedWorkbook(oldFile,new Map(),[main])).arrayBuffer()),fm=await doc(fixed,main);
+          const protectedDoc=await doc(original,main),formula=protectedDoc.createElementNS(excelEditNS,'f');formula.textContent='1+1';row(protectedDoc,9)[3].append(formula);const formulaProtected=!excelCompactRows(protectedDoc);
+          return {main:[val(em,7)[1],val(em,8)[1],val(em,9)[1]],partial:val(em,8)[3],blank:val(em,10).every(v=>v===''),pending:[val(ep,7)[1],val(ep,8)[1],val(ep,9)[1]],rebuilt:[val(rm,8)[1],val(rm,8)[3],val(rp,8)[1]],oldGap:val(fm,8)[1],header:val(em,6)[0],formulaProtected,styles:await original.file('xl/styles.xml').async('string')===await edited.file('xl/styles.xml').async('string')};
+        });
+        assert.deepEqual(excelCompact,{main:['First','Third','Fourth'],partial:'',blank:true,pending:['First','Third','Fourth'],rebuilt:['Third','','Third'],oldGap:'Third',header:'DATE',formulaProtected:true,styles:true});
+        console.log('PASS: '+name+' fully cleared Excel rows shift up, partial rows stay, old gaps repair, regeneration retains edits and formula worksheets are protected.');
         const recovery=await page.evaluate(async()=>{
           const site='MCIA',monday='2026-12-07',q={site,date:monday,type:'WEEKLY-MONITORING'},parent=pathFor(q).join('/'),name=reportBase(q)+'.xlsx',original={path:parent+'/'+name,parent,name,kind:'file',id:'original',modified:2,blob:new Blob(['original content'])},map=new Map([[original.path,original]]);
           const req=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;};
