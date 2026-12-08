@@ -364,7 +364,7 @@ async function upFormatRemarksRecommendation(built,data,compactSignature=true){
   const head=[...body.children].find(p=>p.localName==='p'&&new RegExp('^'+label+'\\s*[:：]','i').test(nrWordText(p).trim()));if(!head)continue;
   const inline=nrWordText(head).trim().replace(new RegExp('^'+label+'\\s*[:：]\\s*','i'),'');
   const style=head.getElementsByTagNameNS(WORD_NS,'rPr')[0];
-  if(!inline){let p=head.nextElementSibling;while(p&&p.localName==='p'&&!isHeading(p)&&!p.getElementsByTagNameNS(WORD_NS,'drawing').length&&!p.getElementsByTagNameNS(WORD_NS,'pict').length&&!p.getElementsByTagNameNS(WORD_NS,'sectPr').length){const next=p.nextElementSibling;p.remove();p=next;}}
+  if(!inline){let p=head.nextElementSibling;while(p&&p.localName==='p'&&!isHeading(p)&&!['drawing','pict','object','sectPr','bookmarkStart','bookmarkEnd','sdt','fldChar','instrText','hyperlink'].some(k=>p.getElementsByTagNameNS(WORD_NS,k).length)){const next=p.nextElementSibling;p.remove();p=next;}}
   for(const n of [...head.children])if(n.localName!=='pPr')n.remove();
   const headingRun=nrRun(xml,label+':',style);setBold(headingRun,true);head.append(headingRun);
   let anchor=head;

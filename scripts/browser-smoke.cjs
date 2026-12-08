@@ -36,12 +36,37 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.64');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.65');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
+        const recBullet=await page.evaluate(async()=>{
+          const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'UPS fault',location:'T2',status:'Pending',causes:'Inspect UPS',action:'Check connection',recommendation:'Inspect cable\n• Monitor UPS',remarks:'',emptyReport:false};
+          async function inspect(file){
+            const zip=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await zip.file('word/document.xml').async('string')),num=xmlDoc(await zip.file('word/numbering.xml').async('string')),body=childNS(xml,WORD_NS,'body'),head=[...body.children].find(p=>p.localName==='p'&&/^Recommendation:/.test(nrWordText(p).trim()));
+            if(!head)return null;
+            const lines=[];for(let p=head.nextElementSibling;p?.localName==='p'&&nrWordText(p).trim()&&!/^Remarks:/.test(nrWordText(p).trim());p=p.nextElementSibling){
+              const id=p.getElementsByTagNameNS(WORD_NS,'numId')[0]?.getAttributeNS(WORD_NS,'val'),n=[...num.getElementsByTagNameNS(WORD_NS,'num')].find(n=>n.getAttributeNS(WORD_NS,'numId')===id),aid=n?.getElementsByTagNameNS(WORD_NS,'abstractNumId')[0]?.getAttributeNS(WORD_NS,'val'),a=[...num.getElementsByTagNameNS(WORD_NS,'abstractNum')].find(n=>n.getAttributeNS(WORD_NS,'abstractNumId')===aid);
+              lines.push({text:nrWordText(p),bullet:a?.getElementsByTagNameNS(WORD_NS,'numFmt')[0]?.getAttributeNS(WORD_NS,'val'),glyph:a?.getElementsByTagNameNS(WORD_NS,'lvlText')[0]?.getAttributeNS(WORD_NS,'val'),bold:p.getElementsByTagNameNS(WORD_NS,'b')[0]?.getAttributeNS(WORD_NS,'val')});
+            }
+            return {heading:nrWordText(head),bold:head.getElementsByTagNameNS(WORD_NS,'b')[0]?.getAttributeNS(WORD_NS,'val'),lines};
+          }
+          const created=await inspect(await nrBuild(data,{},null,null)),installed=await inspect(await nrBuild({...data,mode:'INSTALLATION',remarks:'Verified condition'}, {},null,null)),blank=await inspect(await nrBuild({...data,recommendation:''},{},null,null));
+          const legacy=await nrBuildUnsignedZip({...data,recommendation:'Old inline recommendation'},{}),raw=await legacy.file('word/document.xml').async('string'),xml=xmlDoc(raw),groups=fieldGroups(xml).groups;
+          for(const g of groups){g.label=g.field;g.input={value:g.original.slice((g.prefix||'').length),validity:{valid:true}};}
+          const rec=groups.find(g=>g.field==='Recommendation');if(!rec)throw Error('Legacy Recommendation field not found');rec.input.value='First revised action\nSecond revised action';
+          const original=new File([await legacy.generateAsync({type:'blob'})],'fixture.docx');
+          const edited=await inspect(await editedFile({original,parts:[{path:'word/document.xml',raw,xml,groups}],tech:{mode:'DAMAGED',initialMode:'DAMAGED',photos:{},extra:{}}}));
+          return {created,installed,blank,edited};
+        });
+        const expectedBullet=(text)=>({text,bullet:'bullet',glyph:'•',bold:'0'});
+        assert.deepEqual(recBullet.created,{heading:'Recommendation:',bold:'1',lines:[expectedBullet('Inspect cable'),expectedBullet('Monitor UPS')]});
+        assert.deepEqual(recBullet.installed,recBullet.created);assert.equal(recBullet.blank,null);
+        assert.deepEqual(recBullet.edited,{heading:'Recommendation:',bold:'1',lines:[expectedBullet('First revised action'),expectedBullet('Second revised action')]});
+        console.log('PASS: '+name+' Technical Report recommendation uses bold heading and actual circular Word bullets on create and legacy edit, including multiline and blank sections.');
+
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
