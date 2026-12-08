@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.01');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.02');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -88,6 +88,13 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' photo layout cards, before/after and single DOCX evidence, empty section omission and edit layout switching.');
 
 
+        const legacyStatus=await page.evaluate(async()=>{
+          const data={type:'DAILY-REPORT',date:'2026-12-07',company:'Test',branch:'Test',daily:'Routine checks',location:'T2',issue:'Card reader fault',action:'Inspected',status:'Defective',remarks:'Existing note',recommendation:'Replace'},original=await nrBuild(data,{},null,null),changed=await taMigrateDefectiveWord(original),z=await JSZip.loadAsync(await changed.arrayBuffer()),fields=Object.fromEntries(fieldGroups(xmlDoc(await z.file('word/document.xml').async('string'))).groups.map(g=>[g.field,String(g.original).slice((g.prefix||'').length).trim()]));
+          const tech=await nrBuild({...data,type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'Card reader fault',causes:'Fault',remarks:''}, {},null,null),techChanged=await taMigrateDefectiveWord(tech),tz=await JSZip.loadAsync(await techChanged.arrayBuffer()),tf=taAnalyticsExtractFields([...xmlDoc(await tz.file('word/document.xml').async('string')).getElementsByTagNameNS(WORD_NS,'p')].map(nrWordText));
+          return {status:fields.Status,remarks:fields.Remarks,techStatus:tf.Status,techRemarks:tf.Remarks,options:[...$('ndStatus').options].map(o=>o.value),legacy:taAnalyticsStatusKey('Defective'),condition:taWarrantyCondition([{status:'Resolved',remarks:TA_DEFECTIVE_REMARK}]).condition};
+        });
+        assert.equal(legacyStatus.status,'Resolved');assert.ok(legacyStatus.remarks.includes('Existing note')&&legacyStatus.remarks.includes('Defective'));assert.equal(legacyStatus.techStatus,'Resolved');assert.ok(legacyStatus.techRemarks.includes('Defective'));assert.deepEqual(legacyStatus.options,['','Resolved','Pending']);assert.equal(legacyStatus.legacy,'resolved');assert.equal(legacyStatus.condition,'Defective');
+        console.log('PASS: '+name+' legacy Defective status migration preserves Remarks, normalizes analytics and protects warranty condition.');
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),location:value('B7'),locationStyle:cells.find(c=>c.getAttribute('r')==='B7')?.getAttribute('s'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',locationStyle:'6',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');

@@ -132,6 +132,50 @@ function editorRenamePlan(s){
  return {base,parts,parent:parts.join('/'),dateChanged,namingChanged,service,type,rename:base.toLowerCase()!==oldBase.toLowerCase()||parts.join('/')!==r.path.split('/').slice(0,-1).join('/')};
 }
 function editorPairIn(rows,r){const parent=r.path.split('/').slice(0,-1).join('/'),target=(stem(r.name)+'.pdf').toLowerCase();return rows.find(x=>x.parent===parent&&x.kind==='file'&&x.name.toLowerCase()===target)||null;}
+
+async function taMigrateDefectiveWord(file){
+ const zip=await JSZip.loadAsync(await file.arrayBuffer()),part=zip.file('word/document.xml');
+ if(!part)throw Error('Word content unavailable');
+ if(Object.keys(zip.files).some(n=>n.startsWith('_xmlsignatures/')))throw Error('Digitally signed report preserved');
+ const settings=zip.file('word/settings.xml');if(settings){const protection=xmlDoc(await settings.async('string')).getElementsByTagNameNS(WORD_NS,'documentProtection')[0];if(protection&&['1','true','on'].includes(protection.getAttributeNS(WORD_NS,'enforcement')))throw Error('Protected report preserved');}
+ const raw=await part.async('string');if(raw.length>8000000||/<!DOCTYPE/i.test(raw))throw Error('Unsupported Word content');
+ const xml=xmlDoc(raw),groups=fieldGroups(xml).groups,ss=groups.filter(g=>g.field==='Status');
+ if(ss.length!==1||!taLegacyDefective(String(ss[0].original).slice((ss[0].prefix||'').length)))throw Error('Unique editable Defective status not found');
+ const status=ss[0];status.label='Status';status.input={value:'Resolved'};patchWordGroup(status);
+ const rr=groups.filter(g=>g.field==='Remarks');if(rr.length>1)throw Error('Ambiguous Remarks field');
+ if(rr.length){const g=rr[0],value=String(g.original).slice((g.prefix||'').length).trim();g.label='Remarks';const remarks=taDefectiveRemarks('Defective',value);g.input={value:g.block?remarks:remarks.replace(/\n/g,'; ')};patchWordGroup(g);}
+ else {const body=xml.getElementsByTagNameNS(WORD_NS,'body')[0],statusP=nearestWord(status.nodes[0],'p');if(!body||statusP?.parentNode!==body)throw Error('Remarks insertion point unavailable');const existing=[...body.children].filter(n=>n.localName==='p'&&/^remarks\s*[:：]/i.test(nrWordText(n).trim()));if(existing.length)throw Error('Unrecognized Remarks layout preserved');const para=nrW(xml,'p'),run=nrW(xml,'r'),text=nrW(xml,'t');text.setAttributeNS(XML_NS,'xml:space','preserve');text.textContent='Remarks: '+TA_DEFECTIVE_REMARK;run.append(text);para.append(run);statusP.after(para);}
+ const serialized=new XMLSerializer().serializeToString(xml);assertAnchorsPreserved(xmlDoc(raw),xmlDoc(serialized));zip.file('word/document.xml',serialized);
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3},mimeType:DOCX_MIME});return new File([blob],file.name,{type:DOCX_MIME});
+}
+const taDefectiveScanned=new Set();let taDefectiveMigrationRunning=false;
+async function taMigrateDefectiveReports(site,owner,valid,progress){
+ if(taDefectiveMigrationRunning||busy||editSession||!navigator.onLine||window.techOfflineReadOnly?.())return {converted:0,skipped:0};
+ taDefectiveMigrationRunning=true;let converted=0,skipped=0;
+ try{
+ const rows=library.filter(r=>r.site===site&&!r.pending&&!taDeletePathPending(r.path)&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&/\.docx$/i.test(r.name));
+ for(const r of rows){
+ if(!valid()||owner!==taOwner()||busy||editSession)break;
+ const key=JSON.stringify([owner,r.path,taReportIndexRevision(r)]);if(taDefectiveScanned.has(key))continue;
+ try{
+ const info=await taReadAnalyticsReport(r,owner,true);if(!taLegacyDefective(info.fields.Status)){taDefectiveScanned.add(key);continue;}
+ if(!valid()||owner!==taOwner()||busy||editSession)break;
+ progress?.('Converting legacy Defective reports…');setBusy(true);
+ let archive=[];
+ try{
+ const before=await browserTransaction('readonly',async store=>{const word=await idbResult(store.get(r.path));if(!word||word.id!==r.handle.id||word.modified!==r.modified||(r.handle.cloudId&&word.cloudId!==r.handle.cloudId))throw Error('Report changed');return {word,pair:editorPairIn(await idbResult(store.index('parent').getAll(word.parent)),r)};});
+ const f=await taMigrateDefectiveWord(new File([before.word.blob],r.name,{type:DOCX_MIME,lastModified:before.word.modified}));
+ let pdf=null;if(before.pair){pdf=await convertWord(f);if(!await isPDF(pdf))throw Error('Matching PDF could not be regenerated');}
+ if(!valid()||owner!==taOwner())throw Error('Workspace or account changed');
+ await browserTransaction('readwrite',async store=>{if(!valid()||owner!==taOwner())throw Error('Workspace or account changed');const current=await idbResult(store.getMeta(r.path));if(!editorSameRecord(current,before.word))throw Error('Report changed');const pair=editorPairIn(await idbResult(store.index('parent').getAll(current.parent)),r);if((pair||before.pair)&&!editorSameRecord(pair,before.pair))throw Error('PDF changed');archive=await taArchiveStage(store,[current,...(pair?[pair]:[])],'version');await editorWriteMoved(store,current,current.parent,current.name,f);if(pair)await editorWriteMoved(store,pair,pair.parent,pair.name,pdf);},'fast-report');
+ await taArchiveFinish(archive);converted++;taDefectiveScanned.add(key);
+ }finally{setBusy(false);}
+ }catch(err){skipped++;console.warn('Legacy Defective report preserved:',r.name,err.message);}
+ }
+ if(converted&&owner===taOwner())await refreshLibrary();
+ return {converted,skipped};
+ }finally{taDefectiveMigrationRunning=false;}
+}
 function editorSameRecord(a,b){return !!a&&!!b&&a.kind===b.kind&&a.id===b.id&&a.modified===b.modified&&a.cloudId===b.cloudId&&a.hash===b.hash&&a.size===b.size;}
 async function editorDestination(store,parts){
  let parent='';for(const [i,name] of parts.entries()){const path=browserPath(parent,name),record=await idbResult(store.getMeta(path));if(!record){if(i===0)throw Error('Report site no longer exists.');await idbResult(store.add({path,parent,name,kind:'directory',id:browserEntryId(),modified:Date.now()}));}else if(record.kind!=='directory')throw Error('Destination folder conflicts with an existing file: '+path);parent=path;}return parent;

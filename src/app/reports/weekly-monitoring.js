@@ -181,7 +181,7 @@ async function wmReadDaily(store,r){
  // Retain the service date internally for reconciliation, but omit the entire row from Weekly Monitoring.
  if(await taReadDailyNoIssue(zip))return {...wmEntry({date}),emptyDailyReport:true};
  if(!Object.hasOwn(values,'Issue')&&!Object.hasOwn(values,'Daily Task'))return null;
- return wmEntry({date,location:values.Location,concern:values.Issue,details:values.Remarks,finding:values['Action Taken'],remarks:values.Status,recommendation:values.Recommendation});
+ return wmEntry({date,location:values.Location,concern:values.Issue,details:taDefectiveRemarks(values.Status,values.Remarks),finding:values['Action Taken'],remarks:taNormalizeReportStatus(values.Status),recommendation:values.Recommendation});
 }
 async function wmReadLedger(store,site){
  const record=await idbResult(store.get(site+'/'+WM_LEDGER));

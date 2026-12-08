@@ -4,7 +4,7 @@ let ndPresetSite='',ndPresetRoot=null,ndPresetRows=[],ndPresetEdit=null,ndPreset
 let ndAppliedPreset=null,ndExpandedPreset=null,ndPresetEditor=null;
 function ndPresetMessage(text,error=false){for(const id of ['ndPresetMessage','ndPresetEditorMessage']){const el=$(id);el.textContent=text;el.style.color=error?'#b42318':'';if(id==='ndPresetEditorMessage')el.hidden=!text;}if(error)techToast(text,'error');else if(/^(?:Preset saved|Preset deleted|Suggestions generated|Imported \d+ premade issue)/i.test(text))techToast(text,'ok');else if(/^(?:General troubleshooting suggestions|Offline suggestions generated)/i.test(text))techToast(text,'info');}
 function ndPresetReadFields(index){return {...Object.fromEntries(Object.entries(ndPresetFields).map(([key,ids])=>[key,$(ids[index]).value.trim()])),equipmentCategory:$(index?'ndPresetEquipmentCategory':'ndEquipmentCategory').value};}
-const ND_STATUS_OPTIONS=Object.freeze(["Resolved","Defective","Pending"]);
+const ND_STATUS_OPTIONS=Object.freeze(["Resolved","Pending"]);
 for(const id of ['ndStatus','nrStatus','ndPresetStatus']){const select=$(id),value=select.value;select.replaceChildren(new Option('Select status',''),...(id==='ndPresetStatus'?[]:ND_STATUS_OPTIONS.map(s=>new Option(s,s))));ndSetStatus(select,id==='ndPresetStatus'?'':value);if(id!=='ndPresetStatus')taStatusColorDropdown(select);}
 function taStatusColorDropdown(select){
  if(!select)return;
@@ -12,7 +12,7 @@ function taStatusColorDropdown(select){
  for(const option of select.options)if(ND_STATUS_OPTIONS.includes(option.value))option.textContent='● '+option.value;
 }
 function ndSetStatus(select,value){
- const raw=(['ndStatus','nrStatus'].includes(select.id)&&String(value??'')==='No Issue')?'':String(value??'');
+ const raw=(['ndStatus','nrStatus'].includes(select.id)&&String(value??'')==='No Issue')?'':taNormalizeReportStatus(value);
  for(const opt of [...select.options])if(opt.dataset.legacyStatus==='true')opt.remove();
  if(raw&&!ND_STATUS_OPTIONS.includes(raw)){
   const opt=new Option(raw+' (existing)',raw);
