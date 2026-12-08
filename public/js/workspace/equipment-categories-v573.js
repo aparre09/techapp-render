@@ -36,7 +36,7 @@ async function taLoadCategorySelect(select,site,initial,options={}){
  const token={},mode=Object.hasOwn(options,'mode')?options.mode:taCategorySelectMode(select),strict=mode!==null&&!options.preserveExisting,previous=String(initial===undefined?select.value:initial||'').trim().toUpperCase(),state=taCategoryBindings.get(select),context={mode,strict,ready:false};
  taCategoryLoadTokens.set(select,token);taCategoryContexts.set(select,context);
  if(state)state.ready=false;
- const placeholder=mode===''?'Select mode first':'Select category';
+ const placeholder=mode===''?'Select mode first':mode==='INSTALLATION'?'List of Warranty':'Select category';
  select.replaceChildren(new Option(placeholder,''));if(previous&&options.preserveExisting)taSetCategoryValue(select,previous);
  try{
   const master=mode===''?[]:(await taCategoryRead(site)).rows;
