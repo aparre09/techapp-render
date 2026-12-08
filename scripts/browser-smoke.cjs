@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.69');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.70');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -666,7 +666,7 @@ const server=http.createServer((req,res)=>{
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const menu=$('taPendingHeaderMenu'),footer=host.querySelector('.ta-p7-commands');
-          const menuLayout={besideClose:menu.nextElementSibling===$('taWorkspaceClose'),visible:visible(menu),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,hasEdit:[...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'),containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
+          const menuLayout={insideDetail:menu.parentElement===host.querySelector('.ta-p7-detail-head')&&menu.previousElementSibling?.textContent==='Issue details',visible:visible(menu),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,hasEdit:[...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'),containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
           menu.click();menuLayout.items=[...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent);closeActionMenu();
 
 
@@ -680,7 +680,7 @@ const server=http.createServer((req,res)=>{
           overview.click();const reset=list().length;
           dlg.close();return {mobile,initial,stats,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
-        assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'View report',hasEdit:false,containsNav:false,buttons:['View report'],items:['Edit Status','Edit Word']});
+        assert.deepEqual(pendingLayout.menuLayout,{insideDetail:true,visible:true,viewLabel:'View report',hasEdit:false,containsNav:false,buttons:['View report'],items:['Edit Status','Edit Word']});
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);

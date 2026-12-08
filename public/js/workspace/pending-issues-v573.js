@@ -103,7 +103,7 @@ function taRenderPendingSplit(host,pending,site,unreadable,owner,valid){
   }
   const head=element('div',undefined,'ta-p7-detail-head');const title=element('h3','Issue details');title.tabIndex=-1;head.append(title);detail.append(head);
   if(!selected){detail.append(element('p','Select a pending issue.','ta-p7-empty'));return;}
-  const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)}]));menu.id='taPendingHeaderMenu';menu.classList.add('ta-pending-v504-more');$('taWorkspaceClose').before(menu);
+  const x=selected,menu=moreButton('Actions for '+x.issue,()=>showActionMenu(menu,[{label:'Edit Status',run:()=>editStatus(x)},{label:'Edit Word',run:()=>openReport(x,true)}]));menu.id='taPendingHeaderMenu';menu.classList.add('ta-pending-v504-more');head.append(menu);
   const hero=element('div',undefined,'ta-p7-hero');hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),status());detail.append(hero);
   const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site],['Age since service',taAgeLabel(x.date)]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
