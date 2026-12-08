@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.03');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.04');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -113,6 +113,22 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(technicalPresetCategory,{legacy:'',saved:'GP20',changed:true,editorValue:'GP20',editorOptions:['','GP20','UPS'],rendered:true,formCategory:'GP20',extracted:'GP20'});
         console.log('PASS: '+name+' technical Premade Subject equipment category persistence, legacy compatibility, editor options, list display and DOCX extraction.');
+        const presetModeFilter=await page.evaluate(()=>{
+          const oldRows=ntRows,oldReady=ntReady,oldExpanded=ntExpanded,search=$('ntSearch'),filter=$('ntModeFilter'),oldSearch=search.value,oldFilter=filter.value;
+          const base={causes:'',action:'Checked',recommendation:'',status:'',remarks:'',equipmentCategory:'GP20'};
+          try{
+            ntReady=true;ntRows=[{...base,subject:'GP20 INSTALLATION',mode:'INSTALLATION'},{...base,subject:'GP20 FAULT',mode:'DAMAGED'},{...base,subject:'UPS FAULT',mode:'DAMAGED',equipmentCategory:'UPS'},{...base,subject:'Legacy inspection',mode:''}];
+            const names=()=>[...$('ntList').querySelectorAll('.nd-preset-head strong')].map(x=>x.textContent);
+            search.value='';filter.value='';ntRender();const all=names().length;
+            filter.value='INSTALLATION';filter.dispatchEvent(new Event('change'));const install=names();
+            filter.value='DAMAGED';filter.dispatchEvent(new Event('change'));const troubleshoot=names();
+            search.value='UPS';search.dispatchEvent(new Event('input'));const combined=names();
+            filter.value='INSTALLATION';filter.dispatchEvent(new Event('change'));const empty=names().length===0&&$('ntList').textContent.includes('No matching presets');
+            return {all,install,troubleshoot,combined,empty,options:[...filter.options].map(o=>o.textContent),sideBySide:filter.parentElement.contains(search)&&getComputedStyle(filter.parentElement).display==='grid'};
+          }finally{ntRows=oldRows;ntReady=oldReady;ntExpanded=oldExpanded;search.value=oldSearch;filter.value=oldFilter;ntRender();}
+        });
+        assert.deepEqual(presetModeFilter,{all:4,install:['GP20 INSTALLATION'],troubleshoot:['GP20 FAULT','UPS FAULT'],combined:['UPS FAULT'],empty:true,options:['All Modes','Installation','Troubleshoot'],sideBySide:true});
+        console.log('PASS: '+name+' premade subject side-by-side mode filter, combined search, counts and legacy compatibility.');
         const weeklyStatus=await page.evaluate(async()=>{const file=await wmBuildWorkbook({date:'2026-12-07',company:'Test',branch:'Test',entries:[{date:'2026-12-07',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',concern:'UPS',details:'Checked',finding:'Tested',remarks:'Pending',recommendation:'Monitor'}]});const zip=await JSZip.loadAsync(await file.arrayBuffer()),doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');const cells=[...doc.getElementsByTagName('c')],value=ref=>cells.find(c=>c.getAttribute('r')===ref)?.textContent;return {headers:['A','B','C','D','E','F','G'].map(c=>value(c+'6')),status:value('F7'),location:value('B7'),locationStyle:cells.find(c=>c.getAttribute('r')==='B7')?.getAttribute('s'),formLabel:document.querySelector('label[for="wmRemarks"]').textContent};});
         assert.deepEqual(weeklyStatus,{headers:['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'],status:'Pending',location:'T2 RENT A CAR ENTRANCE — LONG LOCATION',locationStyle:'6',formLabel:'Status'});
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
