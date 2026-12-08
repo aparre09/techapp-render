@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.00');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.01');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -239,6 +239,26 @@ const server=http.createServer((req,res)=>{
            const protectedLedger={version:1,sources:{},weeks:{[data.date]:{manual:[],manualCreated:true,file:{name:weekly.name,id:weekly.id,modified:weekly.modified}}}};
            map.set(weekly.path,weekly);if(await wmRemoveEmptyLinkedWeek(store,'MCIA',protectedLedger,data.date,[...map.values()])||!map.has(weekly.path))throw Error('Manual workbook not protected');
            protectedLedger.weeks[data.date].manualCreated=false;protectedLedger.weeks[data.date].file.modified=999;if(await wmRemoveEmptyLinkedWeek(store,'MCIA',protectedLedger,data.date,[...map.values()])||!map.has(weekly.path))throw Error('Unverified workbook not protected');
+           // A tagged empty Daily Report creates a real workbook with blank data cells, even when it is the first report of the week.
+           const emptyOnly=await make({...daily,date:'2026-12-14',location:'Parking area',daily:'Routine inspection',issue:'',action:'',remarks:'',recommendation:'',status:'',emptyReport:true},'MCIA','empty-only');
+           map.set(emptyOnly.path,emptyOnly);await window.techWeeklyOnWrite(store,[emptyOnly],[]);
+           const emptyLedger=(await wmReadLedger(store,'MCIA')).data,emptyLink=emptyLedger.weeks['2026-12-14']?.file;
+           if(!emptyLink)throw Error('Empty-only Daily Report did not create weekly workbook');
+           const emptyPath=pathFor({site:'MCIA',type:'WEEKLY-MONITORING',date:'2026-12-14'}).join('/')+'/'+emptyLink.name;
+           const blankZip=await JSZip.loadAsync(await map.get(emptyPath).blob.arrayBuffer()),blankDoc=xmlDoc(await blankZip.file('xl/worksheets/sheet1.xml').async('string'));
+           const blankCells=[...blankDoc.getElementsByTagNameNS('*','c')],blankHeaders=blankCells.filter(c=>/^[A-G]6$/.test(c.getAttribute('r'))).map(c=>c.textContent);
+           if(JSON.stringify(blankHeaders)!==JSON.stringify(['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'])||blankCells.filter(c=>Number(c.getAttribute('r').slice(1))>=7).some(c=>c.textContent))throw Error('Empty-only workbook must retain headers and no data');
+           const secondEmpty=await make({...daily,date:'2026-12-15',location:'Parking area',daily:'Routine inspection',issue:'',action:'',remarks:'',recommendation:'',status:'',emptyReport:true},'MCIA','empty-second');
+           map.set(secondEmpty.path,secondEmpty);await window.techWeeklyOnWrite(store,[secondEmpty],[]);
+           if((await wmReadLedger(store,'MCIA')).data.weeks['2026-12-14'].file.id!==emptyLink.id)throw Error('Empty-only week duplicated');
+           map.delete(emptyOnly.path);await window.techWeeklyOnWrite(store,[],[emptyOnly]);if(!map.has(emptyPath))throw Error('Empty-only workbook removed too early');
+           map.delete(secondEmpty.path);await window.techWeeklyOnWrite(store,[],[secondEmpty]);if(map.has(emptyPath))throw Error('Last empty report deletion failed');
+           const priorEmpty=await make({...daily,date:'2026-12-21',location:'Parking area',daily:'Routine inspection',issue:'',action:'',remarks:'',recommendation:'',status:'',emptyReport:true},'MCIA','empty-prior');
+           map.set(priorEmpty.path,priorEmpty);const priorLedger=(await wmReadLedger(store,'MCIA')).data;priorLedger.sources[priorEmpty.id]={modified:priorEmpty.modified,entry:await wmReadDaily(store,priorEmpty),readerVersion:WM_DAILY_READER_VERSION};
+           const backfill=await wmReconcileDailyReports(store,'MCIA',priorLedger,[...map.values()]);
+           if(!backfill.affected.has('2026-12-21'))throw Error('Previously skipped empty-only week not scheduled for recovery');
+           await wmSaveWeek(store,'MCIA',priorLedger,'2026-12-21',snapshot);
+           if(wmDailyNeedsReconcile(priorEmpty,priorLedger))throw Error('Empty-only backfill not idempotent');
            return {rows:snapshot.rows,unreadable:snapshot.unreadable,headers:['A','B','C','D','E'].map(c=>get(c+'6')),sheets:book.includes('name="Weekly Monitoring"')&&book.includes('name="Pending Issues"'),first:get('C7'),remarks:get('D7'),oldDate:get('A8'),status:get('E8'),note:get('A5'),unchanged,duplicateBlocked,updated:updated.rows.map(x=>x.details)};
           }finally{taOwner=oldOwner;}
         });

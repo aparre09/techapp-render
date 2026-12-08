@@ -3183,14 +3183,15 @@ async function wmSyncPendingWorkbooks(store,site,ledger,snapshot=null,skip=new S
  }
  return {updated,failed};
 }
+function wmEmptyWeekNeedsWorkbook(ledger,entry){const monday=wmWeekStart(entry?.date||'');return entry?.emptyDailyReport===true&&!!monday&&!ledger.weeks[monday]?.file&&!ledger.weeks[monday]?.legacyRecovery;}
 function wmDailyNeedsReconcile(r,ledger){
- const old=ledger.sources[r.id];return !old||old.modified!==r.modified||old.readerVersion!==WM_DAILY_READER_VERSION;
+ const old=ledger.sources[r.id];return !old||old.modified!==r.modified||old.readerVersion!==WM_DAILY_READER_VERSION||wmEmptyWeekNeedsWorkbook(ledger,old.entry);
 }
 async function wmReconcileDailyReports(store,site,ledger,records){
  const candidates=records.filter(r=>wmDaily(r)&&r.path.split('/')[0]===site&&wmDailyNeedsReconcile(r,ledger)),affected=new Set(),skipped=[];let changed=0;
  for(let i=0;i<candidates.length;i+=3){
   const results=await Promise.all(candidates.slice(i,i+3).map(async r=>{try{return {r,entry:await wmReadDaily(store,r)};}catch{return {r,entry:null};}}));
-  for(const {r,entry} of results){if(!entry){skipped.push(r.name);continue;}const old=ledger.sources[r.id];ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};changed++;const hadDateOnlyRow=old?.readerVersion===3&&old.entry?.emptyDailyReport===true;if(hadDateOnlyRow||JSON.stringify(old?.entry)!==JSON.stringify(entry)){if(old?.entry&&(hadDateOnlyRow||wmHasEntry(old.entry)))affected.add(wmWeekStart(old.entry.date));if(wmHasEntry(entry))affected.add(wmWeekStart(entry.date));}}
+  for(const {r,entry} of results){if(!entry){skipped.push(r.name);continue;}const old=ledger.sources[r.id];ledger.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};changed++;const hadDateOnlyRow=old?.readerVersion===3&&old.entry?.emptyDailyReport===true;if(hadDateOnlyRow||JSON.stringify(old?.entry)!==JSON.stringify(entry)){if(old?.entry&&(hadDateOnlyRow||wmHasEntry(old.entry)||old.entry.emptyDailyReport===true))affected.add(wmWeekStart(old.entry.date));if(wmHasEntry(entry)||entry.emptyDailyReport===true)affected.add(wmWeekStart(entry.date));}else if(wmEmptyWeekNeedsWorkbook(ledger,entry))affected.add(wmWeekStart(entry.date));}
  }
  return {affected,skipped,changed};
 }
@@ -3268,7 +3269,7 @@ window.techWeeklyOnWrite=async(store,changed,removed)=>{
   if((await idbResult(store.getMeta(site)))?.kind!=='directory')continue;
   const {record,data}=await wmReadLedger(store,site),affected=new Set(),handled=new Set(),deletionWeeks=new Set();let dirty=false;
   for(const r of deleted.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old){const week=wmWeekStart(old.entry.date);if(week){affected.add(week);deletionWeeks.add(week);}delete data.sources[r.id];dirty=true;}}
-  for(const r of incoming.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old?.modified===r.modified&&old.readerVersion===WM_DAILY_READER_VERSION)continue;const entry=await wmReadDaily(store,r).catch(e=>{if(old)throw e;return null;});if(!entry){if(old)throw Error('Could not read linked Daily Report: '+r.name);console.warn('Weekly integration skipped unsupported Daily Report',r.name);continue;}handled.add(r.id);if(old?.entry)affected.add(wmWeekStart(old.entry.date));data.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};if(wmHasEntry(entry)||old)affected.add(wmWeekStart(entry.date));dirty=true;}
+  for(const r of incoming.filter(r=>r.path.split('/')[0]===site)){const old=data.sources[r.id];if(old?.modified===r.modified&&old.readerVersion===WM_DAILY_READER_VERSION&&!wmEmptyWeekNeedsWorkbook(data,old.entry))continue;const entry=await wmReadDaily(store,r).catch(e=>{if(old)throw e;return null;});if(!entry){if(old)throw Error('Could not read linked Daily Report: '+r.name);console.warn('Weekly integration skipped unsupported Daily Report',r.name);continue;}handled.add(r.id);if(old?.entry)affected.add(wmWeekStart(old.entry.date));data.sources[r.id]={modified:r.modified,entry,readerVersion:WM_DAILY_READER_VERSION};if(wmHasEntry(entry)||entry.emptyDailyReport===true||old)affected.add(wmWeekStart(entry.date));dirty=true;}
   if(!dirty&&!record)continue;const records=await idbResult(store.getAll());
   for(const r of removed.filter(r=>wmDailyFile(r)&&r.path.split('/')[0]===site)){const week=wmWeekStart(wmNameDate(r));if(week&&data.weeks[week]?.autoDeleteWhenEmpty){deletionWeeks.add(week);affected.add(week);}}
 
