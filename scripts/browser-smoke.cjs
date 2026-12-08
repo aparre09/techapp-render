@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.09');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.10');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1078,6 +1078,17 @@ const server=http.createServer((req,res)=>{
         });
         assert.ok(warrantyHistoryUI.active&&warrantyHistoryUI.cleared&&warrantyHistoryUI.latestOnly);assert.match(warrantyHistoryUI.block,/Resolve the active report/);assert.equal(warrantyHistoryUI.unblocked,'');assert.match(warrantyHistoryUI.incomplete,/could not be fully verified/);assert.equal(warrantyHistoryUI.source.fileId,'active');assert.deepEqual(warrantyHistoryUI.labels,['Active · Pending','Resolved']);assert.deepEqual(warrantyHistoryUI.calls,['active.docx','older.docx']);assert.equal(warrantyHistoryUI.condition,'Under troubleshooting');
         console.log('PASS: '+name+' warranty active troubleshooting guard, history timeline and active report routing.');
+        const fixedWarrantyDates=await page.evaluate(()=>{
+          const warranty={id:'one',start:'2026-04-17',expiry:'2027-04-17',equipment:'GP60'},report={date:'2026-12-08',status:'Pending'},before=taWarrantyHealth(warranty,'2026-12-08');
+          const saved={...warranty};taWarrantyVerifyFixedDates(warranty,saved);let rejectStart=false,rejectExpiry=false,rejectMissing=false;
+          try{taWarrantyVerifyFixedDates(warranty,{...saved,start:report.date});}catch{rejectStart=true;}
+          try{taWarrantyVerifyFixedDates(warranty,{...saved,expiry:'2027-12-08'});}catch{rejectExpiry=true;}
+          try{taWarrantyVerifyFixedDates(warranty,null);}catch{rejectMissing=true;}
+          const unknown={...warranty,start:''};taWarrantyVerifyFixedDates(unknown,{...unknown});
+          return {start:saved.start,expiry:saved.expiry,service:report.date,unchanged:JSON.stringify(before)===JSON.stringify(taWarrantyHealth(saved,'2026-12-08')),rejectStart,rejectExpiry,rejectMissing};
+        });
+        assert.equal(fixedWarrantyDates.start,'2026-04-17');assert.equal(fixedWarrantyDates.expiry,'2027-04-17');assert.equal(fixedWarrantyDates.service,'2026-12-08');assert.ok(fixedWarrantyDates.unchanged&&fixedWarrantyDates.rejectStart&&fixedWarrantyDates.rejectExpiry&&fixedWarrantyDates.rejectMissing);
+        console.log('PASS: '+name+' warranty start and expiry are protected from troubleshooting service dates.');
         assert.equal(await page.locator('#taWarrantyTroubleshoot683').count(),1);
         const growingWarrantyFields=await page.evaluate(()=>{const dlg=$('taWorkspaceDialog'),wasOpen=dlg.open,form=element('div',undefined,'ta-warranty-troubleshoot'),wrap=element('div',undefined,'ta-wt-field'),area=element('textarea');area.rows=1;wrap.append(area);form.append(wrap);dlg.append(form);if(!wasOpen)dlg.showModal();taWarrantyGrowText(area);const empty=area.getBoundingClientRect().height;area.value=Array.from({length:12},(_,i)=>'Action '+i).join('\n');taWarrantyGrowText(area);const filled=area.getBoundingClientRect().height,resize=getComputedStyle(area).resize;area.value='';taWarrantyGrowText(area);const cleared=area.getBoundingClientRect().height;form.remove();if(!wasOpen)dlg.close();return {empty,filled,cleared,resize};});assert.equal(growingWarrantyFields.resize,'none');assert.ok(growingWarrantyFields.filled>growingWarrantyFields.empty+50);assert.equal(growingWarrantyFields.cleared,growingWarrantyFields.empty);
         // Exercise the actual picker control, decoded preview, export, and remove in a modal.
