@@ -329,10 +329,10 @@ async function importLocal(){if(busy||queue.length||document.querySelector('dial
 async function checkCloud(){try{await enqueue(async()=>{await ensureFolder();await refreshHead(true);});profileMessage('v2.82 · '+accountEmail+' · Drive folder '+folder+' · revision '+state.id+' · '+state.rows.length+' entries');}catch(e){profileMessage(e.message);}}
 async function refreshView(){if(offlineAccess||navigator.onLine===false||reading||!signedIn||!connected()||busy||running||document.hidden||document.querySelector('dialog[open]:not(#reportDialog)'))return;reading=true;try{await enqueue(()=>refreshHead());if(state.id!==shownHead&&!busy&&!document.querySelector('dialog[open]:not(#reportDialog)')){const id=state.id;setBusy(true);try{await refreshLibrary();shownHead=id;}finally{setBusy(false);}}}catch(e){status('Database check failed: '+e.message);}finally{reading=false;}}
 // Installed Android app only: refresh the library without reloading or losing draft forms.
-function pullRefreshPageAllowed(){
- return !!document.querySelector('.page[data-page="saved"]:not([hidden]),.page[data-page="sites"]:not([hidden]),.page[data-page="workspace"]:not([hidden]),.page[data-page="new-report"]:not([hidden])')&&!document.querySelector('dialog[open],#techAccountMenu[open]')&&!document.body.classList.contains('ta-locked');
+function pullRefreshPageAllowed(allowProfile=false){
+ return !!document.querySelector('.page[data-page="saved"]:not([hidden]),.page[data-page="sites"]:not([hidden]),.page[data-page="workspace"]:not([hidden]),.page[data-page="new-report"]:not([hidden])')&&!document.querySelector('dialog[open]')&&(allowProfile||!el('techAccountMenu').open)&&!document.body.classList.contains('ta-locked');
 }
-function pullRefreshReady(){return signedIn&&connected()&&!connecting&&!pendingAuth&&!reading&&!busy&&!running&&!nrWorking&&!editorWorking&&!ndPresetWorking&&!wordConfirmPending&&!document.hidden&&pullRefreshPageAllowed();}
+function pullRefreshReady(allowProfile=false){return signedIn&&connected()&&!connecting&&!pendingAuth&&!reading&&!busy&&!running&&!nrWorking&&!editorWorking&&!ndPresetWorking&&!wordConfirmPending&&!document.hidden&&pullRefreshPageAllowed(allowProfile);}
 function techReleaseVersion(markup){return /<span class="techapp-version">v(\d+(?:\.\d+)+)<\/span>/.exec(markup)?.[1]||'';}
 function techReleaseNewer(remote,current){
  if(!/^\d+(?:\.\d+)+$/.test(remote)||!/^\d+(?:\.\d+)+$/.test(current))return false;
@@ -349,8 +349,13 @@ async function checkMobileRelease(){
  if(!latest||!/^\d+(?:\.\d+)+$/.test(current))throw Error('Could not verify the current release.');
  if(techReleaseNewer(current,latest))throw Error('Server is currently serving v'+latest+'; keeping v'+current+'.');return techReleaseNewer(latest,current)?latest:'';
 }
-async function pullRefreshLibrary(progress=()=>{},verifiedRelease){
- if(!pullRefreshReady())throw Error('Refresh is unavailable while editing or saving.');
+// Carry the active page in both the fragment and query, so a shell redirect cannot silently select Home.
+function techReleaseNavigation(href,latest,page){
+ const next=new URL(href);next.searchParams.delete('_ta_check');next.searchParams.set('_ta_release',latest+'-'+Date.now());
+ next.searchParams.set('_ta_page',page);next.hash=page;return next;
+}
+async function pullRefreshLibrary(progress=()=>{},verifiedRelease,allowProfile=false){
+ if(!pullRefreshReady(allowProfile))throw Error('Refresh is unavailable while editing or saving.');
  reading=true;setBusy(true);
  try{
   progress('Checking for updates…');
@@ -363,16 +368,17 @@ async function pullRefreshLibrary(progress=()=>{},verifiedRelease){
    versionState(message);return {updating:false,checkFailed,message};
   }
   if(latest){
-   if((!pullRefreshPageAllowed()||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||connecting||pendingAuth||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update v'+latest+' available. Finish current work, then pull again.');
+   if((!pullRefreshPageAllowed(allowProfile)||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||connecting||pendingAuth||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update v'+latest+' available. Finish current work, then pull again.');
    progress('Updating to v'+latest+'…');
    // Persist the still-valid session before navigating; no sign-out or storage reset.
    await saveSession();
-   if(!signedIn||!connected()||(!pullRefreshPageAllowed()||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update paused. Finish current work and pull again.');
+   if(!signedIn||!connected()||(!pullRefreshPageAllowed(allowProfile)||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update paused. Finish current work and pull again.');
    try{const registration=await navigator.serviceWorker?.getRegistration();if(registration)await registration.update();}catch(e){console.warn('Worker update check:',e.message);}
-   if(!signedIn||!connected()||(!pullRefreshPageAllowed()||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update paused. Finish current work and try again.');
-   try{sessionStorage.setItem('techapp.expected.release',latest);}catch{}
-   const next=new URL('/index.html',location.origin);next.searchParams.set('_ta_release',latest+'-'+Date.now());
-   const page=document.querySelector('.page:not([hidden])')?.dataset.page;if(['saved','sites','workspace'].includes(page))next.hash=page;
+   if(!signedIn||!connected()||(!pullRefreshPageAllowed(allowProfile)||!!document.querySelector('.page[data-page="new-report"]:not([hidden])'))||document.hidden||running||nrWorking||editorWorking||ndPresetWorking||wordConfirmPending||queue.length)throw Error('Update paused. Finish current work and try again.');
+   const page=document.querySelector('.page[data-page]:not([hidden])')?.dataset.page;
+   if(!['saved','sites','workspace'].includes(page))throw Error('Update paused. Finish your current work and try again.');
+   const next=techReleaseNavigation(location.href,latest,page);
+   try{sessionStorage.setItem('techapp.expected.release',latest);sessionStorage.setItem('techapp.release.return-page',JSON.stringify({page,release:latest,at:Date.now()}));}catch{}
    location.replace(next.href);
    return {updating:true};
   }
@@ -447,26 +453,24 @@ async function checkVersionAndOffer(force=false){
 if(versionButton)versionButton.onclick=async()=>{
  if(versionChecking)return;
  if(!navigator.onLine){versionState('Offline. Connect to refresh TechApp.');return;}
- const menu=el('techAccountMenu');
  versionChecking=true;versionButton.disabled=true;lastVersionCheck=Date.now();
  versionState('Checking deployed version…');
  let navigating=false,latest='';
  try{
   latest=await checkMobileRelease();
-  if(menu)menu.open=false;
-  if(!pullRefreshReady()||queue.length){
+  if(!pullRefreshReady(true)||queue.length){
    versionButton.textContent=latest?'Update to v'+latest:'Refresh / Check updates';
    versionState(latest?'Update v'+latest+' available. Finish editing or saving and retry.':'App is up to date. Finish current activity before refreshing reports.');
    return;
   }
-  const result=await pullRefreshLibrary(versionState,latest);
+  const result=await pullRefreshLibrary(versionState,latest,true);
   navigating=result.updating;
   if(!navigating){
    versionButton.textContent=latest?'Update to v'+latest:'Refresh / Check updates';
    versionState(result.message||'Reports refreshed · latest version verified.');
   }
  }catch(e){versionState(e.message||'Refresh failed. Please retry.');}
- finally{versionChecking=false;versionButton.disabled=false;if(!navigating&&menu)menu.open=true;}
+ finally{versionChecking=false;versionButton.disabled=false;}
 };
 try{const expected=sessionStorage.getItem('techapp.expected.release'),current=(document.querySelector('.techapp-version')?.textContent||'').trim().replace(/^v/,'');if(expected){sessionStorage.removeItem('techapp.expected.release');versionState(techReleaseNewer(expected,current)?'Update not loaded yet. Check for updates again.':'App updated to v'+current+'.');}}catch{}
 window.addEventListener('focus',()=>void checkVersionAndOffer());

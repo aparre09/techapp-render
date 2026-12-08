@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.45');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.46');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -47,6 +47,17 @@ const server=http.createServer((req,res)=>{
         const profileLayout=await page.evaluate(()=>{const menu=$('techAccountMenu'),close=$('taProfileClose'),row=menu.querySelector('.ta-google-service>div');menu.open=true;const shape={display:getComputedStyle(row).display,columns:getComputedStyle(row).gridTemplateColumns,closeLabel:close.getAttribute('aria-label'),signout:$('renderDisconnect').textContent.trim(),settings:!!menu.querySelector('#taAISettings #ndGeminiSetup')&&!!menu.querySelector('#taDatabaseMonitor #taDbUsageRefresh')};close.click();shape.closed=!menu.open;return shape;});
         assert.equal(profileLayout.display,'grid');assert.notEqual(profileLayout.columns,'none');assert.equal(profileLayout.closeLabel,'Close profile menu');assert.equal(profileLayout.signout,'Sign out');assert.equal(profileLayout.settings,true);assert.equal(profileLayout.closed,true);
         console.log('PASS: '+name+' compact profile controls.');
+        const releaseRoute=await page.evaluate(()=>{
+          const base=location.origin+'/';
+          return {workspace:taReleaseStartPage(base+'?_ta_release=6.46-1&_ta_page=workspace#saved'),sites:taReleaseStartPage(base+'#sites'),fallback:taReleaseStartPage(base+'#saved',{page:'workspace',release:'6.46',at:Date.now()},'6.46','6.46'),draft:taReleaseStartPage(base+'?_ta_release=6.46-1&_ta_page=new-report#new-report'),normal:taReleaseStartPage(base+'#saved')};
+        });
+        assert.deepEqual(releaseRoute,{workspace:'workspace',sites:'sites',fallback:'workspace',draft:'saved',normal:'saved'});
+        await page.evaluate(()=>showPage('workspace'));
+        await page.reload({waitUntil:'load'});
+        await page.waitForFunction(()=>document.body.dataset.taAuthView==='login'&&!$('taSignIn').disabled);
+        assert.equal(await page.evaluate(()=>document.querySelector('.page[data-page]:not([hidden])').dataset.page),'workspace');
+        await page.evaluate(()=>showPage('saved'));
+        console.log('PASS: '+name+' refresh route retention and safe startup.');
         const reviewSwipe=await page.evaluate(()=>{
           const dialog=$('taReviewDialog'),panel=$('taReviewResults'),previous=taReviewRun;
           const fields=['Issue','Action Taken','Recommendation'].map(label=>({label,raw:'Original '+label,input:element('textarea')}));
