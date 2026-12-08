@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.75');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.76');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -391,6 +391,8 @@ const server=http.createServer((req,res)=>{
           const metadata=available.map(r=>({...r,kind:'file',id:r.handle.id}));
           let actual=metadata;const store={index:()=>({getAll:()=>req(actual.filter(r=>r.path.startsWith(base)))}),getMeta:path=>req(actual.find(r=>r.path===path))};
           await taDeleteVerifyTargets(store,[word],targets);
+          const weeklyPdf={...pdf,path:'MCIA/2026/12/Weekly Monitoring/test.pdf',name:'test.pdf'},weeklyExcel={...word,path:'MCIA/2026/12/Weekly Monitoring/test.xlsx',name:'test.xlsx'};
+          if(!taWeeklyPdfRecoveryBypass([weeklyPdf],[weeklyPdf])||taWeeklyPdfRecoveryBypass([weeklyPdf],[weeklyPdf],true)||taWeeklyPdfRecoveryBypass([weeklyExcel],[weeklyExcel])||taWeeklyPdfRecoveryBypass([weeklyPdf],[weeklyPdf,weeklyExcel])||taWeeklyPdfRecoveryBypass([pdf],[pdf]))throw Error('Weekly PDF recovery override scope failed');
           actual=metadata.filter(r=>r.path!==pdf.path);let changed=false;try{await taDeleteVerifyTargets(store,[word],targets);}catch{changed=true;}
           actual=metadata.map(r=>r.path===pdf.path?{...r,modified:2}:r);let edited=false;try{await taDeleteVerifyTargets(store,[word],targets);}catch{edited=true;}
           const deleted=[word,pdf,other].map((r,i)=>({...r,id:'trash-'+i,owner:'fixture',kind:'trash',pairId:i<2?'pair-one':null,created:100,blob:new Blob(['test'])}));
