@@ -146,7 +146,7 @@ async function upInit(q,forcedType='',refresh=false){
  if(parsed.found.includes('subject'))q.subject=(values.subject||'').toUpperCase().slice(0,120);
  if(q.type==='TECHNICAL-REPORT'&&parsed.found.includes('subject'))q.subjectNaming=true;
  if(q.type==='TECHNICAL-REPORT'&&(!refresh||!q.upModeManual))upApplyDetectedMode(q,values,parsed.storedMode,parsed.duplicates);
- q.up={values:{...values},storedMode:parsed.storedMode,templateMode:existing?.templateMode,found:parsed.found,duplicates:parsed.duplicates,locationValues:parsed.locationValues,compatible:parsed.compatible,locked:parsed.locked,format:'standard',applied:existing?.applied||'original',source:existing?.source||q.wordFile,accepted:existing?.accepted||false,templateType:existing?.templateType,templateSite:existing?.templateSite};
+ q.up={values:{...values},storedMode:parsed.storedMode,templateMode:existing?.templateMode,found:parsed.found,duplicates:parsed.duplicates,locationValues:parsed.locationValues,compatible:parsed.compatible,locked:parsed.locked,format:'standard',applied:existing?.applied||'original',source:existing?.source||q.wordFile,accepted:existing?.accepted||false,templateType:existing?.templateType,templateSite:existing?.templateSite,templateCategory:existing?.templateCategory};
  // Inferred date/site are review metadata. Do not rewrite missing document fields unless the user changes them or explicitly transforms the document.
  q.up.base={...upValues(q)};
 }
@@ -460,11 +460,22 @@ async function upPreviewFile(q){
   await showSavedPreview({name:original.name,handle:{getFile:async()=>original}});
  }finally{q.upOldPreviewPending=false;}
 }
+async function upEditReviewWord(q){
+ if(busy||editSession||taUploadStep!==2||!queue.includes(q)||!q.wordFile||!(/\.docx$/i.test(q.wordFile.name)))return;
+ if(upSupported(q)){
+  const required=missing(q);if(required.length){notice('Review report: '+required.join(', ')+'.','error');return;}
+  await upWithWord(q,()=>openWordEditor(q));
+ }else await openWordEditor(q);
+}
 function upFileActions(q){
  const host=$('taUploadActions');host.replaceChildren();if(!q)return;const button=(label,svg,fn)=>{const b=element('button',undefined,'small up-file-action');b.type='button';b.disabled=busy;b.title=label;b.setAttribute('aria-label',label);b.innerHTML=svg;b.onclick=fn;host.append(b);return b;};
  const word=q.wordFile,excel=q.excelFile,pdf=q.pdfFile;
 
  const file=word||excel||pdf;if(file)button('View old document','<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',()=>upPreviewFile(q));
+ if(taUploadStep===2&&word&&/\.docx$/i.test(word.name)){
+  const edit=button('Edit Word','<svg viewBox="0 0 24 24"><path d="M13 6H5v15h14v-8M16 3l5 5-9 9-5 1 1-5z"/></svg>',()=>upEditReviewWord(q));
+  edit.append(element('span','Edit Word'));edit.style.width='auto';edit.style.paddingInline='9px';edit.style.gap='5px';
+ }
  button('Replace file','<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg>',()=>{$('taUploadReplace').value='';$('taUploadReplace').click();});
  button('Remove report','<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>',()=> $('clear').click()).classList.add('up-remove');
 }
