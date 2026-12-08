@@ -451,13 +451,14 @@ function upReportFields(q,updatePreview){
 }
 function upOpenReview(q){if(busy||taUploadStep!==2||!queue.includes(q)||!upSupported(q)||!taOwner())return;const subject=[...$('queue').querySelectorAll('input')].find(el=>el.getAttribute('aria-label')==='Subject');const inputs=[...(q.type==='TECHNICAL-REPORT'&&subject?[subject]:[]),...$('queue').querySelectorAll('textarea[data-upload-key]')];const fields=inputs.filter(el=>!el.disabled&&el.value.trim()&&!(q.type==='DAILY-REPORT'&&el.dataset.uploadKey==='daily')).map(input=>{const key=input===subject?'subject':input.dataset.uploadKey;return {id:'up-'+key,key,input,label:UP_FIELDS[key],raw:input.value};});const checks=$('taReviewChecks');checks.replaceChildren(element('strong','Completeness check'),...missing(q).map(m=>element('p','Review '+m+'.')));if(!missing(q).length)checks.append(element('p','Review extracted text before saving.'));$('taReviewStatus').textContent='';$('taReviewTitle').textContent='AI Review Report';taReviewRun={owner:taOwner(),storage:root,upload:q,fields,suggestions:[],running:false};taReviewDashboardInit(taReviewRun);$('taReviewDialog').showModal();}
 async function upPreviewFile(q){
- if(busy||taUploadStep!==2||!queue.includes(q)||$('savedPreview').open||q.upOldPreviewPending)return;
+ if(busy||editSession||taUploadStep!==2||!queue.includes(q)||$('savedPreview').open||q.upOldPreviewPending)return;
+ if(q.wordFile&&/\.docx$/i.test(q.wordFile.name)&&q.wordFile.size<=25*1024*1024){await openWordEditor(q,{pictureOnly:true});return;}
  const original=q.up?.source||q.wordFile||q.excelFile||q.pdfFile;if(!original)return;
  q.upOldPreviewPending=true;
  try{
   const accepted=await techConfirm({title:'Are you sure you want to view the old document?',message:'View the original uploaded document before the TechApp changes.',accept:'View old document',tone:'info'});
   if(!accepted||busy||taUploadStep!==2||!queue.includes(q)||$('savedPreview').open)return;
-  await showSavedPreview({name:original.name,handle:{getFile:async()=>original}});
+  await showSavedPreview({name:original.name,handle:{getFile:async()=>original}},undefined,true);
  }finally{q.upOldPreviewPending=false;}
 }
 
@@ -547,7 +548,7 @@ async function upAttachEditorPictures(s,zip){
  if(!targets.length||!part)return;
  const rels=xmlDoc(await part.async('string')),relations=new Map([...rels.documentElement.children].map(n=>[n.getAttribute('Id'),n]));
  const state=s.uploadPictures={removed:new Set(),adjustments:new Map(),identities:targets.map(upPictureIdentity)};
- const section=element('section',undefined,'editor-section up-inline-pictures');section.append(s.pictureOnly?wordBodyHeading('Document body'):element('h3','Attached Pictures'));if(s.pictureOnly)section.querySelector('h3').firstChild.textContent='Attached Pictures';const list=element('div',undefined,'up-inline-picture-list');section.append(list);
+ const section=element('section',undefined,'editor-section up-inline-pictures');section.append(element('h3','Attached Pictures'));const list=element('div',undefined,'up-inline-picture-list');section.append(list);
  for(const [index,target] of targets.entries()){
   const rel=relations.get(target.id),path=rel?.getAttribute('Target');if(!path||rel.getAttribute('TargetMode')==='External')continue;
   const uri=new URL(path,'https://docx.local/word/document.xml');if(uri.origin!=='https://docx.local')continue;
@@ -569,15 +570,11 @@ async function upAttachEditorPictures(s,zip){
  if(list.children.length)$('editorFields').append(section);
 }
 
-async function upEditReviewPictures(q){
- if(busy||editSession||taUploadStep!==2||!queue.includes(q)||!q.wordFile||!(/\.docx$/i.test(q.wordFile.name)))return;
- await openWordEditor(q,{pictureOnly:true});
-}
 function upFileActions(q){
  const host=$('taUploadActions');host.replaceChildren();if(!q)return;const button=(label,svg,fn)=>{const b=element('button',undefined,'small up-file-action');b.type='button';b.disabled=busy;b.title=label;b.setAttribute('aria-label',label);b.innerHTML=svg;b.onclick=fn;host.append(b);return b;};
  const word=q.wordFile,excel=q.excelFile,pdf=q.pdfFile;
- if(word||excel||pdf)button('View old document','<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',()=>upPreviewFile(q));
- if(taUploadStep===2&&word&&/\.docx$/i.test(word.name))button('Edit pictures','<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg>',()=>upEditReviewPictures(q));
+ if(word||excel||pdf)button('View document','<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',()=>upPreviewFile(q));
+
 }
 
 function renderQueue(){const host=$('queue');host.replaceChildren();$('queueCount').textContent=queue.length+' report'+(queue.length===1?'':'s')+' ready for review';if(!queue.length)host.append(element('div','No reports queued. Browse for a Word, PDF or Excel document.','queue-empty'));for(const q of queue){const card=element('div',undefined,'item'),fields=element('div',undefined,'fields'),prev=element('div',preview(q),'preview'),warning=element('div','','needs-review');const updatePreview=()=>{technicalFields.hidden=q.type!=='TECHNICAL-REPORT';prev.textContent=preview(q);const m=missing(q);warning.textContent=m.length?'Review required: '+m.join(', '):q.createdFromTemplate&&incompleteTech(q)?'Draft: add Location to use the standard technical-report filename. Equipment and Issue are optional. You may also save this draft and edit the Word document later.':'';};const update=(k,v)=>{q[k]=v;if(k==='location')q.locationManual=true;if(k==='type'){if((q.up||q.pdfFile)&&v==='TECHNICAL-REPORT'){q.subjectNaming=true;upApplyDetectedMode(q,q.up?.values||q.pdfValues||{},q.up?.storedMode||'',q.up?.duplicates||[]);if(q.pdfFile)upResolveRegisteredLocation(q,q.pdfValues||{});}renderQueue();return;}updatePreview();};const dateField=field('Report date',q.date,'date',v=>update('date',v));fields.append(dateField,field('Report type',q.type,'select',v=>update('type',v),q.existingTechnical?Object.entries(reportTypes).filter(([k])=>k==='TECHNICAL-REPORT'):q.up?.applied==='standard'?Object.entries(reportTypes).filter(([k])=>['DAILY-REPORT','TECHNICAL-REPORT'].includes(k)):[['','Select type'],...Object.entries(reportTypes)]),field('Site',q.site,'select',async v=>{if(q.site===v)return;q.site=v;if(q.up){q.upLocationLoadRequest=null;q.upLocationLoadingSite='';q.upLocationLoading=false;q.upLocationError=false;q.upLocationRequest=null;q.upLocationAttempt='';upResolveRegisteredLocation(q);renderQueue();if(sites.includes(v)&&!presetValues(v,'locations').length)await upLoadLocationPresets(q,v);if(q.site!==v||!queue.includes(q))return;upRefreshLocation(q);return;}else if(q.pdfFile&&q.type==='TECHNICAL-REPORT'){if(sites.includes(v)&&!presetValues(v,'locations').length)await upLoadLocationPresets(q,v);if(q.site!==v||!queue.includes(q))return;upResolveRegisteredLocation(q,q.pdfValues||{});}else if(q.existingTechnical){q.location=presetValues(v,'locations').find(x=>nameToken(x,60)===nameToken(q.documentLocation,60)&&nameToken(q.documentLocation,60))||'';}else{q.locationManual=q.equipmentManual=q.equipmentIssueManual=false;applyNamingSuggestions(q,q.text);}renderQueue();},[['','Select site'],...sites.map(x=>[x,taSiteDisplayName(x)]),...(q.site&&!sites.includes(q.site)?[[q.site,q.site+' (not registered)']]:[])]));

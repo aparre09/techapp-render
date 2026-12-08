@@ -36,15 +36,15 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.36');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.37');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
 
 
         const uploadToolbar=await page.evaluate(()=>{const prev=taUploadStep;try{taUploadStep=2;upFileActions({wordFile:{name:'test.docx'}});const word=[...$('taUploadActions').querySelectorAll('button')].map(b=>[b.getAttribute('aria-label'),!!b.querySelector('svg'),b.textContent.trim()]);upFileActions({pdfFile:{name:'test.pdf'}});const pdf=[...$('taUploadActions').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));return {word,pdf};}finally{taUploadStep=prev;upFileActions(null);}});
-        assert.deepEqual(uploadToolbar,{word:[['View old document',true,''],['Edit pictures',true,'']],pdf:['View old document']});
-        console.log('PASS: '+name+' compact upload review toolbar contains only eye and picture icons for DOCX.');
+        assert.deepEqual(uploadToolbar,{word:[['View document',true,'']],pdf:['View document']});
+        console.log('PASS: '+name+' upload review toolbar contains only the eye icon.');
         const uploadPictures=await page.evaluate(async()=>{
           const w=WORD_NS,a='http://schemas.openxmlformats.org/drawingml/2006/main',p='http://schemas.openxmlformats.org/drawingml/2006/picture',r=NR_OFFREL,wp='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
           const picture=(name,id)=>'<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="'+name+'"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="'+id+'"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
@@ -67,6 +67,23 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(uploadPictureAdjustments.rotation,[40,80]);assert.deepEqual(uploadPictureAdjustments.size,uploadPictureAdjustments.expected);assert.deepEqual(uploadPictureAdjustments.other,uploadPictureAdjustments.expectedOther);assert.deepEqual(uploadPictureAdjustments.original,uploadPictureAdjustments.expectedOriginal);assert.deepEqual(uploadPictureAdjustments.rebuilt,uploadPictureAdjustments.expected);assert.equal(uploadPictureAdjustments.newRelationship,true);assert.equal(uploadPictureAdjustments.otherRelationship,true);
         console.log('PASS: '+name+' upload Word picture rotation and proportional resize survive standard transformation; other pictures and original are unchanged.');
+
+        const liveReview=await page.evaluate(async()=>{
+          const originalQueue=queue,originalStep=taUploadStep,originalRender=renderDocument,originalOwner=taOwner;
+          const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'Test',location:'T2',status:'Pending',causes:'Test',action:'Test',remarks:'',recommendation:''};
+          const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;canvas.getContext('2d').fillRect(0,0,80,40);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+          const zip=await nrBuildUnsignedZip(data,{});await upInsertPictures(zip,[{photo:{blob,width:80,height:40,extension:'png'},category:'additional'}],data.type);const file=new File([await zip.generateAsync({type:'blob'})],'review.docx'),q={wordFile:file,up:{}};
+          const waitFor=async fn=>{for(let i=0;i<100;i++){if(fn())return true;await new Promise(r=>setTimeout(r,50));}return false;};
+          try{
+            queue=[q];taUploadStep=2;taOwner=()=> 'fixture';renderDocument=async(f,host)=>{const x=await upPictureDraft(f,new Set()),g=upPictureGeometry(x.targets[0]?.node);const wrap=element('div',undefined,'filedoc-wrapper'),p=element('section',undefined,'filedoc');p.dataset.width=String(g?.width||0);p.dataset.height=String(g?.height||0);wrap.append(p);host.replaceChildren(wrap);};
+            await upPreviewFile(q);const dialog=$('wordEditor'),host=$('editorPreviewHost'),button=$('editorPictureToggle');const initial=await waitFor(()=>!!host.querySelector('.filedoc'));const page=host.querySelector('.filedoc'),before=Number(page?.dataset.width),height=Number(page?.dataset.height);
+            const opened=dialog.open&&dialog.dataset.picturesOpen==='false'&&getComputedStyle($('editorPreviewPane')).display!=='none';button.click();const panel=dialog.dataset.picturesOpen==='true'&&getComputedStyle(dialog.querySelector('.editor-fields')).display!=='none';const zoom=getComputedStyle($('editorZoomPercent')).display==='none'&&getComputedStyle($('editorZoomOut')).display!=='none'&&getComputedStyle($('editorZoomIn')).display!=='none';
+            dialog.querySelector('[aria-label="Rotate picture 1 right"]').click();const rotated=await waitFor(()=>Number(host.querySelector('.filedoc')?.dataset.width)===height&&Number(host.querySelector('.filedoc')?.dataset.height)===before);
+            return {initial,opened,panel,zoom,rotated,original:q.wordFile===file};
+          }finally{await closeWordEditor(true);queue=originalQueue;taUploadStep=originalStep;renderDocument=originalRender;taOwner=originalOwner;}
+        });
+        assert.deepEqual(liveReview,{initial:true,opened:true,panel:true,zoom:true,rotated:true,original:true});
+        console.log('PASS: '+name+' eye opens live upload review, picture icon toggles inline controls, and rotation refreshes the DOCX preview without saving.');
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
         assert.deepEqual(noIssue,{issue:'',status:'',marker:true,classified:true,changed:false});
         console.log('PASS: '+name+' Daily No Issue metadata and blank document status.');
