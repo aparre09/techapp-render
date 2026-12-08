@@ -20,8 +20,8 @@ async function taWorkspaceIncidents(mode){
  const valid=()=>epoch===taWorkspaceEpoch&&owner===taOwner()&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site;
  try{
   const rows=library.filter(r=>r.site===site&&!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(savedReportType(r))&&fileFormat(r.name)!=='Other'&&!taDeletePathPending(r.path));
-  const items=await taAnalyticsCollect(rows,owner,valid,host.firstElementChild);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
-  if(mode==='analytics'){taRenderAnalytics(host,items,site);return;}
+  const [items,warranties]=await Promise.all([taAnalyticsCollect(rows,owner,valid,host.firstElementChild),mode==='analytics'?taEquipmentWarrantyRows(site).catch(()=>null):Promise.resolve(null)]);if(!valid())return;host.taLiveItems=items;host.replaceChildren();
+  if(mode==='analytics'){taRenderAnalytics(host,items,site,warranties);return;}
   const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available'),skipped=unreadable.length;
   const pending=taPendingItems(items);
   if(skipped)host.append(element('p',skipped+' report'+(skipped===1?' could':'s could')+' not be read.','muted'));

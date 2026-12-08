@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.20');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.21');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1051,6 +1051,13 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(analyticsReturn,[true,true,true]);
         console.log('PASS: '+name+' analytics unclassified, review and status previews preserve report trace.');
 
+        const warrantyMetric=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA'),oldWarranty=taWorkspaceWarranty,oldOwner=taOwner,site=$('taWorkspaceSite'),oldSite=site.value,oldOptions=[...site.options].map(o=>o.cloneNode(true)),today=localDate(),shift=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+          const rows=[{id:'active',start:shift(-30),expiry:shift(120)},{id:'soon',start:shift(-30),expiry:shift(2)},{id:'expired',start:shift(-30),expiry:shift(-1)}];let opened='';
+          try{site.replaceChildren(new Option('MCIA','MCIA'));site.value='MCIA';taOwner=()=> 'warranty-metric-test';taWorkspaceWarranty=mode=>{opened=mode;};taRenderAnalytics(host,[],'MCIA',rows);const get=()=>host.querySelector('[data-analytics-warranty="available"]');const count=get().querySelector('strong').textContent;const month=$('taAnalyticsMonth');month.value='01';month.dispatchEvent(new Event('change'));const filtered=get().querySelector('strong').textContent;get().click();return {count,filtered,opened,unavailable:taAnalyticsAvailableWarrantyCount(null),empty:taAnalyticsAvailableWarrantyCount([]),statusCards:host.querySelector('.ta-analytics-status-grid').children.length};}finally{taWorkspaceWarranty=oldWarranty;taOwner=oldOwner;site.replaceChildren(...oldOptions);site.value=oldSite;if(dlg.open)dlg.close();}
+        });
+        assert.deepEqual(warrantyMetric,{count:'2',filtered:'2',opened:'all',unavailable:null,empty:0,statusCards:4});
+        console.log('PASS: '+name+' available warranty metric counts active and expiring-soon accepted warranties, excludes expired, opens Warranty Center and is independent of report date filters.');
         const analyticsHeader=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
           taRenderAnalytics(host,[],'MCIA');
