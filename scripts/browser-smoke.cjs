@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.46');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.47');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -117,16 +117,16 @@ const server=http.createServer((req,res)=>{
           const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'UPS fault',location:'T2',status:'Pending',causes:'Inspect UPS',action:'Check connection',recommendation:'Monitor UPS',remarks:'',emptyReport:false};
           const c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg')),photo={blob,width:120,height:80};
           const inspect=async file=>{const z=await JSZip.loadAsync(await file.arrayBuffer()),xml=xmlDoc(await z.file('word/document.xml').async('string')),info=nrEvidenceInfo(xml),groups=fieldGroups(xml).groups;return {mode:info?.mode,heading:info?.heading?nrWordText(info.heading):'',cells:info?.cells.length,pictures:info?.cells.reduce((n,c)=>n+c.getElementsByTagNameNS(WORD_NS,'drawing').length,0),editable:groups.some(g=>g.field==='Action Taken'),text:info?.table?nrWordText(info.table):''};};
-          $('nrPhotoChoices').querySelector('[data-photo-layout="single"]').click();const singleUI=nrPhotoMode()==='single'&&$('nrPairPhotos').hidden&&!$('nrSinglePhoto').hidden;
+          $('nrPhotoChoices').querySelector('[data-photo-layout="single"]').click();const singleUI=nrPhotoMode()==='single'&&$('nrPairPhotos').hidden&&!$('nrSinglePhoto').hidden;const singleGrid=$('nrSinglePhoto'),pairGrid=$('nrPairPhotos'),picker=singleGrid.querySelector('.nr-mobile-photo-add');const fullWidth=getComputedStyle(singleGrid).gridTemplateColumns.trim().split(/\s+/).length===1&&getComputedStyle(picker).display==='flex'&&getComputedStyle(picker).flexDirection==='row'&&picker.htmlFor==='nr-single'&&getComputedStyle(pairGrid).display==='none';
           $('nrPhotoChoices').querySelector('[data-photo-layout="pair"]').click();const pairUI=nrPhotoMode()==='pair'&&!$('nrPairPhotos').hidden&&$('nrSinglePhoto').hidden;
           const pair=await nrBuild(data,{layout:'pair',before:photo,after:photo,single:photo},null,null),single=await nrBuild(data,{layout:'single',before:photo,single:photo},null,null),none=await nrBuild(data,{layout:'single',before:photo},null,null);
           const partial=await nrBuild(data,{layout:'pair',before:photo},null,null);
           const zip=await JSZip.loadAsync(await pair.arrayBuffer()),raw=await zip.file('word/document.xml').async('string'),xml=xmlDoc(raw),groups=fieldGroups(xml).groups;
           for(const g of groups){g.label=g.field;g.input={value:g.original.slice((g.prefix||'').length),validity:{valid:true}};}
           const edited=await editedFile({original:pair,parts:[{path:'word/document.xml',raw,xml,groups}],tech:{mode:'DAMAGED',initialMode:'DAMAGED',photoLayout:'single',initialPhotoLayout:'pair',photos:{single:photo},originalPhotos:{before:photo,after:photo,single:null},extra:{}}});
-          return {singleUI,pairUI,pair:await inspect(pair),single:await inspect(single),none:await inspect(none),partial:await inspect(partial),edited:await inspect(edited)};
+          return {singleUI,pairUI,fullWidth,pair:await inspect(pair),single:await inspect(single),none:await inspect(none),partial:await inspect(partial),edited:await inspect(edited)};
         });
-        assert.equal(photoLayout.singleUI,true);assert.equal(photoLayout.pairUI,true);
+        assert.equal(photoLayout.singleUI,true);assert.equal(photoLayout.pairUI,true);assert.equal(photoLayout.fullWidth,true);
         assert.deepEqual(photoLayout.pair,{mode:'pair',heading:'Please see the Attached Pictures',cells:2,pictures:2,editable:true,text:'BEFOREAFTER'});
         assert.deepEqual(photoLayout.single,{mode:'single',heading:'Please see the Attached Picture',cells:1,pictures:1,editable:true,text:''});
         assert.deepEqual(photoLayout.none,{mode:'pair',heading:'',cells:0,pictures:0,editable:true,text:''});
