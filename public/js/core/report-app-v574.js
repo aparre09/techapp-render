@@ -3386,6 +3386,7 @@ async function nrCreate(tech){
 
 const NT_PRESET_FILE='.fileorg-technical-subjects.json';
 const NT_FIELDS=['subject','causes','action','recommendation','status','remarks'];
+const NT_CATEGORY_FIELD='equipmentCategory';
 let ntRows=[],ntSite='',ntEpoch=0,ntLoading=false,ntSearchTimer,ntAppliedPreset=null;
 /* Utility extracted: ntKey */
 /* Utility extracted: ntModeValue */
@@ -3397,12 +3398,12 @@ let ntRows=[],ntSite='',ntEpoch=0,ntLoading=false,ntSearchTimer,ntAppliedPreset=
 /* Utility extracted: ntSubjectPolarity */
 /* Utility extracted: ntWordNear */
 /* Utility extracted: ntSubjectScore */
-function ntNormalize(p){return {...Object.fromEntries(NT_FIELDS.map(k=>[k,k==='status'?'':String(p?.[k]||'').trim().slice(0,k==='subject'?120:12000)])),mode:ntModeValue(p?.mode)};}
+function ntNormalize(p){return {...Object.fromEntries(NT_FIELDS.map(k=>[k,k==='status'?'':String(p?.[k]||'').trim().slice(0,k==='subject'?120:12000)])),mode:ntModeValue(p?.mode),equipmentCategory:String(p?.equipmentCategory||'').trim().slice(0,80)};}
 function ntValidate(data){
- if(!Array.isArray(data)||data.some(p=>!p||NT_FIELDS.some(k=>typeof p[k]!=='string')||!p.subject.trim())||new Set(data.map(p=>ntKey(p.subject))).size!==data.length)throw Error('Premade Subjects storage is invalid; existing records were preserved.');
- return data.map(p=>({...p,status:''}));
+ if(!Array.isArray(data)||data.some(p=>!p||NT_FIELDS.some(k=>typeof p[k]!=='string')||(p.equipmentCategory!==undefined&&typeof p.equipmentCategory!=='string')||!p.subject.trim())||new Set(data.map(p=>ntKey(p.subject))).size!==data.length)throw Error('Premade Subjects storage is invalid; existing records were preserved.');
+ return data.map(p=>({...p,status:'',equipmentCategory:p.equipmentCategory||''}));
 }
-function ntSame(a,b){return !!a&&!!b&&ntModeValue(a.mode)===ntModeValue(b.mode)&&NT_FIELDS.every(k=>a[k]===b[k]);}
+function ntSame(a,b){return !!a&&!!b&&ntModeValue(a.mode)===ntModeValue(b.mode)&&NT_FIELDS.every(k=>a[k]===b[k])&&(a.equipmentCategory||'')===(b.equipmentCategory||'');}
 function ntFindMatch(rows,subject,original=null){const key=ntKey(subject);if(original){const found=rows.find(p=>ntKey(p.subject)===ntKey(original.subject));if(!found)throw Error('The original premade subject no longer exists. Select another preset or start a new subject.');if(!ntSame(found,original))throw Error('The original preset changed on another device. Select it again before updating.');if(rows.some(p=>p!==found&&ntKey(p.subject)===key))throw Error('Another preset already uses this subject. Choose a different subject.');return found;}return rows.find(p=>ntKey(p.subject)===key)||null;}
 function ntRememberApplied(p){ntAppliedPreset={site:$('nrSite').value,storage:root,owner:taOwner(),serial:nrToken,preset:{...ntNormalize(p),subject:String(p.subject).trim()}};}
 function ntCurrentApplied(){const a=ntAppliedPreset;return a&&a.site===$('nrSite').value&&a.storage===root&&a.owner===taOwner()&&a.serial===nrToken?a.preset:null;}
@@ -3418,7 +3419,7 @@ async function ntWrite(site,entries,mode='merge',remove='',expected=null){
   if(expected){const found=rows.find(p=>ntKey(p.subject)===ntKey(expected.subject));if(!ntSame(found,expected))throw Error('This subject changed on another device. Reopen the list before editing.');if(entries.some(p=>ntKey(p.subject)!==ntKey(expected.subject)&&rows.some(x=>ntKey(x.subject)===ntKey(p.subject))))throw Error('Another preset already uses this subject.');}
   if(mode==='create'&&entries.some(p=>rows.some(x=>ntKey(x.subject)===ntKey(p.subject))))throw Error('This premade subject was saved on another device. Review it before updating.');
   if(remove&&(!expected||!entries.length||entries.some(p=>ntKey(p.subject)!==remove)))rows=rows.filter(p=>ntKey(p.subject)!==remove);
-  for(const raw of entries){const p=ntNormalize(raw);if(!p.subject)continue;p.subject=p.subject.toUpperCase();const i=rows.findIndex(x=>ntKey(x.subject)===ntKey(p.subject));if(i<0)rows.push(p);else if(mode==='replace')rows[i]=p;else{const existing=rows[i],oldMode=ntPresetMode(existing),newMode=ntPresetMode(p);if(oldMode&&newMode&&oldMode!==newMode)continue;rows[i]={...existing,...Object.fromEntries(NT_FIELDS.filter(k=>p[k]&&!existing[k]&&!(k==='causes'&&oldMode==='INSTALLATION')).map(k=>[k,p[k]])),mode:ntModeValue(existing.mode)||p.mode};}}
+  for(const raw of entries){const p=ntNormalize(raw);if(!p.subject)continue;p.subject=p.subject.toUpperCase();const i=rows.findIndex(x=>ntKey(x.subject)===ntKey(p.subject));if(i<0)rows.push(p);else if(mode==='replace')rows[i]=p;else{const existing=rows[i],oldMode=ntPresetMode(existing),newMode=ntPresetMode(p);if(oldMode&&newMode&&oldMode!==newMode)continue;rows[i]={...existing,...Object.fromEntries([...NT_FIELDS,NT_CATEGORY_FIELD].filter(k=>p[k]&&!existing[k]&&!(k==='causes'&&oldMode==='INSTALLATION')).map(k=>[k,p[k]])),mode:ntModeValue(existing.mode)||p.mode};}}
   const json=JSON.stringify(rows);if(new Blob([json]).size>250000)throw Error('Premade Subjects library is full. Remove unused subjects.');
   if(old&&await old.blob.text()===json)return rows;
   await idbResult(store.put({path,parent:site,name:NT_PRESET_FILE,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([json],{type:'application/json'})}));return rows;
@@ -3440,32 +3441,32 @@ async function ntExtract(f){
   if(active){if(['subject','status'].includes(active)&&p[active]){active='';continue;}p[active]+=(p[active]?'\n':'')+line;}
  }
  if(!p.subject)throw Error('No Subject field was found in '+f.name+'.');
- return ntNormalize(p);
+ p.equipmentCategory=await taReadEquipmentCategory(zip);return ntNormalize(p);
 }
-function ntFormValues(){const mode=$('nrMode').value;return ntNormalize({mode,subject:$('nrSubject').value,causes:mode==='INSTALLATION'?'':$('nrCauses').value,action:$('nrAction').value,recommendation:$('nrRecommendation').value,status:$('nrStatus').value,remarks:$('nrRemarks').value});}
+function ntFormValues(){const mode=$('nrMode').value;return ntNormalize({mode,subject:$('nrSubject').value,equipmentCategory:$('nrEquipmentCategory').value,causes:mode==='INSTALLATION'?'':$('nrCauses').value,action:$('nrAction').value,recommendation:$('nrRecommendation').value,status:$('nrStatus').value,remarks:$('nrRemarks').value});}
 async function ntApply(p,fromSuggestion=false){
  if(nrFormBlocked()||$('nrType').value!=='TECHNICAL-REPORT'||$('nrSite').value!==ntSite)return;
  const selectedMode=$('nrMode').value,presetMode=ntPresetMode(p);if(!nrModeValid()){nrMessage('Select Installation or Troubleshoot before applying a premade.',true);return false;}if(presetMode&&presetMode!==selectedMode){techToast('This preset belongs to '+ntModeLabel(presetMode)+'. Select that mode first.','error');return false;}
- const site=ntSite,current=ntFormValues(),conflict=!!$('nrStatus').value||NT_FIELDS.some(k=>(!fromSuggestion||k!=='subject')&&current[k]&&current[k]!==p[k]);
+ const site=ntSite,current=ntFormValues(),conflict=!!$('nrStatus').value||[...NT_FIELDS,NT_CATEGORY_FIELD].some(k=>(!fromSuggestion||k!=='subject')&&current[k]&&current[k]!==(p[k]||''));
  if(conflict&&!await techConfirm({title:'Apply premade subject?',message:'Replace the current subject and report details with this saved preset? Status will remain unselected. Review the action before creating a new report.',accept:'Apply',tone:'warning'}))return;
  if(site!==$('nrSite').value||$('nrType').value!=='TECHNICAL-REPORT'||$('nrMode').value!==selectedMode)return;
- $('nrSubject').value=p.subject;$('nrCauses').value=selectedMode==='INSTALLATION'?'':p.causes;$('nrAction').value=p.action;$('nrRecommendation').value=p.recommendation;$('nrRemarks').value=p.remarks;ndSetStatus($('nrStatus'),'');ntRememberApplied(p);
+ $('nrSubject').value=p.subject;$('nrCauses').value=selectedMode==='INSTALLATION'?'':p.causes;$('nrAction').value=p.action;$('nrRecommendation').value=p.recommendation;$('nrRemarks').value=p.remarks;ndSetStatus($('nrStatus'),'');taApplyPresetCategory($('nrEquipmentCategory'),p.equipmentCategory||'');ntRememberApplied(p);
  nrPresetFields();nrUpdateName();$('ntSubjectSuggestions').hidden=true;if($('ntPremadeDialog').open)$('ntPremadeDialog').close();techToast('Premade subject applied. Review the report before creating.','ok');return true;
 }
 let ntExpanded=null,ntEditing=null,ntReady=false,ntModalBusy=false;
-const NT_LABELS={causes:'Causes',action:'Action Taken',recommendation:'Recommendation',status:'Status',remarks:'Remarks'};
-const NT_EDIT_IDS={mode:'ntEditMode',subject:'ntEditSubject',causes:'ntEditCauses',action:'ntEditAction',recommendation:'ntEditRecommendation',status:'ntEditStatus',remarks:'ntEditRemarks'};
+const NT_LABELS={equipmentCategory:'Equipment Category',causes:'Causes',action:'Action Taken',recommendation:'Recommendation',status:'Status',remarks:'Remarks'};
+const NT_EDIT_IDS={mode:'ntEditMode',subject:'ntEditSubject',equipmentCategory:'ntEditEquipmentCategory',causes:'ntEditCauses',action:'ntEditAction',recommendation:'ntEditRecommendation',status:'ntEditStatus',remarks:'ntEditRemarks'};
 function ntMessage(message='',error=false){for(const id of ['ntMessage','ntEditorMessage']){const el=$(id);el.textContent=message;el.style.color=error?'#b42318':'';if(id==='ntEditorMessage')el.hidden=!message;}}
 function ntControls(){for(const el of $('ntPremadeDialog').querySelectorAll('button,input,textarea,select'))el.disabled=el.id==='ntEditStatus'||ntModalBusy||(!ntReady&&!['ntClose','ntSearch'].includes(el.id));}
 function ntEditorClose(){ntEditing=null;$('ntEditorDialog').hidden=true;$('ntPremadeDialog').classList.remove('nd-has-editor');$('ntEditorMessage').hidden=true;}
-function ntEditorOpen(p){if(ntModalBusy||!ntReady)return;ntEditing={...p};for(const [k,id] of Object.entries(NT_EDIT_IDS)){const el=$(id);if(k==='status'){el.replaceChildren(new Option('Select status',''));ndSetStatus(el,'');}else el.value=k==='mode'?ntPresetMode(p):p[k];}$('ntFormTitle').textContent='Edit premade subject';$('ntSaveLabel').textContent='Save changes';$('ntReset').hidden=false;ntMessage();$('ntEditorDialog').hidden=false;$('ntPremadeDialog').classList.add('nd-has-editor');ntRender();$('ntEditSubject').focus({preventScroll:true});if(matchMedia('(max-width:760px)').matches)$('ntEditorDialog').scrollIntoView({block:'start'});}
+function ntEditorOpen(p){if(ntModalBusy||!ntReady)return;ntEditing={...p};for(const [k,id] of Object.entries(NT_EDIT_IDS)){const el=$(id);if(k==='status'){el.replaceChildren(new Option('Select status',''));ndSetStatus(el,'');}else if(k==='equipmentCategory'){taBindCategoryAuto(el,$('ntEditSubject'),null,p.equipmentCategory||'');void taLoadCategorySelect(el,ntSite,p.equipmentCategory||'');}else el.value=k==='mode'?ntPresetMode(p):p[k];}$('ntFormTitle').textContent='Edit premade subject';$('ntSaveLabel').textContent='Save changes';$('ntReset').hidden=false;ntMessage();$('ntEditorDialog').hidden=false;$('ntPremadeDialog').classList.add('nd-has-editor');ntRender();$('ntEditSubject').focus({preventScroll:true});if(matchMedia('(max-width:760px)').matches)$('ntEditorDialog').scrollIntoView({block:'start'});}
 function ntRender(){
- const host=$('ntList');host.replaceChildren();const term=ntKey($('ntSearch').value),rows=ntRows.filter(p=>!term||NT_FIELDS.some(k=>ntKey(p[k]).includes(term))).sort((a,b)=>a.subject.localeCompare(b.subject));
+ const host=$('ntList');host.replaceChildren();const term=ntKey($('ntSearch').value),rows=ntRows.filter(p=>!term||[...NT_FIELDS,NT_CATEGORY_FIELD].some(k=>ntKey(p[k]).includes(term))).sort((a,b)=>a.subject.localeCompare(b.subject));
  $('ntCount').textContent=term?rows.length+' of '+ntRows.length+' saved':ntRows.length+' saved '+(ntRows.length===1?'preset':'presets');
  if(!rows.length){const empty=element('div',undefined,'nd-empty'),icon=element('span');icon.innerHTML=ND_PRESET_ICONS.list;empty.append(icon,element('strong',ntLoading?'Loading presets…':!ntReady?'Presets unavailable':term?'No matching presets':'No premade subjects yet'),element('span',term?'Try another search.':ntReady?'Use Save Premade in Technical Report.':'Check the message below.','muted'));host.append(empty);}
  for(const p of rows){const key=ntKey(p.subject),card=element('article',undefined,'nd-preset-row'+(ntEditing&&ntKey(ntEditing.subject)===key?' is-editing':'')),top=element('div',undefined,'nd-preset-top'),head=element('button',undefined,'nd-preset-head'),quick=element('button',undefined,'nd-quick-use'),chevron=element('span');head.type=quick.type='button';chevron.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';head.append(element('strong',p.subject),chevron);quick.innerHTML=ND_PRESET_ICONS.use;quick.title='Use preset';quick.setAttribute('aria-label','Quick use: '+p.subject);quick.onclick=()=>ntApply(p);top.append(head,quick);card.append(top);
  const details=element('div',undefined,'nd-preset-expanded');details.hidden=ntExpanded!==key;head.setAttribute('aria-expanded',String(!details.hidden));head.onclick=()=>{const expand=details.hidden;ntExpanded=expand?key:null;for(const item of host.querySelectorAll('.nd-preset-row')){const show=item===card&&expand;item.querySelector('.nd-preset-head').setAttribute('aria-expanded',String(show));item.querySelector('.nd-preset-expanded').hidden=!show;}};
- const dl=element('dl');dl.append(element('dt','Mode'),element('dd',ntModeLabel(ntPresetMode(p))));for(const k of ['causes','action','status','remarks','recommendation'])if(p[k])dl.append(element('dt',NT_LABELS[k]),element('dd',p[k]));details.append(dl.children.length?dl:element('p','No additional details saved.','nd-no-details'));const actions=element('div',undefined,'nd-card-actions');
+ const dl=element('dl');dl.append(element('dt','Mode'),element('dd',ntModeLabel(ntPresetMode(p))));for(const k of ['equipmentCategory','causes','action','status','remarks','recommendation'])if(p[k])dl.append(element('dt',NT_LABELS[k]),element('dd',p[k]));details.append(dl.children.length?dl:element('p','No additional details saved.','nd-no-details'));const actions=element('div',undefined,'nd-card-actions');
  for(const [label,icon,fn] of [['Use preset','use',()=>ntApply(p)],['Edit','edit',()=>ntEditorOpen(p)],['Delete','delete',()=>ntDelete(p)]]){const button=element('button');button.type='button';button.innerHTML=ND_PRESET_ICONS[icon];button.title=label;button.setAttribute('aria-label',label);button.className=label==='Use preset'?'primary':'nd-icon-action'+(label==='Delete'?' nd-delete':'');if(label==='Use preset')button.append(document.createTextNode(label));button.onclick=fn;actions.append(button);}details.append(actions);card.append(details);host.append(card);}
  ntControls();
 }
@@ -3502,7 +3503,7 @@ $('ntPremadeSave').onclick=async()=>{
   const renamed=!!original&&ntKey(original.subject)!==ntKey(p.subject);
   const match=ntFindMatch(await ntRead(site),p.subject,renamed?null:original);
   if(!unchanged())return;
-  if(!await techConfirm({title:match?'Update premade subject?':renamed?'Save as new premade subject?':'Save premade subject?',name:p.subject,type:'Technical Report · '+site,message:match?'Update this preset with your current report details? No duplicate will be created.':renamed?'Save as a separate preset? Your original preset will remain unchanged.':'Save these report details as a reusable preset?',notes:['Subject, Causes, Action Taken, Remarks and Recommendation will be saved. Status remains unselected.',...(renamed?['Original subject: '+original.subject]:[]),'Your current report and other presets remain unchanged.'],accept:match?'Update Premade':renamed?'Save as New':'Save Premade',tone:match?'warning':'info',variant:match?'update':'new'})){if(current())nrMessage('Preset save cancelled.');return;}
+  if(!await techConfirm({title:match?'Update premade subject?':renamed?'Save as new premade subject?':'Save premade subject?',name:p.subject,type:'Technical Report · '+site,message:match?'Update this preset with your current report details? No duplicate will be created.':renamed?'Save as a separate preset? Your original preset will remain unchanged.':'Save these report details as a reusable preset?',notes:['Subject, Equipment Category, Causes, Action Taken, Remarks and Recommendation will be saved. Status remains unselected.',...(renamed?['Original subject: '+original.subject]:[]),'Your current report and other presets remain unchanged.'],accept:match?'Update Premade':renamed?'Save as New':'Save Premade',tone:match?'warning':'info',variant:match?'update':'new'})){if(current())nrMessage('Preset save cancelled.');return;}
   if(!unchanged())return;
   const rows=await ntWrite(site,[p],match?'replace':'create',match?ntKey(match.subject):'',match);
   const saved=rows.find(x=>ntKey(x.subject)===ntKey(p.subject));
