@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.18');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.19');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1171,6 +1171,14 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(realWarrantyScan,{ids:['a','b'],notResolved:1,notEnabled:1,unread:0,incidents:1,sourceDistinct:true});
         console.log('PASS: '+name+' generated Installation DOCX to Warranty scan with identical distinct reports, status and eligibility exclusions.');
+        const scopeTrace=await page.evaluate(()=>{
+          const oldOwner=taOwner,site='MCIA',d=$('taWorkspaceDialog'),make=(id,mode,suggestedMode,type='TECHNICAL-REPORT',date='2026-12-08')=>({r:{name:id+'.docx',path:site+'/'+id+'.docx',handle:{id}},type,date,mode,suggestedMode,issue:id,location:'T2',status:'Resolved',verified:true});
+          const rows=[make('i','INSTALLATION',''),make('t','DAMAGED',''),make('si','','INSTALLATION'),make('st','','DAMAGED'),make('u','',''),make('daily','','','DAILY-REPORT'),make('older','DAMAGED','','TECHNICAL-REPORT','2025-12-08')];
+          try{taOwner=()=> 'scope-test';const scope=taTechnicalScopeTrace(rows,'2026','12'),stats=taAnalyticsStats(rows,'2026','12'),host=taWorkspaceOpen('Equipment Analytics',site);taRenderAnalytics(host,rows,site);$('taAnalyticsYear').value='2026';$('taAnalyticsYear').dispatchEvent(new Event('change'));$('taAnalyticsMonth').value='12';$('taAnalyticsMonth').dispatchEvent(new Event('change'));const button=host.querySelector('[data-scope-trace="suggestedTroubleshoot"]');button.click();const trace=$('taUnclassifiedTraceDialog');const rendered=trace.textContent.includes('st.docx')&&trace.textContent.includes('Suggested TROUBLESHOOT')&&trace.textContent.includes('excluded');return {total:scope.total,included:scope.included,excluded:scope.excluded,groups:Object.values(scope.groups).map(g=>g.length),stats:stats.issueScopeTotal,rendered};}
+          finally{const trace=$('taUnclassifiedTraceDialog');if(trace?.open)trace.close();trace?.remove();if(d.open)d.close();taOwner=oldOwner;}
+        });
+        assert.deepEqual(scopeTrace,{total:5,included:1,excluded:4,groups:[1,1,1,1,1],stats:2,rendered:true});
+        console.log('PASS: '+name+' date-scoped technical report breakdown accounts for every report and traces suggested mode exclusions without changes.');
         const modeRules=await page.evaluate(()=>{
           const master=['GP60','PRINTER HEAD','NETWORK'].map(name=>({name,keywords:['alias']})),config=[{name:'GP60',installation:true},{name:'PRINTER HEAD',installation:true},{name:'NETWORK',installation:false},{name:'OLD',installation:true}],rules=taWarrantyMergeMasterCategories(master,config);
           const match=(mode,category,subject)=>rules.filter(r=>taWarrantyCategoryTriggers(taWarrantyEvidence({Subject:subject},null,{mode},category,subject),r)).map(r=>r.name);
