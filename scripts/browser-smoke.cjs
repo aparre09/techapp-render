@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.82');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.83');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -887,6 +887,7 @@ const server=http.createServer((req,res)=>{
           return {order:history.map(x=>x.status),condition:taWarrantyCondition(history).condition,pending:taWarrantyCondition(get([w],[pending])).condition,ambiguous:get([w,{...w,id:'two'}],[pending]).length,alert:taSmartAlerts([defective],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),resolvedAlert:taSmartAlerts([defective,resolved],[w],'2026-12-08').some(x=>x.kind==='warranty'&&x.title.includes('Defective')),expiry:w.expiry};
         });
         assert.deepEqual(warrantyCondition,{order:['Resolved','Defective','Pending'],condition:'Operational',pending:'Under troubleshooting',ambiguous:0,alert:true,resolvedAlert:false,expiry:'2027-01-01'});
+        assert.equal(await page.locator('#taWarrantyTroubleshoot683').count(),1);
         const embeddedWarrantyLink=await page.evaluate(async()=>{
           const q={type:'TECHNICAL-REPORT',mode:'DAMAGED',site:'MCIA',date:'2026-12-08',company:'Test',branch:'Test',location:'T2 Entry',equipmentCategory:'GP60',subject:'GP60 fault',causes:'Fault',action:'Inspect',status:'Pending',remarks:'Awaiting parts',recommendation:'Monitor',subjectNaming:true};
           const f=await nrBuild(q,{},q,null),zip=await JSZip.loadAsync(await f.arrayBuffer());await applyReportNamingToZip(zip,{id:'linked',site:'MCIA'},TA_WARRANTY_LINK_PROP);
