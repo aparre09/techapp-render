@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.71');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.72');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -509,6 +509,20 @@ const server=http.createServer((req,res)=>{
         assert.equal(home.badge,'Active');assert.equal(home.style,true);
         assert.ok(/^repeat\(2,/.test(home.columns)||home.columns.trim().split(/\s+/).length===2,'Home must have two columns');
         console.log('PASS: '+name+' Design 4 overview, folder order and responsive card grid.');
+        const fixedHome=await page.evaluate(()=>{
+          const main=$('main'),page=main.querySelector('[data-page="saved"]'),layout=document.querySelector('.layout'),info=$('siteInfo'),overview=$('taHomeOverview'),placeholder=$('sitePlaceholder'),cards=$('categoryCards');
+          if(!matchMedia('(min-width:761px)').matches)return {desktop:false};
+          const old={inert:layout.inert,info:info.hidden,overview:overview.hidden,placeholder:placeholder.hidden,cards:[...cards.children],pages:[...main.querySelectorAll(':scope > .page')].map(p=>[p,p.hidden])};
+          try{
+            layout.inert=false;for(const [p] of old.pages)p.hidden=p!==page;info.hidden=false;overview.hidden=false;placeholder.hidden=true;cards.replaceChildren();
+            for(const key of Object.keys(reportTypes)){const shell=element('div',undefined,'category-shell');shell.dataset.reportType=key;const card=element('button',undefined,'category-card');card.append(reportTypeFolderIcon(key),element('strong',reportTypes[key]),element('span','0 reports'));shell.append(card);cards.append(shell);}
+            const card=cards.querySelector('.category-card'),bodyLocked=getComputedStyle(document.body).overflowY==='hidden';
+            return {desktop:true,bodyLocked,compact:parseFloat(getComputedStyle(card).minHeight)<=130,allCards:cards.children.length===4,style:!!$('taFixedDesktopHome672').sheet};
+          }finally{layout.inert=old.inert;info.hidden=old.info;overview.hidden=old.overview;placeholder.hidden=old.placeholder;cards.replaceChildren(...old.cards);for(const [p,h] of old.pages)p.hidden=h;}
+        });
+        if(fixedHome.desktop)assert.deepEqual(fixedHome,{desktop:true,bodyLocked:true,compact:true,allCards:true,style:true});
+        console.log('PASS: '+name+' fixed web Home shell and compact folder layout.');
+
         const modes=await page.evaluate(()=>{
           const q={type:'TECHNICAL-REPORT',pdfValues:{subject:'UPS defective',action:'Installed a new UPS.'}};
           upApplyDetectedMode(q,{},'',[]);
