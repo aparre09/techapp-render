@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.59');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.60');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -259,6 +259,35 @@ const server=http.createServer((req,res)=>{
         const outputBase='TR-2026-04-13-MCIA-T2-EXIT-3-BARRIER-ARM-FOR-REPLACEMENT';
         assert.deepEqual(uploadOutput,{names:[outputBase+'.docx',outputBase+'.pdf'],actions:[['Preview','Download'],['Preview','Download']],contents:['doc fixture','pdf fixture'],fileNames:[outputBase+'.docx',outputBase+'.pdf'],rejected:true});
         console.log('PASS: '+name+' output filename, preview/download controls, byte preservation and empty-file rejection.');
+        const paired=await page.evaluate(async()=>{
+          const base='MCIA/2026/12/TECHNICAL-REPORT/',word={name:'REPORT.docx',path:base+'REPORT.docx',handle:{id:'word',modified:1},modified:1},pdf={name:'REPORT.PDF',path:base+'REPORT.PDF',handle:{id:'pdf',modified:1},modified:1},other={name:'REPORT.pdf',path:'OTHER/2026/12/TECHNICAL-REPORT/REPORT.pdf',handle:{id:'other',modified:1},modified:1},copy={name:'REPORT_COPY-2.pdf',path:base+'REPORT_COPY-2.pdf',handle:{id:'copy',modified:1},modified:1};
+          const available=[word,pdf,other,copy],targets=taDeletePairTargets([word],available),pdfOnly=taDeletePairTargets([pdf],available),single=taDeletePairTargets([word],[word,other,copy]);
+          let ambiguous=false;try{taDeletePairTargets([word],[...available,{...pdf,path:base+'REPORT.pdf',name:'REPORT.pdf'}]);}catch{ambiguous=true;}
+          const req=result=>{const r={};queueMicrotask(()=>{r.result=result;r.onsuccess?.();});return r;};
+          const metadata=available.map(r=>({...r,kind:'file',id:r.handle.id}));
+          let actual=metadata;const store={index:()=>({getAll:()=>req(actual.filter(r=>r.path.startsWith(base)))}),getMeta:path=>req(actual.find(r=>r.path===path))};
+          await taDeleteVerifyTargets(store,[word],targets);
+          actual=metadata.filter(r=>r.path!==pdf.path);let changed=false;try{await taDeleteVerifyTargets(store,[word],targets);}catch{changed=true;}
+          actual=metadata.map(r=>r.path===pdf.path?{...r,modified:2}:r);let edited=false;try{await taDeleteVerifyTargets(store,[word],targets);}catch{edited=true;}
+          const deleted=[word,pdf,other].map((r,i)=>({...r,id:'trash-'+i,owner:'fixture',kind:'trash',pairId:i<2?'pair-one':null,created:100,blob:new Blob(['test'])}));
+          const visible=taTrashDisplayRows(deleted),group=visible.find(r=>r.name===word.name);
+          const remaining=taTrashDisplayRows(deleted.filter(r=>r.name!==word.name));
+          return {targets:targets.map(r=>r.path),pdfOnly:pdfOnly.length,single:single.length,ambiguous,changed,edited,visible:visible.map(r=>r.name),pair:group.pairedRecords.map(r=>r.name),remaining:remaining.map(r=>r.name)};
+        });
+        assert.deepEqual(paired.targets,['MCIA/2026/12/TECHNICAL-REPORT/REPORT.docx','MCIA/2026/12/TECHNICAL-REPORT/REPORT.PDF']);
+        assert.equal(paired.pdfOnly,1);assert.equal(paired.single,1);assert.ok(paired.ambiguous&&paired.changed&&paired.edited);
+        assert.deepEqual(paired.visible,['REPORT.pdf','REPORT.docx']);assert.deepEqual(paired.pair,['REPORT.docx','REPORT.PDF']);assert.deepEqual(paired.remaining,['REPORT.pdf','REPORT.PDF']);
+        console.log('PASS: '+name+' exact-folder Word/PDF deletion matching, revision checks, grouped trash and standalone PDF visibility.');
+        const downloadPage=await page.evaluate(()=>{showPage('workspace');return {url:location.href,page:document.querySelector('.page:not([hidden])').dataset.page};});
+        for(const filename of ['download-test.docx','download-test.pdf']){
+          const event=page.waitForEvent('download');
+          await page.evaluate(name=>download(new Blob(['download test']),name),filename);
+          const dl=await event;assert.equal(dl.suggestedFilename(),filename);
+          assert.equal(page.url(),downloadPage.url);assert.equal(await page.evaluate(()=>document.querySelector('.page:not([hidden])').dataset.page),downloadPage.page);
+        }
+        console.log('PASS: '+name+' actual Word and PDF downloads retain active page and URL.');
+        await page.evaluate(()=>showPage('saved'));
+
         const sharp=await page.evaluate(async()=>{
           const canvas=document.createElement('canvas'),st={doc:{numPages:1,getPage:async()=>({getViewport:()=>({width:480,height:640}),render:()=>({promise:Promise.resolve()})})},page:1,zoom:.7,fit:false,stage:document.createElement('div'),canvas,rendering:false};
           try{pdfPreviewState=st;await paintPdfPage(st);return {width:canvas.width,height:canvas.height,cssWidth:canvas.style.width,cssHeight:canvas.style.height};}finally{releasePdfPreview();}

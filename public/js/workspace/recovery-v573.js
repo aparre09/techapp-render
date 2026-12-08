@@ -9,9 +9,10 @@ async function taRecoveryList(owner=taOwner()){if(!owner||owner!==taOwner())retu
 async function taRecoveryPrune(owner){if(!owner||owner!==taOwner())return;await taRecoveryTx('readwrite',async store=>{const rows=await idbResult(store.index('owner').getAll(owner));for(const r of rows)if(taRecoveryExpired(r))await idbResult(store.delete(r.id));});}
 async function taRecoveryAdd(owner,records){if(!owner||owner!==taOwner())throw Error('Sign in to save recovery copies.');return taRecoveryTx('readwrite',async store=>{const rows=await idbResult(store.getAll());let total=0;for(const r of rows){if(r.owner===owner&&taRecoveryExpired(r)){await idbResult(store.delete(r.id));continue;}total+=Number(r.blob?.size)||0;}const extra=records.reduce((n,r)=>n+r.blob.size,0);if(total+extra>TA_RECOVERY_LIMIT)throw Error('Local recovery storage limit (100 MB) reached. Download and remove old recovery copies before continuing. No cloud file was changed.');for(const r of records)await idbResult(store.add(r));});}
 function taRecoveryRecord(owner,kind,r,blob,state='staged'){if(!(blob instanceof Blob)||!blob.size||blob.size>TA_UPLOAD_MAX)throw Error('Unable to store a safe copy of '+r.name+'. No report was changed.');return {id:browserEntryId(),owner,kind,state,created:Date.now(),site:r.path.split('/')[0],path:r.path,name:r.name,refId:r.id||r.handle?.id||'',driveId:r.cloudId||'',driveHash:r.hash||'',blob};}
-async function taArchiveStage(store,targets,kind){
+async function taArchiveStage(store,targets,kind,pairReports=false){
  const owner=taOwner();if(!owner)throw Error('Sign in to protect your report before continuing.');const records=[];let size=0;
  for(const target of targets){const full=await idbResult(store.get(target.path));if(!full||full.kind!=='file'||!(full.blob instanceof Blob))throw Error('Could not retrieve a recovery copy of '+target.name);const rec=taRecoveryRecord(owner,kind,full,full.blob);size+=rec.blob.size;if(size>TA_RECOVERY_LIMIT)throw Error('Selected files exceed the local 100 MB recovery limit. Select fewer files.');records.push(rec);}
+ if(kind==='trash'&&pairReports){const groups=new Map();for(const rec of records){const key=JSON.stringify([taDeleteParent(rec),stem(rec.name).toLowerCase()]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(rec);}for(const group of groups.values()){if(group.length===2&&group.some(r=>fileFormat(r.name)==='Word')&&group.some(r=>fileFormat(r.name)==='PDF')){const pairId=browserEntryId();for(const rec of group)rec.pairId=pairId;}}}
  await taRecoveryAdd(owner,records);return records;
 }
 async function taArchiveFinish(records,moves=[]){
@@ -113,8 +114,54 @@ function taVersionHistoryList(host,report,rows,owner,view){
  });
  host.append(element('p','Revisions are stored on this device. Restoring creates a separate report copy.','ta-version-note'));
 }
+// A single Word display row represents two recovery records from the same confirmed deletion.
+function taTrashDisplayRows(rows){
+ const pairs=new Map(),result=[];
+ for(const r of rows){if(!r.pairId||r.kind!=='trash'){result.push(r);continue;}const key=JSON.stringify([r.owner,r.pairId,taDeleteParent(r),stem(r.name).toLowerCase()]);if(!pairs.has(key))pairs.set(key,[]);pairs.get(key).push(r);}
+ for(const group of pairs.values()){
+  const word=group.find(r=>fileFormat(r.name)==='Word'),pdf=group.find(r=>fileFormat(r.name)==='PDF');
+  if(group.length===2&&word&&pdf)result.push({...word,pairedRecords:[word,pdf]});else result.push(...group);
+ }
+ return result.sort((a,b)=>b.created-a.created);
+}
+async function taTrashCurrentPair(record){
+ const owner=taOwner();if(!owner||owner!==record.owner||!record.pairedRecords?.length)throw Error('Account or recovery pair changed.');
+ const rows=await taRecoveryList(owner),group=taTrashDisplayRows(rows.filter(r=>r.kind==='trash')).find(r=>r.id===record.id);
+ if(!group?.pairedRecords||group.pairedRecords.length!==record.pairedRecords.length||group.pairedRecords.some(r=>!record.pairedRecords.some(x=>x.id===r.id)))throw Error('Recovery pair changed. Refresh the Recycle Bin.');
+ return group.pairedRecords;
+}
+async function taTrashRestorePair(record){
+ const owner=taOwner();if(!owner||owner!==record.owner||busy||taDeleteActive()||!navigator.onLine||!sites.includes(record.site))return;
+ if(!await techConfirm({title:'Restore Word and PDF?',name:record.name,message:'Restore both files to their original report folder? If either filename is occupied, both will receive the same new copy suffix.',accept:'Restore both files',tone:'info'})||owner!==taOwner()||busy||taDeleteActive())return;
+ setBusy(true);
+ try{
+  const pair=await taTrashCurrentPair(record);if(pair.some(r=>r.state!=='ready'))throw Error('Original deletion is not confirmed. Verify the library before restoring.');
+  const parts=record.path.split('/').slice(0,-1);if(parts.length!==4||!sites.includes(parts[0]))throw Error('Original report folder is unavailable.');
+  const names=await browserTransaction('readwrite',async store=>{
+   if(owner!==taOwner())throw Error('Account changed.');
+   const parent=await editorDestination(store,parts),existing=await idbResult(store.index('parent').getAll(parent)),used=new Set(existing.map(r=>r.name.toLowerCase())),base=stem(record.name);
+   let candidate=base,i=2;while(pair.some(r=>used.has((candidate+extOf(r.name)).toLowerCase())))candidate=base+'_COPY-'+i++;
+   const output=[];for(const r of pair){const name=candidate+extOf(r.name);await idbResult(store.add({path:browserPath(parent,name),parent,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:r.blob}));output.push(name);}return output;
+  },'fast-report');
+  try{await taRecoveryTx('readwrite',async store=>{for(const r of pair){const current=await idbResult(store.get(r.id));if(current?.owner===owner)await idbResult(store.delete(r.id));}});}catch(e){console.warn('Pair restored; local cleanup pending:',e.message);}
+  try{await refreshLibrary();}catch(e){console.warn('Pair restored; library refresh failed:',e.message);}
+  techToast('Restored '+names.length+' report files.','ok');if($('taWorkspaceDialog').open)void taRecoveryOpen('trash');
+ }catch(e){techToast('Restore not confirmed. Recovery copies retained. '+e.message,'error');}finally{setBusy(false);}
+}
+async function taTrashRemovePair(record){
+ const owner=taOwner();if(!owner||owner!==record.owner||busy||taDeleteActive())return;
+ if(!await techConfirm({title:'Delete Word and PDF from Recycle Bin?',name:record.name,message:'Remove both recovery copies and move their matching original Google Drive documents to Drive Trash. If a file cannot be verified, its recovery copy remains available.',accept:'Delete both files',tone:'danger'})||owner!==taOwner()||busy||taDeleteActive())return;
+ const job=taDeleteBegin('Removing Word and PDF…',[],record.pairedRecords.map(r=>r.id));if(!job)return;
+ let removed=0;const errors=[];
+ try{const pair=await taTrashCurrentPair(record);for(const r of pair){
+  try{taDeleteCheck(job);if(typeof window.techTrashArchivedDriveReport!=='function')throw Error('Refresh TechApp to enable Drive deletion.');await window.techTrashArchivedDriveReport(r);taDeleteCheck(job);await taRecoveryDelete(r);removed++;}catch(e){errors.push(r.name+': '+e.message);}
+ }
+ techToast('Removed '+removed+' of '+pair.length+' files.'+(errors.length?' Remaining copies retained. '+errors.join(' '):''),errors.length?'error':'ok');
+ }catch(e){techToast(e.message,'error');}finally{taDeleteEnd(job);}
+}
 function taTrashReportType(record){const parts=String(record.path||'').split('/');return savedReportType({category:parts.length>=5?parts[parts.length-2]:'',name:record.name})||'OTHER';}
 function taTrashExplorer(host,rows,total,owner,view,initial={}){
+ rows=taTrashDisplayRows(rows);
  const valid=()=>owner===taOwner()&&view===taRecoveryView&&$('taWorkspaceDialog').open;
  const shell=element('div',undefined,'ta-trash-explorer'),sidebar=element('nav',undefined,'ta-trash-explorer-nav'),content=element('section',undefined,'ta-trash-explorer-content');
  sidebar.setAttribute('aria-label','Deleted report types');sidebar.append(element('div','DELETED REPORTS','ta-trash-explorer-label'));
@@ -138,11 +185,11 @@ function taTrashExplorer(host,rows,total,owner,view,initial={}){
   count.textContent=visible.length+' '+(visible.length===1?'file':'files');list.replaceChildren();
   if(!visible.length){const empty=element('div',undefined,'ta-trash-explorer-empty');empty.append(actionMenuIcon('Delete'),element('strong',rows.length?'No matching deleted files':'Recycle Bin is empty'),element('small',rows.length?'Choose another report type or clear your search.':'Deleted reports will appear here.'));list.append(empty);return;}
   for(const record of visible){
-   const row=element('article',undefined,'ta-trash-explorer-row'),copy=element('div',undefined,'ta-trash-explorer-copy'),name=element('strong',record.name),meta=element('small',record.site+' · '+formatSize(record.blob.size)+' · Deleted '+new Date(record.created).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})),expiry=element('small',Math.max(0,Math.ceil((record.created+TA_TRASH_TTL-Date.now())/86400000))+' days remaining','ta-trash-explorer-expiry');
-   name.title=record.name;copy.append(name,meta,expiry);if(record.state==='staged')copy.append(element('small','Original operation unconfirmed','ta-trash-explorer-warning'));
+   const row=element('article',undefined,'ta-trash-explorer-row'),copy=element('div',undefined,'ta-trash-explorer-copy'),name=element('strong',record.name),meta=element('small',record.site+' · '+formatSize(record.pairedRecords?record.pairedRecords.reduce((n,r)=>n+r.blob.size,0):record.blob.size)+' · Deleted '+new Date(record.created).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})),expiry=element('small',Math.max(0,Math.ceil((record.created+TA_TRASH_TTL-Date.now())/86400000))+' days remaining','ta-trash-explorer-expiry');
+   name.title=record.name;copy.append(name,meta,expiry);if((record.pairedRecords||[record]).some(r=>r.state==='staged'))copy.append(element('small','Original operation unconfirmed','ta-trash-explorer-warning'));
    // Reuse the existing recovery handlers, including all confirmations and Drive safety checks.
    const original=taRecoveryCard(record,'trash',()=>void taRecoveryOpen('trash')),downloadButton=original.querySelector('[data-trash-action="download"]'),restoreButton=original.querySelector('[data-trash-action="restore"]'),deleteButton=original.querySelector('[data-trash-action="delete"]');
-   const pending=taDeleteRecoveryPending(record.id),menu=moreButton('Actions for '+record.name,()=>{if(!valid()||taDeleteActive())return;showActionMenu(menu,[{label:'Download copy',run:()=>{if(valid())downloadButton.click();}},{label:'Restore',disabled:restoreButton.disabled||busy,run:()=>{if(valid())restoreButton.click();}},{label:taTrashIncludesDrive(record)?'Delete from Recycle Bin and Drive':'Delete local copy',danger:true,disabled:deleteButton.disabled||busy,run:()=>{if(valid())deleteButton.click();}}]);});
+   const pending=(record.pairedRecords||[record]).some(r=>taDeleteRecoveryPending(r.id)),menu=moreButton('Actions for '+record.name,()=>{if(!valid()||taDeleteActive())return;showActionMenu(menu,[{label:'Download copy',run:()=>{if(valid())downloadButton.click();}},{label:'Restore',disabled:restoreButton.disabled||busy,run:()=>{if(valid()){if(record.pairedRecords)void taTrashRestorePair(record);else restoreButton.click();}}},{label:taTrashIncludesDrive(record)?'Delete from Recycle Bin and Drive':'Delete local copy',danger:true,disabled:deleteButton.disabled||busy,run:()=>{if(valid()){if(record.pairedRecords)void taTrashRemovePair(record);else deleteButton.click();}}}]);});
    menu.dataset.trashAction='delete';menu.disabled=busy||pending||taDeleteActive();menu.classList.add('ta-trash-explorer-more');row.append(fileBadge(record.name),copy,menu);if(pending)copy.append(element('small','Deleting…','muted'));list.append(row);
   }
  }

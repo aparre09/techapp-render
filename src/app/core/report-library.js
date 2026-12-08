@@ -248,7 +248,7 @@ function filtered(){const term=taDailySearchNormalize($('search').value),year=$(
 function renderLibrarySites(){taHomeCommandControls();const select=$('filter');select.disabled=cloudBrowseBlocked()||!root||!sites.length;$('railCount').textContent=sites.length+' registered site'+(sites.length===1?'':'s');const first=select.querySelector('option[value=""]');if(first)first.textContent=!root?'Loading library…':!sites.length?'No sites registered':'Select site';}
 function populateFilter(id,values,label){const el=$(id),prev=el.value;el.replaceChildren(new Option(label,''));for(const v of values)el.append(new Option(v,v));el.value=values.includes(prev)?prev:'';}
 async function openSaved(r){try{const f=await r.handle.getFile();download(f,f.name);notice('A copy of '+f.name+' was sent to your browser downloads. Open it using your usual application.');}catch(e){notice('Could not open file: '+e.message,'error');}}
-function download(blob,name){const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function download(blob,name){const url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download=name;a.target='_blank';a.rel='noopener';a.hidden=true;const host=[...document.querySelectorAll('dialog[open]')].at(-1)||document.body;host.append(a);try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}}
 let wordConfirmPending=null;
 function techConfirm(options){return confirmWordAction({subtitle:'',...options});}
 window.techConfirm=techConfirm;
@@ -284,8 +284,26 @@ function confirmWordAction({title,subtitle,name='',type='Word document',message,
 function finishWordConfirm(ok){const resolve=wordConfirmPending;wordConfirmPending=null;if($('wordConfirmDialog').open)$('wordConfirmDialog').close();resolve?.(ok);}
 $('wordConfirmAccept').onclick=()=>finishWordConfirm(true);$('wordConfirmCancel').onclick=$('wordConfirmClose').onclick=()=>finishWordConfirm(false);$('wordConfirmDialog').addEventListener('cancel',e=>{e.preventDefault();finishWordConfirm(false);});$('wordConfirmDialog').addEventListener('close',()=>{if(!$('wordConfirmDialog').open&&wordConfirmPending)finishWordConfirm(false);});
 
+// Match a Word/PDF pair by complete basename and exact stored parent, never by a partial search.
+function taDeleteParent(r){return r.path.slice(0,r.path.lastIndexOf('/'));}
+function taDeletePairTargets(selected,available){
+ const result=new Map(selected.map(r=>[r.path,r]));
+ for(const r of selected){if(fileFormat(r.name)!=='Word')continue;
+  const siblings=available.filter(x=>!x.pending&&taDeleteParent(x)===taDeleteParent(r)&&stem(x.name).toLowerCase()===stem(r.name).toLowerCase());
+  const words=siblings.filter(x=>fileFormat(x.name)==='Word'),pdfs=siblings.filter(x=>fileFormat(x.name)==='PDF');
+  if(pdfs.length&&(words.length!==1||pdfs.length!==1))throw Error('Ambiguous Word/PDF match. Resolve the duplicate filenames before deleting.');
+  if(pdfs.length)result.set(pdfs[0].path,pdfs[0]);
+ }
+ return [...result.values()];
+}
+async function taDeleteVerifyTargets(store,selected,targets){
+ const all=[];for(const parent of new Set(selected.map(taDeleteParent)))all.push(...(await idbResult(store.index('parent').getAll(parent))).filter(x=>x.kind==='file'));
+ const expected=taDeletePairTargets(selected,all);
+ if(expected.length!==targets.length||expected.some(x=>!targets.some(t=>t.path===x.path)))throw Error('Matching PDF changed since confirmation. Refresh and try again.');
+ for(const r of targets){const current=await idbResult(store.getMeta(r.path));if(!current||current.kind!=='file'||current.id!==r.handle.id||current.modified!==r.handle.modified||(r.handle.cloudId&&current.cloudId!==r.handle.cloudId))throw Error('A report changed on another device. Refresh and try again.');}
+}
 let fileDeletePending=null;
-function confirmFileDelete(r){const d=$('fileDeleteDialog');if(d.open)return Promise.resolve(false);$('fileDeleteName').textContent=r.name;$('fileDeleteFormat').textContent=fileFormat(r.name)+' report · '+r.site;return new Promise(resolve=>{fileDeletePending=resolve;d.showModal();$('fileDeleteCancel').focus();window.techCloudPrime?.();});}
+function confirmFileDelete(r,targets=[r]){const d=$('fileDeleteDialog');if(d.open)return Promise.resolve(false);$('fileDeleteName').textContent=targets.map(t=>t.name).join(' · ');$('fileDeleteFormat').textContent=(targets.length>1?'Word + PDF':fileFormat(r.name))+' report · '+r.site;$('fileDeleteDescription').textContent=targets.length>1?'The Word report and its matching PDF will both move to the Recycle Bin. Original Drive files are retained until you remove the recovery copies.':'Only the selected file will be removed from the library. Other reports and Google Drive files remain unchanged.';$('fileDeleteConfirm').textContent=targets.length>1?'Delete both files':'Delete file';return new Promise(resolve=>{fileDeletePending=resolve;d.showModal();$('fileDeleteCancel').focus();window.techCloudPrime?.();});}
 function finishFileDelete(ok){const resolve=fileDeletePending;fileDeletePending=null;$('fileDeleteDialog').close();resolve?.(ok);}
 $('fileDeleteConfirm').onclick=()=>finishFileDelete(true);$('fileDeleteCancel').onclick=$('fileDeleteClose').onclick=()=>finishFileDelete(false);$('fileDeleteDialog').addEventListener('cancel',e=>{e.preventDefault();finishFileDelete(false);});$('fileDeleteDialog').addEventListener('close',()=>{if(!$('fileDeleteDialog').open&&fileDeletePending){const r=fileDeletePending;fileDeletePending=null;r(false);}});
 
@@ -344,34 +362,28 @@ async function reportBulkSavePDF(site,key,folder=null){
 }
 async function reportBulkDelete(){
  if(busy||taDeleteActive()||!root||!reportSelection||!reportSelected.size||reportSelectionScope!==reportSelectionKey())return;
- const site=$('filter').value,key=reportFilter,scope=reportSelectionScope,format=categoryFilter,targets=[...reportSelected.values()].filter(r=>fileFormat(r.name)===format),counts=Object.fromEntries(['Word','PDF','Excel'].map(f=>[f,targets.filter(r=>fileFormat(r.name)===f).length]));
- const desc=Object.entries(counts).filter(([,n])=>n).map(([f,n])=>n+' '+f).join(', ');
- if(!await confirmWordAction({tone:'danger',title:'Delete '+targets.length+' selected file(s)?',subtitle:'This removes files from the shared TechApp library.',name:site+' · '+reportTypes[key],type:desc,message:'Move the '+targets.length+' selected reports to the local Recycle Bin and remove them from this site and report type?',notes:['Only the selected files will be removed. Other report types, sites, pictures and premade issues remain unchanged.','Original Google Drive files are retained under the existing deletion behavior. Linked weekly reports may update when Daily Reports are deleted.'],accept:'Delete selected files'}))return;
- if(busy||scope!==reportSelectionKey())return;let archive=[];const job=taDeleteBegin('Deleting '+targets.length+' reports…',targets.map(r=>r.path));if(!job)return;reportSelectionReset();redrawPending();
+ const site=$('filter').value,key=reportFilter,scope=reportSelectionScope,format=categoryFilter,selected=[...reportSelected.values()].filter(r=>fileFormat(r.name)===format);
+ let targets;try{targets=taDeletePairTargets(selected,library);}catch(e){notice(e.message,'error');return;}
+ const extra=targets.length-selected.length;
+ if(!await confirmWordAction({tone:'danger',title:'Delete '+targets.length+' file(s)?',subtitle:'This removes files from the shared TechApp library.',name:site+' · '+reportTypes[key],type:selected.length+' selected'+(extra?' + '+extra+' matching PDFs':''),message:'Move the selected reports'+(extra?' and matching PDFs':'')+' to the Recycle Bin?',notes:['Only the confirmed files in this folder will be removed. Other sites and report types are unchanged.','Original Google Drive files are retained until removed from the Recycle Bin.'],accept:'Delete files'}))return;
+ if(busy||scope!==reportSelectionKey())return;
+ await taDeleteReportTargets(selected,targets,true);
+}
+async function taDeleteReportTargets(selected,targets,bulk=false){
+ let archive=[];const job=taDeleteBegin('Deleting '+targets.length+' file(s)…',targets.map(r=>r.path));if(!job)return;if(bulk)reportSelectionReset();redrawPending();
  try{
-  await browserTransaction('readwrite',async store=>{taDeleteCheck(job);
-   for(const r of targets){if(r.site!==site||savedReportType(r)!==key||fileFormat(r.name)!==format)throw Error('Selection changed. Select the files again.');const current=await idbResult(store.getMeta(r.path));if(!current||current.kind!=='file'||current.id!==r.handle.id||current.modified!==r.handle.modified||(r.handle.cloudId&&current.cloudId!==r.handle.cloudId))throw Error('A selected file changed on another device. Refresh and select again.');}
-   archive=await taArchiveStage(store,targets,'trash');for(const r of targets)await idbResult(store.delete(r.path));
+  await browserTransaction('readwrite',async store=>{taDeleteCheck(job);await taDeleteVerifyTargets(store,selected,targets);
+   archive=await taArchiveStage(store,targets,'trash',true);for(const r of targets)await idbResult(store.delete(r.path));
   },'fast-report');
-  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Confirmed bulk deletion; view refresh:',e.message);}notice('Removed '+targets.length+' selected files from '+site+' · '+reportTypes[key]+'. Original Drive files retained.','ok');
- }catch(e){notice('Bulk deletion could not be confirmed: '+e.message,'error');}
+  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Confirmed deletion; view refresh:',e.message);}notice('Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
+ }catch(e){notice('Deletion could not be confirmed. '+e.message,'error');}
  finally{taDeleteEnd(job);}
 }
-
 async function deleteSaved(r){
- if(taDeleteActive()){notice('A deletion is already in progress. You can continue using TechApp.','warning');return;}if(busy||!root||!library.includes(r)||taDeletePathPending(r.path))return;
- if(!await confirmFileDelete(r)||busy||!library.includes(r))return;
- let archive=[];const job=taDeleteBegin('Deleting '+r.name+'…',[r.path]);if(!job)return;redrawPending();
- try{
-  await browserTransaction('readwrite',async store=>{taDeleteCheck(job);
-   const current=await idbResult(store.getMeta(r.path));if(!current||current.kind!=='file'||current.id!==r.handle.id||current.modified!==r.handle.modified||(r.handle.cloudId&&current.cloudId!==r.handle.cloudId))throw Error('File has changed on another device; refresh and try again.');
-   archive=await taArchiveStage(store,[r],'trash');await idbResult(store.delete(r.path));
-  },'fast-report');
-  await taArchiveFinish(archive);taDeleteCheck(job);library=library.filter(x=>x.path!==r.path);
-  try{refreshLibraryRows();}catch(e){console.warn('Confirmed deletion; view refresh:',e.message);}
-  notice('Removed '+r.name+' from the shared library. Original Drive files retained.','ok');
- }catch(e){notice('Deletion could not be confirmed. The file is shown again; The database will be checked on the next refresh. '+e.message,'error');}
- finally{taDeleteEnd(job);}
+ if(taDeleteActive()){notice('A deletion is already in progress.','warning');return;}if(busy||!root||!library.includes(r)||taDeletePathPending(r.path))return;
+ let targets;try{targets=taDeletePairTargets([r],library);}catch(e){notice(e.message,'error');return;}
+ if(!await confirmFileDelete(r,targets)||busy||!library.includes(r))return;
+ await taDeleteReportTargets([r],targets);
 }
 // Relative timestamps use the persisted file modification time, not the report service date.
 /* Utility extracted: relativeUpdated */
