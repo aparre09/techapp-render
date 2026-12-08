@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.52');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.53');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -100,6 +100,19 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(features,{ages:['0-3','4-7','8-14','15+','unknown'],groups:2,recurring:[3],alerts:['pending','recurring','warranty']});
         console.log('PASS: '+name+' equipment grouping, aging, recurring detection and smart alerts.');
+        const warrantyAlerts=await page.evaluate(()=>{
+          const oldOwner=taOwner,owner='warranty-alert-smoke',site='MCIA',key=taSmartReadStorageKey(owner,site),old=localStorage.getItem(key);
+          const w=(id,expiry)=>({id,equipment:id,location:'T2',expiry}),rows=[w('Expired','2026-12-07'),w('Today','2026-12-08'),w('Seven','2026-12-15'),w('Thirty','2027-01-07'),w('Later','2027-01-08'),w('Invalid','bad')];
+          try{taOwner=()=>owner;localStorage.removeItem(key);taSmartReadMemory.delete(key);
+            const alerts=taSmartAlerts([],rows,'2026-12-08'),summary=alerts.map(a=>[a.title,a.state,a.days,a.severity]);
+            const before=alerts.find(a=>a.title==='Today');taSmartClearAll([before],owner,site);
+            const after=taSmartAlerts([],[rows[1]],'2026-12-09')[0],visible=taSmartVisibleAlerts([after],owner,site).length,unread=taSmartUnreadCount([after],owner,site);
+            const renewed=taSmartAlerts([],[w('Today','2027-02-01')],'2026-12-09').length;
+            return {summary,visible,unread,newKey:before.key!==after.key,renewed};
+          }finally{taOwner=oldOwner;taSmartReadMemory.delete(key);if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);}
+        });
+        assert.deepEqual(warrantyAlerts,{summary:[['Expired','expired',-1,'high'],['Today','soon',0,'high'],['Seven','soon',7,'high'],['Thirty','soon',30,'warning']],visible:1,unread:1,newKey:true,renewed:0});
+        console.log('PASS: '+name+' expired and expiring warranty alerts, expiration transition and renewal.');
         const inbox=await page.evaluate(()=>{
           const host=element('div'),today='2026-12-08',make=(date,issue)=>({date,issue,verified:true,noIssue:false,status:'Pending',location:'T2',equipmentCategory:'GP60'});
           const alerts=taSmartAlerts([make('2026-11-20','Newer fault'),make('2026-10-01','Older fault')],[{equipment:'UPS',location:'T1',expiry:'2026-12-15'}],today);

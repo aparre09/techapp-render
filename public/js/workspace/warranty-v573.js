@@ -136,12 +136,12 @@ async function taWarrantyReadRecord(record){
 }
 /* Utility extracted: taWarrantyDays */
 /* Utility extracted: taWarrantyHealth */
-async function taWorkspaceWarranty(){
+async function taWorkspaceWarranty(initialHealth='all'){
  const owner=taOwner(),site=$('taWorkspaceSite').value,libraryRoot=root;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}
  const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen('Warranty',taSiteDisplayName(site)),$dialog=$('taWorkspaceDialog');$dialog.dataset.view='warranty';
  const valid=()=>owner===taOwner()&&root===libraryRoot&&epoch===taWorkspaceEpoch&&$dialog.open&&sites.includes(site)&&$dialog.dataset.view==='warranty';
  const name=TA_WARRANTY_FILE,path=browserPath(site,name);
- let rows=[],rejected=[],candidates=[],scanInfo=null,scanError='',scanning=false,scanGeneration=0,tab='accepted',healthFilter='all',searchQuery='',showAll=false,working=false,siteId=null,revision=null,recoveryOpen=false,recoverySearch='';
+ let rows=[],rejected=[],candidates=[],scanInfo=null,scanError='',scanning=false,scanGeneration=0,tab='accepted',healthFilter=['soon','expired'].includes(initialHealth)?initialHealth:'all',searchQuery='',showAll=false,working=false,siteId=null,revision=null,recoveryOpen=false,recoverySearch='';
  const locked=()=>busy||working||taDeletePathPending(site)||window.techOfflineReadOnly?.()||!navigator.onLine;
  const showError=e=>{if(valid())techToast(e.message||String(e),'error');};
  function formatDate(v){return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));}
@@ -166,6 +166,7 @@ async function taWorkspaceWarranty(){
     return next;
    });
    ({rows,rejected}=result);
+   window.dispatchEvent(new Event('ta-warranty-updated'));
    if(valid()){const meta=await browserTransaction('readonly',store=>idbResult(store.getMeta(path)));revision=meta?[meta.id,meta.modified,meta.hash||meta.cloudHash||''].join('|'):null;}
   }finally{working=false;}
  }
