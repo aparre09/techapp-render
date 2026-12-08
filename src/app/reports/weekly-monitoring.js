@@ -188,11 +188,19 @@ async function wmRecoverUnverifiedWeek(store,site,ledger,monday,pendingSnapshot)
  if(!wmRows(ledger,monday).length)return null;
  const week=wmWeek(ledger,monday),prior=week.file;week.file=null;try{return await wmSaveWeek(store,site,ledger,monday,pendingSnapshot);}catch(e){week.file=prior;throw e;}
 }
-// Resolve only a unique legacy workbook inside the same site and week folder.
-async function wmRecoverySource(store,parent,week,base){
- const files=(await idbResult(store.index('parent').getAll(parent))).filter(r=>r.kind==='file'&&/\.xlsx$/i.test(r.name));
- for(const matches of [files.filter(r=>r.id===week.file?.id),files.filter(r=>r.name.toLowerCase()===String(week.file?.name||'').toLowerCase()),files.filter(r=>wmRangeName(r.name,base))]){if(matches.length)return matches.length===1?matches[0]:null;}return null;
+// Search all Weekly Monitoring folders of this site for legacy links, including moved workbooks.
+function wmRecoveryMatch(records,parent,week,base){
+ const site=parent.split('/')[0],files=records.filter(r=>{const p=String(r.path||'').split('/');return r.kind==='file'&&p.length===5&&p[0]===site&&/^(weeklymonitoring|weeklymonitoringreport|weeklymonitoringreports)$/i.test(p[3].replace(/[^a-z0-9]/gi,''))&&/\.xlsx$/i.test(r.name);});
+ const oldId=week.file?.id,oldName=String(week.file?.name||'').toLowerCase();
+ for(const matches of [files.filter(r=>oldId&&r.id===oldId),files.filter(r=>oldName&&r.name.toLowerCase()===oldName),files.filter(r=>wmRangeName(r.name,base))]){
+  if(matches.length)return {source:matches.length===1?matches[0]:null,reason:matches.length===1?'':'Multiple matching workbooks; originals preserved'};
+ }
+ return {source:null,reason:'No matching workbook found in this site'};
 }
+async function wmRecoverySource(store,parent,week,base){
+ return wmRecoveryMatch(await idbResult(store.getAll()),parent,week,base).source;
+}
+const wmReviewNotices=new Map();
 // Append the worksheet without altering any existing sheet bytes or existing styles.
 async function wmUpgradeLegacyWorkbook(blob,data){
  const zip=await JSZip.loadAsync(await blob.arrayBuffer()),ss='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships',ct='http://schemas.openxmlformats.org/package/2006/content-types';
@@ -218,14 +226,14 @@ async function wmUpgradeLegacyWorkbook(blob,data){
 }
 async function wmLegacyRecoveryCurrent(store,parent,week){
  const x=week.legacyRecovery;if(x?.version!==WM_PENDING_VERSION)return false;
- const a=await idbResult(store.getMeta(parent+'/'+x.source.name)),b=await idbResult(store.getMeta(parent+'/'+x.output.name));
+ const a=await idbResult(store.getMeta(x.source.path||parent+'/'+x.source.name)),b=await idbResult(store.getMeta(x.output.path||parent+'/'+x.output.name));
  return a?.kind==='file'&&a.id===x.source.id&&a.modified===x.source.modified&&b?.kind==='file'&&b.id===x.output.id&&b.modified===x.output.modified;
 }
 async function wmRecoverLegacyWorkbook(store,site,ledger,monday,parent,source,pendingSnapshot){
  const week=wmWeek(ledger,monday),full=await idbResult(store.get(source.path));if(!(full?.blob instanceof Blob))throw Error('Original workbook unavailable');
  const result=await wmUpgradeLegacyWorkbook(full.blob,{...profileFor(site),site,date:monday,type:'WEEKLY-MONITORING',pendingSnapshot});let output=source;
- if(!result.existing){const base=reportBase({site,date:monday,type:'WEEKLY-MONITORING'}),name=await wmTargetName(store,parent,base,null);output={path:parent+'/'+name,parent,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
- const ref=r=>({name:r.name,id:r.id,modified:r.modified});week.legacyRecovery={source:ref(source),output:ref(output),version:WM_PENDING_VERSION};return result.existing?'already':'copied';
+ if(!result.existing){const base=reportBase({site,date:monday,type:'WEEKLY-MONITORING'}),folder=source.parent,name=await wmTargetName(store,folder,base,null);output={path:folder+'/'+name,parent:folder,name,kind:'file',id:browserEntryId(),modified:Date.now(),blob:result.blob};await idbResult(store.add(output));}
+ const ref=r=>({path:r.path,name:r.name,id:r.id,modified:r.modified});week.legacyRecovery={source:ref(source),output:ref(output),version:WM_PENDING_VERSION};return result.existing?'already':'copied';
 }
 async function wmMigrateSiteNames(site){
  if(busy||nrWorking||!root||!sites.includes(site))return;
@@ -241,9 +249,9 @@ async function wmMigrateSiteNames(site){
     const parent=pathFor(q).join('/'),current=await wmTrustedFile(store,parent,w);
     if(!current){
      if(await wmLegacyRecoveryCurrent(store,parent,w))continue;
-     const source=await wmRecoverySource(store,parent,w,base);let reason='No unique original workbook';
+     records??=await idbResult(store.getAll());const match=wmRecoveryMatch(records,parent,w,base),source=match.source;let reason=match.reason;
      if(source){try{pendingSnapshot??=await wmPendingSnapshot(store,site);const outcome=await wmRecoverLegacyWorkbook(store,site,data,m,parent,source,pendingSnapshot);if(outcome==='already')already++;else legacyCopies++;continue;}catch(e){reason=e.message;}}
-     try{records??=await idbResult(store.getAll());const staged=JSON.parse(JSON.stringify(data));await wmRefreshSources(store,site,staged,m,records);if(wmRows(staged,m).length){pendingSnapshot??=await wmPendingSnapshot(store,site);if(await wmRecoverUnverifiedWeek(store,site,staged,m,pendingSnapshot)){data.sources=staged.sources;data.weeks[m]=staged.weeks[m];recovered++;continue;}}}catch(e){reason=e.message;}
+     try{records??=await idbResult(store.getAll());const staged=JSON.parse(JSON.stringify(data));const refreshed=await wmRefreshSources(store,site,staged,m,records);if(!source&&!wmRows(staged,m).length)reason+='; '+(refreshed.skipped.length?'some Daily Reports could not be read':'no saved report rows to rebuild');if(wmRows(staged,m).length){pendingSnapshot??=await wmPendingSnapshot(store,site);if(await wmRecoverUnverifiedWeek(store,site,staged,m,pendingSnapshot)){data.sources=staged.sources;data.weeks[m]=staged.weeks[m];recovered++;continue;}}}catch(e){reason=e.message;}
      skipped.push(m+': '+reason);continue;
     }
     let blob;if(generate){pendingSnapshot??=await wmPendingSnapshot(store,site);blob=await wmBuildWorkbook({...profileFor(site),...q,entries:wmRows(data,m),pendingSnapshot});}else{const full=await idbResult(store.get(current.path));if(!(full?.blob instanceof Blob))throw Error('Linked workbook could not be read: '+current.name);blob=full.blob;if(upgrade){pendingSnapshot??=await wmPendingSnapshot(store,site);try{const result=await wmUpgradeLegacyWorkbook(blob,{...profileFor(site),...q,pendingSnapshot});if(result.existing){w.pendingSheetVersion=WM_PENDING_VERSION;already++;if(!rename)continue;}else blob=result.blob;}catch(e){skipped.push(m+': '+e.message);continue;}}}
@@ -253,7 +261,9 @@ async function wmMigrateSiteNames(site){
   });
   const updated=result.renamed||result.generated||result.upgraded||result.recovered||result.legacyCopies||result.already;
   if(updated)await refreshLibrary();
-  if(updated||result.skipped.length)notice('Weekly Monitoring: '+(result.legacyCopies+result.recovered)+' recovery copies, '+result.upgraded+' upgraded, '+result.already+' already had Pending Issues, '+result.renamed+' renamed. Originals with unverified links preserved.'+(result.skipped.length?' Review needed: '+result.skipped.join('; '):''),result.skipped.length?'error':'ok');
+  const reviewKey=JSON.stringify([taOwner(),site]),review=JSON.stringify(result.skipped),newReview=result.skipped.length&&wmReviewNotices.get(reviewKey)!==review;
+  if(result.skipped.length)wmReviewNotices.set(reviewKey,review);else wmReviewNotices.delete(reviewKey);
+  if(updated||newReview)notice((updated?'Weekly Monitoring: '+(result.legacyCopies+result.recovered)+' recovery copies, '+result.upgraded+' upgraded, '+result.already+' already had Pending Issues, '+result.renamed+' renamed. ':'Weekly Monitoring: no files changed. ')+(result.skipped.length?'Review needed: '+result.skipped.join('; ')+'. Unverified links and original files preserved.':'Originals with unverified links preserved.'),result.skipped.length?'warning':'ok');
  }catch(e){notice('Weekly Monitoring update could not be confirmed: '+e.message,'error');}
  finally{setBusy(false);}
 }

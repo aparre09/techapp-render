@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.72');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.73');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -112,10 +112,15 @@ const server=http.createServer((req,res)=>{
           zip.file('xl/_rels/workbook.xml.rels',(await zip.file('xl/_rels/workbook.xml.rels').async('string')).replace('rId1','rId9'));
           const legacy=await zip.generateAsync({type:'blob'}),source={kind:'file',id:'legacy',modified:2,name,parent,path:parent+'/'+name,blob:legacy},map=new Map([[source.path,source]]);
           const req=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;};
-          const store={get:k=>req(()=>map.get(k)),getMeta:k=>req(()=>map.get(k)),add:r=>req(()=>{if(map.has(r.path))throw Error('duplicate');map.set(r.path,r);}),index:()=>({getAll:p=>req(()=>[...map.values()].filter(x=>x.parent===p))})};
+          const store={get:k=>req(()=>map.get(k)),getMeta:k=>req(()=>map.get(k)),getAll:()=>req(()=>[...map.values()]),add:r=>req(()=>{if(map.has(r.path))throw Error('duplicate');map.set(r.path,r);}),index:()=>({getAll:p=>req(()=>[...map.values()].filter(x=>x.parent===p))})};
           const ledger={version:1,sources:{},weeks:{[monday]:{manual:[],file:{name,id:'old',modified:1}}}},week=ledger.weeks[monday];
-          const found=await wmRecoverySource(store,parent,week,reportBase(data)),outcome=await wmRecoverLegacyWorkbook(store,site,ledger,monday,parent,found,data.pendingSnapshot),copy=map.get(parent+'/'+week.legacyRecovery.output.name),checked=await JSZip.loadAsync(await copy.blob.arrayBuffer());
-          return {already,outcome,original:map.get(source.path)===source,bytes:await checked.file('xl/worksheets/sheet1.xml').async('string')===original,hasPending:(await wmUpgradeLegacyWorkbook(copy.blob,data)).existing,repeat:await wmLegacyRecoveryCurrent(store,parent,week),unlinked:week.file.id==='old'};
+          const movedParent=site+'/2025/01/Weekly Monitoring',moved={...source,parent:movedParent,path:movedParent+'/'+name},other={...moved,path:'OTHER/2025/01/Weekly Monitoring/'+name,id:'other'},duplicate={...moved,path:site+'/2025/02/Weekly Monitoring/'+name,id:'duplicate'};
+          if(wmRecoveryMatch([moved,other],parent,week,reportBase(data)).source!==moved)throw Error('Moved workbook not recovered');
+          if(wmRecoveryMatch([moved,duplicate],parent,week,reportBase(data)).source!==null)throw Error('Ambiguous workbook accepted');
+          if(wmRecoveryMatch([other],parent,week,reportBase(data)).source!==null)throw Error('Cross-site workbook accepted');
+          map.delete(source.path);map.set(moved.path,moved);
+          const found=await wmRecoverySource(store,parent,week,reportBase(data)),outcome=await wmRecoverLegacyWorkbook(store,site,ledger,monday,parent,found,data.pendingSnapshot),copy=map.get(week.legacyRecovery.output.path),checked=await JSZip.loadAsync(await copy.blob.arrayBuffer());
+          return {already,outcome,original:map.get(moved.path)===moved,bytes:await checked.file('xl/worksheets/sheet1.xml').async('string')===original,hasPending:(await wmUpgradeLegacyWorkbook(copy.blob,data)).existing,repeat:await wmLegacyRecoveryCurrent(store,parent,week),unlinked:week.file.id==='old'};
         });
         assert.deepEqual(legacyWeekly,{already:true,outcome:'copied',original:true,bytes:true,hasPending:true,repeat:true,unlinked:true});
         console.log('PASS: '+name+' legacy workbook recovery without ledger rows, original sheet bytes preserved, no duplicate copies.');
