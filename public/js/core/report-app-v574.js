@@ -105,16 +105,29 @@ let noticeTimer;
 function dismissNotice(){clearTimeout(noticeTimer);for(const id of ['status','reportNotice'])$(id).hidden=true;}
 function notice(text,kind=''){dismissNotice();if(!text)return;if(['ok','error','warning','success'].includes(kind)){techToast(text,kind);return;}if(cloudUi.active)return;const n=$($('reportDialog').open?'reportNotice':'status');n.textContent=text;n.className='status';n.hidden=false;noticeTimer=setTimeout(dismissNotice,6000);}
 $('status').addEventListener('click',dismissNotice);$('reportNotice').addEventListener('click',dismissNotice);
+async function taUploadOutputFile(q,name){
+ const ext=extOf(name).toLowerCase(),word=q.wordFile,pdf=q.pdfFile,excel=q.excelFile;
+ let blob;
+ if(ext==='.pdf')blob=pdf||(word?await convertWord(word):null);
+ else if(ext==='.xlsx')blob=excel;
+ else if(word&&ext===extOf(word.name).toLowerCase())blob=word;
+ if(!(blob instanceof Blob)||!blob.size)throw Error('The selected output is unavailable or empty.');
+ return new File([blob],name,{type:blob.type});
+}
 async function taUploadOutputPreview(q,name){
  if(busy||!queue.includes(q)||$('savedPreview').open)return;
- const ext=extOf(name).toLowerCase();
- const word=q.wordFile,pdf=q.pdfFile,excel=q.excelFile;
- await showSavedPreview({name,handle:{getFile:async()=>{
-  if(ext==='.pdf'){if(pdf)return pdf;if(word)return await convertWord(word);}
-  else if(ext==='.xlsx'&&excel)return excel;
-  else if(word&&ext===extOf(word.name).toLowerCase())return word;
-  throw Error('The selected output is unavailable.');
- }}});
+ await showSavedPreview({name,handle:{getFile:()=>taUploadOutputFile(q,name)}});
+}
+async function taUploadOutputDownload(q,name){
+ if(busy||taUploadStep!==3||!queue.includes(q)||!outputNames(q).includes(name))return;
+ setBusy(true);
+ try{
+  const file=await taUploadOutputFile(q,name);
+  if(!queue.includes(q)||taUploadStep!==3)throw Error('The upload changed. Review the report again.');
+  download(file,name);
+  notice('Download requested: '+name+'.','ok');
+ }catch(e){notice('Download failed: '+e.message,'error');}
+ finally{setBusy(false);}
 }
 function taUploadFilename(q,step){
  const file=q.wordFile||q.pdfFile||q.excelFile||q.file,original=file?.name||'Report';
@@ -128,13 +141,13 @@ function taUploadFilename(q,step){
   const date=validDate(q.date)?new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(q.date+'T00:00:00Z')):q.date||'';
   copy.append(element('strong',title,'up-combined-title'),element('div',[q.site,q.location,date].filter(Boolean).join(' · '),'up-combined-details'));
   head.append(icon,copy,check);
-  const base=element('div',stem(names[0]),'up-combined-base'),files=element('div',undefined,'up-combined-files');
+  const files=element('div',undefined,'up-combined-files');
   for(const name of names){
-   const kind=fileFormat(name),row=element('div',undefined,'up-combined-option'),glyph=element('span',undefined,'up-combined-glyph'),label=element('div',undefined,'up-combined-label'),view=actionIcon('preview','Preview '+kind+' — '+name,'up-output-view');
-   glyph.append(documentGlyph(kind));label.append(element('strong',kind),element('small',extOf(name).toLowerCase()));
-   row.title=name;view.disabled=busy;view.onclick=()=>taUploadOutputPreview(q,name);row.append(glyph,label,view);files.append(row);
+   const kind=fileFormat(name),row=element('div',undefined,'up-combined-option'),glyph=element('span',undefined,'up-combined-glyph'),label=element('div',undefined,'up-combined-label'),view=actionIcon('preview','Preview '+kind+' — '+name,'up-output-view'),dl=actionIcon('download','Download '+kind+' — '+name,'up-output-view up-output-download');
+   glyph.append(documentGlyph(kind));label.append(element('strong',kind),element('small',name,'up-output-name'));
+   row.title=name;view.disabled=dl.disabled=busy;view.onclick=()=>taUploadOutputPreview(q,name);dl.onclick=()=>taUploadOutputDownload(q,name);row.append(glyph,label,view,dl);files.append(row);
   }
-  host.append(head,base,files);
+  host.append(head,files);
  }else host.textContent=step===3?reportBase(q):original;
  $('taUploadResumeName').textContent=original;
  $('taUploadMeta').textContent=step===3?(names.length?names.length+' '+(names.length===1?'file':'files')+' ready to save':'Ready to save'):(file?formatSize(file.size)+' · ':'')+'Ready for review';

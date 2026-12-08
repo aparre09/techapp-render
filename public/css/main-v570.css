@@ -879,13 +879,13 @@ html body #importPanel #queue .ta-upload-review-fields textarea[data-upload-key]
 #importPanel .up-combined-check{display:grid;place-items:center;color:#23834f;flex:none;width:24px;height:24px}
 #importPanel .up-combined-check svg{width:22px;height:22px}
 #importPanel .up-combined-base{border-top:1px solid #e2e8f0;margin-top:14px;padding-top:12px;font-size:12px;font-weight:500;color:#52647a;overflow-wrap:anywhere;word-break:break-word}
-#importPanel .up-combined-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+#importPanel .up-combined-files{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:12px}
 #importPanel .up-combined-files:has(>:only-child){grid-template-columns:minmax(0,1fr)}
 #importPanel .up-combined-option{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #dce4ee;border-radius:9px;min-width:0;background:#f8fafc}
 #importPanel .up-combined-glyph{display:grid;place-items:center;width:24px;height:29px;flex:none}
 #importPanel .up-combined-glyph svg{width:23px;height:27px}
 #importPanel .up-combined-label{flex:1;min-width:0;font-size:13px;color:#20344f}
-#importPanel .up-combined-label small{font-size:11px;font-weight:400;margin-top:1px}
+#importPanel .up-combined-label small{display:block;font-size:11px;font-weight:400;margin-top:1px;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 #importPanel #taUploadName .up-combined-option .up-output-view{width:38px;height:38px}
 #importPanel[data-upload-step="3"] #taUploadMeta{margin-top:12px;font-size:12px}
 @media(max-width:760px){#importPanel[data-upload-step="3"] #taUploadFile{padding:13px}#importPanel .up-combined-head{gap:9px}#importPanel .up-combined-head .ta-upload-file-icon{width:40px;height:40px}#importPanel .up-combined-title{font-size:14px}#importPanel .up-combined-option{padding:8px;gap:6px}#importPanel .up-combined-files{gap:8px}#importPanel #taUploadName .up-combined-option .up-output-view{width:42px;height:42px}}
