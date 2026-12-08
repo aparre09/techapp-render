@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v6.47');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v6.48');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
         const noIssue=await page.evaluate(async()=>{const data={type:'DAILY-REPORT',date:'2026-12-07',daily:'Routine checks',location:'T2',company:'Test',branch:'Test',issue:'',action:'',status:'',remarks:'',recommendation:'',emptyReport:true};const f=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await f.arrayBuffer()),groups=fieldGroups(xmlDoc(await zip.file('word/document.xml').async('string'))).groups,fields=Object.fromEntries(groups.map(g=>[g.field,String(g.original||'').slice((g.prefix||'').length).trim()]));return {issue:fields.Issue,status:fields.Status,marker:await taReadDailyNoIssue(zip),classified:taDailyNoIssueFields(fields),changed:taDailyNoIssueFields({...fields,Issue:'UPS defective',Status:'Pending'})};});
@@ -47,6 +47,11 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' weekly monitoring Excel status header and retained value.');
         const bellLayout=await page.evaluate(()=>{const bell=$('taSmartBell'),profile=$('techAccountMenu');if(!bell.querySelector('svg[data-notification-icon="priority"]'))throw new Error('Priority notification icon missing');const iconStyle=getComputedStyle(bell.querySelector('svg'));if(iconStyle.width!=='16px'||iconStyle.height!=='16px')throw new Error('Notification icon size mismatch');return {adjacent:bell.nextElementSibling===profile,label:bell.getAttribute('aria-label'),shortcut:!!document.querySelector('[data-workspace="notifications"],[data-home-workspace="notifications"]'),click:typeof bell.onclick};});
         assert.deepEqual(bellLayout,{adjacent:true,label:'Smart Notifications',shortcut:false,click:'function'});
+        if(name==='Desktop'){
+          const position=await page.evaluate(()=>{const bell=$('taSmartBell'),profile=$('techAccountMenu'),b=bell.getBoundingClientRect(),p=profile.getBoundingClientRect();return {gap:p.left-b.right,vertical:Math.abs((b.top+b.bottom-p.top-p.bottom)/2),profileMargin:getComputedStyle(profile).marginLeft};});
+          assert.ok(position.gap>=-1&&position.gap<=12,'Desktop bell/profile gap: '+position.gap);assert.ok(position.vertical<=2,'Desktop bell/profile alignment');assert.equal(position.profileMargin,'0px');
+          console.log('PASS: Desktop notification icon positioned beside profile.');
+        }
         const profileLayout=await page.evaluate(()=>{const menu=$('techAccountMenu'),close=$('taProfileClose'),row=menu.querySelector('.ta-google-service>div');menu.open=true;const shape={display:getComputedStyle(row).display,columns:getComputedStyle(row).gridTemplateColumns,closeLabel:close.getAttribute('aria-label'),signout:$('renderDisconnect').textContent.trim(),settings:!!menu.querySelector('#taAISettings #ndGeminiSetup')&&!!menu.querySelector('#taDatabaseMonitor #taDbUsageRefresh')};close.click();shape.closed=!menu.open;return shape;});
         assert.equal(profileLayout.display,'grid');assert.notEqual(profileLayout.columns,'none');assert.equal(profileLayout.closeLabel,'Close profile menu');assert.equal(profileLayout.signout,'Sign out');assert.equal(profileLayout.settings,true);assert.equal(profileLayout.closed,true);
         console.log('PASS: '+name+' compact profile controls.');
