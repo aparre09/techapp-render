@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.83');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.84');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -734,7 +734,7 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' Save as Word retains report folder, filters and page on success, cancellation and failure; Save as PDF guard retained.');
         const nonempty=await page.evaluate(()=>{
           const filter=$('filter'),oldOptions=[...filter.children],oldSite=filter.value,oldSites=sites,oldLibrary=library,oldPresets=siteLocationFolders;
-          const oldFolder=[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter];
+          const oldFolder=[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter,folderStatus,folderStatusTarget],oldVirtual=taVirtualEquipment,oldOwner=taOwner;
           const make=(site,type,name,extra={})=>({site,name,category:type,path:site+'/2025/01/'+type+'/'+name,modified:1,...extra});
           const daily=[make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.docx'),make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2025-04-09-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2026-07-09-MCIA-DAILY-REPORT.docx',{pending:true})];
           const pms=[make('MCIA','PMS','TR-2024-02-12-MCIA-PMS.docx')];
@@ -742,25 +742,25 @@ const server=http.createServer((req,res)=>{
           const weekly=[make('MCIA','WEEKLY-MONITORING','2025-01-06_2025-01-12-MCIA-WEEKLY-MONITORING.xlsx'),make('OTHER','WEEKLY-MONITORING','2025-01-06_2025-01-12-OTHER-WEEKLY-MONITORING.pdf')];
           try{
            sites=['MCIA','OTHER','EMPTY'];filter.replaceChildren(...sites.map(site=>new Option(site,site)));filter.value='MCIA';library=[...daily,...pms,...tech,...weekly];
-           siteLocationFolders=()=>[{key:'T2',label:'T2'},{key:'T3',label:'T3'}];
+           siteLocationFolders=()=>[{key:'T2',label:'T2'},{key:'T3',label:'T3'}];taOwner=()=> 'status-fixture';taVirtualEquipment={owner:taOwner(),site:'MCIA',signature:taVirtualSignature(tech,taOwner(),'MCIA'),ready:true,map:new Map(tech.map(r=>[r.path,{key:taVirtualReview,status:'status-review',revision:taReportIndexRevision(r)}]))};
            const read=()=>[...$('folderNavGrid').querySelectorAll('.folder-nav-tile strong')].map(x=>x.textContent);
-           const render=(key,rows,year='',month='',loc='')=>{reportFilter=key;folderYear=year;folderMonth=month;folderLocation=loc;renderReportFolders(true,rows);return read();};
-           const years=render('DAILY-REPORT',daily),months=render('DAILY-REPORT',daily,'2025'),pmsYears=render('PMS',pms),pmsMonths=render('PMS',pms,'2024'),locations=render('TECHNICAL-REPORT',tech),techYears=render('TECHNICAL-REPORT',tech,'','','T2'),techMonths=render('TECHNICAL-REPORT',tech,'2025','','T2'),weeklySites=render('WEEKLY-MONITORING',weekly);
+           const render=(key,rows,year='',month='',loc='',status='')=>{reportFilter=key;folderYear=year;folderMonth=month;folderLocation=loc;folderStatus=status;folderEquipment=null;renderReportFolders(true,rows);return read();};
+           const years=render('DAILY-REPORT',daily),months=render('DAILY-REPORT',daily,'2025'),pmsYears=render('PMS',pms),pmsMonths=render('PMS',pms,'2024'),statuses=render('TECHNICAL-REPORT',tech),locations=render('TECHNICAL-REPORT',tech,'','','','status-review'),techYears=render('TECHNICAL-REPORT',tech,'','','T2','status-review'),techMonths=render('TECHNICAL-REPORT',tech,'2025','','T2','status-review'),weeklySites=render('WEEKLY-MONITORING',weekly);
            const search=Object.fromEntries([['DAILY-REPORT',daily],['PMS',pms],['TECHNICAL-REPORT',tech],['WEEKLY-MONITORING',weekly]].map(([key,rows])=>[key,taReportSearchFolders(key,'MCIA',rows,'2026').map(f=>({name:f.name,count:f.count}))]));
            const afterDelete=render('DAILY-REPORT',daily.filter(r=>!r.name.includes('2025-04')),'2025');
            const afterSave=render('DAILY-REPORT',[...daily,make('MCIA','DAILY-REPORT','TR-2025-06-10-MCIA-DAILY-REPORT.pdf')],'2025');
            const empty=render('PMS',[]),emptyMessage=$('folderNavGrid').textContent;
-           return {years,months,pmsYears,pmsMonths,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage};
-          }finally{sites=oldSites;library=oldLibrary;siteLocationFolders=oldPresets;filter.replaceChildren(...oldOptions);filter.value=oldSite;[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter]=oldFolder;renderLibrary();}
+           return {years,months,pmsYears,pmsMonths,statuses,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage};
+          }finally{sites=oldSites;library=oldLibrary;siteLocationFolders=oldPresets;filter.replaceChildren(...oldOptions);filter.value=oldSite;[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter,folderStatus,folderStatusTarget]=oldFolder;taVirtualEquipment=oldVirtual;taOwner=oldOwner;renderLibrary();}
         });
         assert.deepEqual(nonempty.years,['2025']);assert.deepEqual(nonempty.months,['January 2025','April 2025']);
         assert.deepEqual(nonempty.pmsYears,['2024']);assert.deepEqual(nonempty.pmsMonths,['February 2024']);
-        assert.deepEqual(nonempty.locations,['T2','Location review']);assert.deepEqual(nonempty.techYears,['2025']);assert.deepEqual(nonempty.techMonths,['March 2025']);
+        assert.deepEqual(nonempty.statuses,['Status review']);assert.deepEqual(nonempty.locations,['T2','Location review']);assert.deepEqual(nonempty.techYears,['2025']);assert.deepEqual(nonempty.techMonths,['March 2025']);
         assert.deepEqual(nonempty.weeklySites,['MCIA','OTHER']);assert.deepEqual(nonempty.afterDelete,['January 2025']);assert.deepEqual(nonempty.afterSave,['January 2025','April 2025','June 2025']);
         assert.deepEqual(nonempty.empty,[]);assert.match(nonempty.emptyMessage,/No folders with saved reports/);
         assert.deepEqual(nonempty.search['DAILY-REPORT'],[{name:'2025',count:2},{name:'January 2025',count:1},{name:'April 2025',count:1}]);
         assert.deepEqual(nonempty.search['PMS'].map(f=>f.name),['2024','February 2024']);
-        assert.deepEqual(nonempty.search['TECHNICAL-REPORT'].map(f=>f.name),['T2','2025','March 2025','Location review','2025','August 2025']);
+        assert.deepEqual(nonempty.search['TECHNICAL-REPORT'].map(f=>f.name),['Status review','T2','2025','March 2025','Needs review','Location review','2025','August 2025','Needs review']);
         assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
         assert.ok(Object.values(nonempty.search).flat().every(f=>f.count>0));
         console.log('PASS: '+name+' only nonempty confirmed report folders and search results, including PDF-only folders, deletion and new file visibility.');
@@ -768,24 +768,24 @@ const server=http.createServer((req,res)=>{
         const virtual=await page.evaluate(async()=>{
           const row=(name,site='MCIA',modified=1)=>({name,site,modified,category:'TECHNICAL-REPORT',path:site+'/2025/01/TECHNICAL-REPORT/'+name,handle:{id:name,modified}});
           const a=row('TR-2025-01-01-MCIA-T2-UPS.docx'),pdf=row('TR-2025-01-01-MCIA-T2-UPS.pdf'),b=row('TR-2025-01-02-MCIA-T2-OTHER.docx'),c=row('TR-2025-01-03-MCIA-T2-OLD.pdf'),d=row('TR-2025-01-04-MCIA-T2-BROKEN.docx');
-          const owner=taOwner,old=taVirtualEquipment,oldFolder=folderEquipment,oldPresets=siteLocationFolders,oldNav=[reportFilter,folderYear,folderMonth,folderLocation],filter=$('filter'),oldOptions=[...filter.children],oldSite=filter.value;
+          const owner=taOwner,old=taVirtualEquipment,oldFolder=folderEquipment,oldPresets=siteLocationFolders,oldNav=[reportFilter,folderYear,folderMonth,folderLocation,folderStatus,folderStatusTarget],filter=$('filter'),oldOptions=[...filter.children],oldSite=filter.value;
           try{taOwner=()=> 'virtual-fixture';siteLocationFolders=()=>[{key:'T2',label:'T2'},{key:'T3',label:'T3'}];filter.replaceChildren(new Option('MCIA','MCIA'));filter.value='MCIA';
             const sibling=row('TR-2025-02-01-MCIA-T2-UPS.docx'),otherLoc=row('TR-2025-01-01-MCIA-T3-UPS.docx');
-            const rows=[a,pdf,b,c,d,sibling,otherLoc],read=async r=>{if(r===d)throw Error('Unreadable');return {equipmentCategory:[a,sibling,otherLoc].includes(r)?' ups ':''};};
+            const rows=[a,pdf,b,c,d,sibling,otherLoc],read=async r=>{if(r===d)throw Error('Unreadable');return {equipmentCategory:[a,sibling,otherLoc].includes(r)?' ups ':'',fields:{Status:r===sibling?'Resolved':'Pending'}};};
             const result=await taVirtualClassify(rows,taOwner(),read);taVirtualEquipment={owner:taOwner(),site:'MCIA',signature:taVirtualSignature(rows,taOwner(),'MCIA'),ready:true,...result};
             const scope={key:'TECHNICAL-REPORT',location:'T2',year:'2025',month:'01'};const grouped=taVirtualGroups(rows.filter(r=>folderMatches(r,scope))).map(([key,files])=>[taVirtualLabel(key),countLogicalReports(files)]);
-            reportFilter='TECHNICAL-REPORT';folderYear='2025';folderMonth='01';folderLocation='T2';folderEquipment=null;renderReportFolders(true,rows);const monthTiles=[...$('folderNavGrid').querySelectorAll('.folder-nav-tile strong')].map(x=>x.textContent),monthIsFolder=!folderLeaf()&&!$('reportFolders').hidden&&$('siteFiles').hidden;
+            reportFilter='TECHNICAL-REPORT';folderYear=folderMonth=folderLocation=folderStatus=folderStatusTarget='';folderEquipment=null;renderReportFolders(true,rows);const statusTiles=[...$('folderNavGrid').querySelectorAll('.folder-nav-tile strong')].map(x=>x.textContent);const statusCounts=['pending','resolved','status-review'].map(status=>countLogicalReports(rows.filter(r=>folderMatches(r,{key:reportFilter,status}))));folderStatus='pending';folderYear='2025';folderMonth='01';folderLocation='T2';renderReportFolders(true,rows);const monthTiles=[...$('folderNavGrid').querySelectorAll('.folder-nav-tile strong')].map(x=>x.textContent),monthIsFolder=!folderLeaf()&&!$('reportFolders').hidden&&$('siteFiles').hidden;
             const search=taReportSearchFolders(reportFilter,'MCIA',rows,'2025').filter(f=>f.equipment==='category:UPS').map(f=>[f.location,f.year,f.month]);
-            scope.equipment='category:UPS';folderEquipment='category:UPS';renderReportFolders(true,rows);renderExplorerTree(true,rows);const trail=$('folderTrailLabel').textContent,leaf=folderLeaf()&&!$('siteFiles').hidden,tree=[...$('taExplorerList').querySelectorAll('.ta-explorer-name')].map(x=>x.textContent);const route=taReportSearchFileFolder(reportFilter,a);
+            scope.status='pending';scope.equipment='category:UPS';folderEquipment='category:UPS';renderReportFolders(true,rows);renderExplorerTree(true,rows);const trail=$('folderTrailLabel').textContent,leaf=folderLeaf()&&!$('siteFiles').hidden,tree=[...$('taExplorerList').querySelectorAll('.ta-explorer-name')].map(x=>x.textContent);const route=taReportSearchFileFolder(reportFilter,a);
             const correct=rows.filter(r=>folderMatches(r,scope)).map(r=>r.name);
             const revisionSafe=taVirtualRowCategory({...a,modified:2})===null,siteSafe=taVirtualRowCategory({...a,site:'OTHER'})===null;
             taOwner=()=> 'other';const ownerSafe=taVirtualRowCategory(a)===null;
-            return {grouped,correct,revisionSafe,siteSafe,ownerSafe,failed:result.failed,monthTiles,monthIsFolder,search,trail,leaf,tree,route};
-          }finally{taOwner=owner;taVirtualEquipment=old;folderEquipment=oldFolder;siteLocationFolders=oldPresets;[reportFilter,folderYear,folderMonth,folderLocation]=oldNav;filter.replaceChildren(...oldOptions);filter.value=oldSite;renderLibrary();}
+            return {grouped,correct,revisionSafe,siteSafe,ownerSafe,failed:result.failed,statusTiles,statusCounts,monthTiles,monthIsFolder,search,trail,leaf,tree,route};
+          }finally{taOwner=owner;taVirtualEquipment=old;folderEquipment=oldFolder;siteLocationFolders=oldPresets;[reportFilter,folderYear,folderMonth,folderLocation,folderStatus,folderStatusTarget]=oldNav;filter.replaceChildren(...oldOptions);filter.value=oldSite;renderLibrary();}
         });
         assert.deepEqual(virtual.grouped,[['UPS',1],['Unclassified',1],['Needs review',2]]);
         assert.equal(virtual.correct.length,2);assert.ok(virtual.revisionSafe&&virtual.siteSafe&&virtual.ownerSafe);assert.equal(virtual.failed,1);
-        assert.deepEqual(virtual.monthTiles,['UPS','Unclassified','Needs review']);assert.ok(virtual.monthIsFolder&&virtual.leaf);assert.match(virtual.trail,/T2 › 2025 › January › UPS/);assert.equal(virtual.route.equipment,'category:UPS');assert.equal(virtual.route.month,'01');assert.equal(virtual.search.length,3);assert.ok(virtual.search.some(x=>x[0]==='T3'));assert.ok(virtual.search.some(x=>x[2]==='02'));if(virtual.tree.length)assert.deepEqual(virtual.tree,['Technical Report','T2','2025','January','UPS']);
+        assert.deepEqual(virtual.statusTiles,['Pending','Resolved','Status review']);assert.deepEqual(virtual.statusCounts,[3,1,2]);assert.deepEqual(virtual.monthTiles,['UPS','Unclassified']);assert.ok(virtual.monthIsFolder&&virtual.leaf);assert.match(virtual.trail,/Pending › T2 › 2025 › January › UPS/);assert.equal(virtual.route.status,'pending');assert.equal(virtual.route.equipment,'category:UPS');assert.equal(virtual.route.month,'01');assert.equal(virtual.search.length,3);assert.ok(virtual.search.some(x=>x[0]==='T3'));assert.ok(virtual.search.some(x=>x[2]==='02'));if(virtual.tree.length)assert.deepEqual(virtual.tree,['Technical Report','Pending','T2','2025','January','UPS']);
         console.log('PASS: '+name+' virtual equipment folders share Word/PDF classification, isolate account/site/revision, and retain unclassified and unreadable reports.');
         const aiRegenerate=await page.evaluate(async()=>{
           const old={root,owner:taOwner,confirm:techConfirm,generate:window.techGeneratePresetSuggestions,mode:$('nrMode').value,type:$('nrType').value,site:$('nrSite').value,subject:$('nrSubject').value,action:$('nrAction').value,causes:$('nrCauses').value,recommendation:$('nrRecommendation').value,epoch:nrDetailsEpoch,last:nrDetailsLast,siteOptions:[...$('nrSite').children],location:nrState.location};
