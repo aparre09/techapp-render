@@ -1103,9 +1103,9 @@ const server=http.createServer((req,res)=>{
           const base={type:'TECHNICAL-REPORT',site:'MCIA',date:'2026-12-09',company:'Test',branch:'Test',location:'T2',equipmentCategory:'GP60',status:'Resolved',causes:'Fault',action:'Repaired',remarks:'',recommendation:'',subjectNaming:true,createdFromTemplate:true};
           const rows=[];for(const [id,mode] of [['repair','DAMAGED'],['install','INSTALLATION']]){const q={...base,subject:id,mode},f=await nrBuild(q,{},q,null),name='TR-2026-12-09-MCIA-T2-'+id+'.docx';rows.push({name,site:q.site,category:q.type,path:q.site+'/2026/12/TECHNICAL-REPORT/'+name,modified:1,handle:{id,getFile:async()=>f}});}
           const items=await taAnalyticsScan(rows,'test',()=>true,null,taAnalyticsLogicalRows(rows),taParseIndexedReport);
-          return {reports:items.map(x=>[x.r.handle.id,x.mode,x.status,x.verified]),resolved:taResolvedIssueItems(items).map(x=>x.r.handle.id)};
+          return {reports:items.map(x=>[x.r.handle.id,x.mode,x.status,x.verified]).sort((a,b)=>a[0].localeCompare(b[0])),resolved:taResolvedIssueItems(items).map(x=>x.r.handle.id)};
         });
-        assert.deepEqual(createdResolved,{reports:[['repair','DAMAGED','Resolved',true],['install','INSTALLATION','Resolved',true]],resolved:['repair']});
+        assert.deepEqual(createdResolved,{reports:[['install','INSTALLATION','Resolved',true],['repair','DAMAGED','Resolved',true]],resolved:['repair']});
         const resolvedHistory=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const base={verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-08',equipmentCategory:'GP60',r:{name:'resolved.docx'}};
