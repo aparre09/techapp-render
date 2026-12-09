@@ -1015,6 +1015,20 @@ const server=http.createServer((req,res)=>{
           await page.evaluate(()=>document.getElementById('savedPreview').removeAttribute('open'));
           await page.waitForFunction(()=>document.documentElement.classList.contains('ta-android-zoom-lock'));
           console.log('PASS: Android installed app zoom policy, signature exception and document preview unlock.');
+          const excelZoom=await page.evaluate(async()=>{
+            const dialog=document.getElementById('savedPreview'),name=document.getElementById('savedPreviewName'),host=document.getElementById('savedPreviewHost'),root=document.documentElement,oldName=name.textContent;
+            const stage=document.createElement('div'),table=document.createElement('table'),zoom=document.createElement('select');
+            stage.className='excel-preview-grid';zoom.setAttribute('aria-label','Excel preview zoom');for(const v of ['fit','0.5','1','1.5','2'])zoom.add(new Option(v,v));zoom.value='0.5';table.style.zoom='0.5';zoom.onchange=()=>{table.style.zoom=zoom.value;};
+            stage.append(table);host.append(zoom,stage);name.textContent='test.xlsx';dialog.showModal();await Promise.resolve();
+            const fire=(type,dist)=>{const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:[{clientX:0,clientY:0},{clientX:dist,clientY:0}]});table.dispatchEvent(e);return e.defaultPrevented;};
+            try{
+              const locked=root.classList.contains('ta-android-zoom-lock'),start=fire('touchstart',100),move=fire('touchmove',200),scaled=table.style.zoom==='1'&&zoom.value==='1';
+              dialog.close();await Promise.resolve();
+              return {locked,start,move,scaled,closedLocked:root.classList.contains('ta-android-zoom-lock')};
+            }finally{if(dialog.open)dialog.close();stage.remove();zoom.remove();name.textContent=oldName;}
+          });
+          assert.deepEqual(excelZoom,{locked:true,start:true,move:true,scaled:true,closedLocked:true});
+          console.log('PASS: Android Excel pinch scales worksheet only and keeps app zoom locked.');
           const layout=await page.evaluate(()=>{
             const root=document.documentElement,main=document.getElementById('main'),shell=document.querySelector('.layout'),pages=[...main.querySelectorAll(':scope > .page')],states=pages.map(p=>p.hidden),oldInert=shell.inert;
             const w=pages.find(p=>p.dataset.page==='workspace');

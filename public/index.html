@@ -1053,7 +1053,25 @@ taHomeCommandControls();
  document.head.appendChild(style);
  const root=document.documentElement;
  const preview=()=>{const saved=document.getElementById('savedPreview'),editor=document.getElementById('wordEditor'),pane=document.getElementById('editorPreviewPane');return !!(saved?.open||(editor?.open&&editor.dataset.pictureOnly!=='true'&&pane&&!pane.hidden&&pane.getClientRects().length));};
- const update=()=>root.classList.toggle('ta-android-zoom-lock',!preview());
+ // Keep browser zoom locked for Excel; scale only the workbook table.
+ const excelOpen=()=>{const saved=document.getElementById('savedPreview');return !!(saved?.open&&/\.xlsx?$/i.test(document.getElementById('savedPreviewName')?.textContent.trim()||''));};
+ let pinch=null;
+ const update=()=>{const excel=excelOpen();root.classList.toggle('ta-android-zoom-lock',excel||!preview());if(!excel)pinch=null;};
+ const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
+ document.addEventListener('touchstart',e=>{
+  if(!excelOpen()||e.touches.length!==2){pinch=null;return;}
+  const stage=e.target.closest?.('#savedPreviewHost .excel-preview-grid'),table=stage?.querySelector('table'),zoom=document.querySelector('#savedPreviewHost [aria-label="Excel preview zoom"]');
+  if(!stage||!table||!zoom||!distance(e.touches))return;
+  pinch={table,zoom,distance:distance(e.touches),ratio:parseFloat(table.style.zoom)||1};
+  if(e.cancelable)e.preventDefault();
+ },{capture:true,passive:false});
+ document.addEventListener('touchmove',e=>{
+  if(!pinch||!excelOpen()||!pinch.table.isConnected||e.touches.length!==2)return;
+  if(e.cancelable)e.preventDefault();
+  const target=Math.min(2,Math.max(.1,Math.round(pinch.ratio*distance(e.touches)/pinch.distance*10)/10));
+  if(pinch.zoom.value!==String(target)){pinch.zoom.value=String(target);pinch.zoom.dispatchEvent(new Event('change',{bubbles:true}));}
+ },{capture:true,passive:false});
+ for(const event of ['touchend','touchcancel'])document.addEventListener(event,()=>{pinch=null;},{capture:true,passive:true});
  const observer=new MutationObserver(update);
  for(const id of ['savedPreview','wordEditor','editorPreviewPane']){const el=document.getElementById(id);if(el)observer.observe(el,{attributes:true,attributeFilter:['open','hidden','class','style','data-picture-only']});}
  document.addEventListener('touchstart',update,{capture:true,passive:true});
