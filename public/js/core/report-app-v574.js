@@ -1676,7 +1676,7 @@ async function taDeleteReportTargets(selected,targets,bulk=false){
    if(!accepted){notice('Deletion cancelled. Your PDF is unchanged.','ok');return;}
    await remove(true);bypassed=true;
   }
-  await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{await refreshLibrary();}catch(e){try{refreshLibraryRows();}catch{}console.warn('Confirmed deletion; view refresh:',e.message);}notice(bypassed?'PDF removed from TechApp without a Recycle Bin copy. Original Drive file retained.':'Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
+  await taArchiveFinish(archive);taDeleteCheck(job);if(archive.length){const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(s){for(const r of targets)if(fileFormat(r.name)==='Word')taFolderNoticeAdd(s,r.site,'trash','d:'+r.handle.id+':'+Date.now());taFolderNoticePersist(owner,s);taFolderNoticePaint();}}const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{await refreshLibrary();}catch(e){try{refreshLibraryRows();}catch{}console.warn('Confirmed deletion; view refresh:',e.message);}notice(bypassed?'PDF removed from TechApp without a Recycle Bin copy. Original Drive file retained.':'Moved '+targets.length+' file(s) to Recycle Bin. Original Drive files retained.','ok');
  }catch(e){notice('Deletion could not be confirmed. '+e.message,'error');}
  finally{taDeleteEnd(job);}
 }
@@ -1752,7 +1752,7 @@ function taFolderNoticePaint(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),site=$('filter').value,workspaceSite=$('taWorkspaceSite').value;
  const paint=(button,active)=>{if(!button)return;button.classList.toggle('ta-folder-unread',!!active);if(active)button.setAttribute('data-new-content','New content');else button.removeAttribute('data-new-content');};
  for(const wrap of $('categoryCards').querySelectorAll('.category-shell'))paint(wrap.querySelector('.more-action'),s?.unread[taFolderNoticeKey(site,wrap.dataset.reportType)]?.length);
- for(const type of ['pending','parking']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
+ for(const type of ['pending','parking','trash']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
  for(const button of document.querySelectorAll('[data-notice-scope]')){
   const {site,type,scope}=JSON.parse(button.dataset.noticeScope),ids=new Set(s?.unread[taFolderNoticeKey(site,type)]||[]);
   paint(button,type==='parking'?ids.has('l:'+scope.location):(type==='WEEKLY-MONITORING'&&[...ids].some(id=>id.startsWith('p:')))||library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
@@ -1768,7 +1768,7 @@ function taFolderNoticeObserve(){
  }
  for(const site of sites){const ids=siteLocationFolders(site).map(x=>x.key);locs[site]=ids;if(s.initialized&&Object.hasOwn(s.locations,site)){const old=new Set(s.locations[site]);for(const id of ids)if(!old.has(id))taFolderNoticeAdd(s,site,'parking','l:'+id);}}
  for(const key of Object.keys(s.unread)){let group;try{group=JSON.parse(key);}catch{delete s.unread[key];continue;}const [site,type]=group;
-  s.unread[key]=s.unread[key].filter(id=>{if(type==='parking')return (locs[site]||[]).includes(id.slice(2));if(type==='WEEKLY-MONITORING'&&id.startsWith('p:')){const entry=next['f:'+id.slice(2)];return !!entry&&entry.site===site&&entry.pending===true;}return !!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:next[id].type===type);});if(!s.unread[key].length)delete s.unread[key];
+  s.unread[key]=s.unread[key].filter(id=>{if(type==='trash')return true;if(type==='parking')return (locs[site]||[]).includes(id.slice(2));if(type==='WEEKLY-MONITORING'&&id.startsWith('p:')){const entry=next['f:'+id.slice(2)];return !!entry&&entry.site===site&&entry.pending===true;}return !!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:next[id].type===type);});if(!s.unread[key].length)delete s.unread[key];
  }
  s.files=next;s.locations=locs;s.initialized=true;taFolderNoticePersist(owner,s);taFolderNoticePaint();void taFolderNoticeCheckPending();
 }
@@ -2471,7 +2471,7 @@ async function deleteDailyFolder(site,scope,name){
  for(const r of targets){const current=await idbResult(store.getMeta(r.path));if(!current||current.kind!=='file'||current.id!==r.handle.id||current.modified!==r.handle.modified||(r.handle.cloudId&&current.cloudId!==r.handle.cloudId))throw Error('A report changed. Refresh and try again.');}
  archive=await taArchiveStage(store,targets,'trash');for(const r of targets)await idbResult(store.delete(r.path));
  },'fast-report');
- await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Folder deletion refresh:',e.message);}notice('Deleted '+targets.length+' report files from '+name+'.','ok');
+ await taArchiveFinish(archive);taDeleteCheck(job);if(archive.length){const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(s){for(const r of targets)if(fileFormat(r.name)==='Word')taFolderNoticeAdd(s,r.site,'trash','d:'+r.handle.id+':'+Date.now());taFolderNoticePersist(owner,s);taFolderNoticePaint();}}const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Folder deletion refresh:',e.message);}notice('Deleted '+targets.length+' report files from '+name+'.','ok');
  }catch(e){notice('Folder deletion could not be confirmed: '+e.message,'error');}finally{taDeleteEnd(job);}
 }
 function categoryMenu(anchor,site,key,scope=null,options={}){
