@@ -111,7 +111,7 @@ function refreshLibraryRows(){
  if(!root)return;const snapshot=window.techCloudSnapshot(),entries=snapshot.rows,byPath=new Map(entries.map(r=>[r.path,r])),rows=[],found=[];
  for(const r of entries){if(r.kind==='directory'&&r.parent===''){found.push(r.name);continue;}if(r.kind!=='file')continue;
  const path=r.path.split('/');if(path.length!==5)continue;let valid=true;for(let i=1;i<path.length;i++)if(byPath.get(path.slice(0,i).join('/'))?.kind!=='directory'){valid=false;break;}if(!valid)continue;
- const p=byPath.get(r.parent);if(!p||p.kind!=='directory')continue;rows.push({name:r.name,site:path[0],year:path[1],month:path[2],category:path[3],modified:r.modified,handle:browserHandle(r),parent:browserHandle(p),path:r.path});
+ const p=byPath.get(r.parent);if(!p||p.kind!=='directory')continue;rows.push({name:r.name,site:path[0],year:path[1],month:path[2],category:path[3],modified:r.modified,weeklyDailyRevision:r.weeklyDailyRevision,handle:browserHandle(r),parent:browserHandle(p),path:r.path});
  }
  $('localRecoveryNotice').hidden=true;library=rows.sort((a,b)=>b.name.localeCompare(a.name));sites=found.sort((a,b)=>a.localeCompare(b));window.dispatchEvent(new Event('ta-library-rows-updated'));return snapshot;
 }

@@ -372,7 +372,7 @@ const server=http.createServer((req,res)=>{
            const newDaily=await make({...daily,date:'2026-12-08',issue:'New daily incident',daily:'Inspection',remarks:'New remark'},'MCIA','new-daily');
            map.set(newDaily.path,newDaily);await window.techWeeklyOnWrite(store,[newDaily],[]);
            const syncedLedger=(await wmReadLedger(store,'MCIA')).data,newWeek=syncedLedger.weeks['2026-12-07'];
-           const newWeekly=map.get(parent+'/'+newWeek.file.name),newZip=await JSZip.loadAsync(await newWeekly.blob.arrayBuffer());
+           const newWeekly=map.get(parent+'/'+newWeek.file.name);if(!newWeekly.weeklyDailyRevision||newWeekly.id!==weekly.id)throw Error('Existing workbook did not receive a Daily Report notice revision');const newZip=await JSZip.loadAsync(await newWeekly.blob.arrayBuffer());
            if(!(await newZip.file('xl/worksheets/sheet1.xml').async('string')).includes('New daily incident')||!(await newZip.file('xl/worksheets/sheet2.xml').async('string')).includes('New daily incident'))throw Error('New Daily Report did not reach both worksheets');
            const missed=await make({...daily,date:'2026-12-09',issue:'Missed daily incident',daily:'Inspection'},'MCIA','missed-daily');
            map.set(missed.path,missed);const repaired=await wmReconcileDailyReports(store,'MCIA',syncedLedger,[...map.values()]);
@@ -390,7 +390,7 @@ const server=http.createServer((req,res)=>{
            // Exercise the real transaction hook with multiple same-week Daily Reports.
            await window.techWeeklyOnWrite(store,[missed,empty],[]);
            const deletionLedger=(await wmReadLedger(store,'MCIA')).data,deletionPath=parent+'/'+deletionLedger.weeks['2026-12-07'].file.name;
-           map.delete(newDaily.path);await window.techWeeklyOnWrite(store,[],[newDaily]);
+           const beforeDeleteRevision=map.get(deletionPath).weeklyDailyRevision;map.delete(newDaily.path);await window.techWeeklyOnWrite(store,[],[newDaily]);if(map.get(deletionPath)?.weeklyDailyRevision!==beforeDeleteRevision)throw Error('Daily deletion changed notice revision');
            if(!map.has(deletionPath))throw Error('Workbook deleted while another Daily Report exists');
            const remainingLedger=(await wmReadLedger(store,'MCIA')).data,removalPath=parent+'/'+remainingLedger.weeks['2026-12-07'].file.name;
            map.delete(missed.path);await window.techWeeklyOnWrite(store,[],[missed]);
@@ -410,7 +410,7 @@ const server=http.createServer((req,res)=>{
            const blankCells=[...blankDoc.getElementsByTagNameNS('*','c')],blankHeaders=blankCells.filter(c=>/^[A-G]6$/.test(c.getAttribute('r'))).map(c=>c.textContent);
            if(JSON.stringify(blankHeaders)!==JSON.stringify(['DATE','LOCATION','CONCERN','DETAILS','FINDINGS','STATUS','RECOMMENDATION'])||blankCells.filter(c=>Number(c.getAttribute('r').slice(1))>=7).some(c=>c.textContent))throw Error('Empty-only workbook must retain headers and no data');
            const secondEmpty=await make({...daily,date:'2026-12-15',location:'Parking area',daily:'Routine inspection',issue:'',action:'',remarks:'',recommendation:'',status:'',emptyReport:true},'MCIA','empty-second');
-           map.set(secondEmpty.path,secondEmpty);await window.techWeeklyOnWrite(store,[secondEmpty],[]);
+           const firstEmptyRevision=map.get(emptyPath).weeklyDailyRevision;map.set(secondEmpty.path,secondEmpty);await window.techWeeklyOnWrite(store,[secondEmpty],[]);if(!firstEmptyRevision||map.get(emptyPath).weeklyDailyRevision===firstEmptyRevision)throw Error('New No Issue Daily Report did not advance notice revision');
            if((await wmReadLedger(store,'MCIA')).data.weeks['2026-12-14'].file.id!==emptyLink.id)throw Error('Empty-only week duplicated');
            map.delete(emptyOnly.path);await window.techWeeklyOnWrite(store,[],[emptyOnly]);if(!map.has(emptyPath))throw Error('Empty-only workbook removed too early');
            map.delete(secondEmpty.path);await window.techWeeklyOnWrite(store,[],[secondEmpty]);if(map.has(emptyPath))throw Error('Last empty report deletion failed');
@@ -1397,6 +1397,15 @@ const server=http.createServer((req,res)=>{
           taFolderNoticeWeeklyPending(s,'MCIA','f:changed',{pending:true},true);return {baseline,added,otherRemoved,removed,changed,unchanged:ids()};
         });
         assert.deepEqual(weeklyDots,{baseline:[],added:['p:new'],otherRemoved:['p:new'],removed:[],changed:['p:changed'],unchanged:['p:changed']});
+        const dailyWeeklyDots=await page.evaluate(()=>{
+          const s={initialized:false,unread:{}},site='MCIA',key=taFolderNoticeKey(site,'WEEKLY-MONITORING'),other=taFolderNoticeKey('OTHER','WEEKLY-MONITORING'),id='f:week',read=()=>[...(s.unread[key]||[])];
+          taFolderNoticeWeeklyDaily(s,site,id,{weeklyDailyRevision:'old'},'first');const baseline=read();s.initialized=true;
+          taFolderNoticeWeeklyDaily(s,site,id,{weeklyDailyRevision:null},'first');const added=read();delete s.unread[key];
+          taFolderNoticeWeeklyDaily(s,site,id,{weeklyDailyRevision:'first'},'first');const unchanged=read();
+          taFolderNoticeWeeklyDaily(s,site,id,{weeklyDailyRevision:'first'},null);const removed=read();
+          taFolderNoticeWeeklyDaily(s,site,id,{weeklyDailyRevision:'first'},'second');return {baseline,added,unchanged,removed,second:read(),other:s.unread[other]||[]};
+        });
+        assert.deepEqual(dailyWeeklyDots,{baseline:[],added:['f:week'],unchanged:[],removed:[],second:['f:week'],other:[]});
         console.log('PASS: '+name+' warranty locate return and addition-only weekly pending indicators.');
         const duplicateCheck=await page.evaluate(()=>{
           const q={type:'TECHNICAL-REPORT',mode:'DAMAGED',site:'MCIA',date:'2026-12-08',location:'T2 Entrance',subject:'GP60 not responding to cards',equipmentCategory:'GP60'};

@@ -497,6 +497,9 @@ function taFolderNoticePersist(owner,s){if(owner!==taFolderNoticeOwner||s!==taFo
 function taFolderNoticeAdd(s,site,type,id){
  const key=taFolderNoticeKey(site,type),items=s.unread[key]||(s.unread[key]=[]);if(!items.includes(id))items.push(id);
 }
+function taFolderNoticeWeeklyDaily(s,site,id,old,revision){
+ if(s.initialized&&old&&revision&&old.weeklyDailyRevision!==revision)taFolderNoticeAdd(s,site,'WEEKLY-MONITORING',id);
+}
 function taFolderNoticeWeeklyPending(s,site,id,entry,pending){
  const key=taFolderNoticeKey(site,'WEEKLY-MONITORING'),marker='p:'+id.slice(2);
  if(pending&&(entry.pending===false||entry.newPendingCandidate))taFolderNoticeAdd(s,site,'WEEKLY-MONITORING',marker);
@@ -547,8 +550,9 @@ function taFolderNoticeObserve(){
  const previous=s.files,next={},locs={};
  for(const r of library){const type=savedReportType(r),id=r.handle?.id;if(!id||!Object.hasOwn(reportTypes,type)||fileFormat(r.name)==='Other')continue;
   const key='f:'+id,old=previous[key];const incident=!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(type)&&/\.docx$/i.test(r.name);
-  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,resolved:old?.resolved??null,warranty:old?.warranty??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null||old.resolved==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
+  next[key]={site:r.site,type,modified:r.modified,weeklyDailyRevision:r.weeklyDailyRevision||old?.weeklyDailyRevision||null,pending:old?.pending??null,resolved:old?.resolved??null,warranty:old?.warranty??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null||old.resolved==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
   if(s.initialized&&!old)taFolderNoticeAdd(s,r.site,type,key);
+  if(type==='WEEKLY-MONITORING'&&fileFormat(r.name)==='Excel'&&!r.pending)taFolderNoticeWeeklyDaily(s,r.site,key,old,r.weeklyDailyRevision);
  }
  for(const site of sites){const ids=siteLocationFolders(site).map(x=>x.key);locs[site]=ids;if(s.initialized&&Object.hasOwn(s.locations,site)){const old=new Set(s.locations[site]);for(const id of ids)if(!old.has(id))taFolderNoticeAdd(s,site,'parking','l:'+id);}}
  for(const key of Object.keys(s.unread)){let group;try{group=JSON.parse(key);}catch{delete s.unread[key];continue;}const [site,type]=group;
