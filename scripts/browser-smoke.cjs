@@ -36,7 +36,8 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.88');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.93');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        const issueLabels=await page.evaluate(()=>[document.querySelector('[data-home-workspace="pending"] span:last-child').textContent,document.querySelector('[data-workspace="pending"] strong').textContent]);assert.deepEqual(issueLabels,['Issue','Issue']);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1098,6 +1099,13 @@ const server=http.createServer((req,res)=>{
         });
         assert.ok(longResolved.range>0);assert.equal(longResolved.overflow,'auto');assert.ok(longResolved.moved&&longResolved.reachable&&longResolved.opened&&longResolved.restored,JSON.stringify(longResolved));
         console.log('PASS: '+name+' 48 resolved reports scroll to the last item and return to the same list position.');
+        const createdResolved=await page.evaluate(async()=>{
+          const base={type:'TECHNICAL-REPORT',site:'MCIA',date:'2026-12-09',company:'Test',branch:'Test',location:'T2',equipmentCategory:'GP60',status:'Resolved',causes:'Fault',action:'Repaired',remarks:'',recommendation:'',subjectNaming:true,createdFromTemplate:true};
+          const rows=[];for(const [id,mode] of [['repair','DAMAGED'],['install','INSTALLATION']]){const q={...base,subject:id,mode},f=await nrBuild(q,{},q,null),name='TR-2026-12-09-MCIA-T2-'+id+'.docx';rows.push({name,site:q.site,category:q.type,path:q.site+'/2026/12/TECHNICAL-REPORT/'+name,modified:1,handle:{id,getFile:async()=>f}});}
+          const items=await taAnalyticsScan(rows,'test',()=>true,null,taAnalyticsLogicalRows(rows),taParseIndexedReport);
+          return {reports:items.map(x=>[x.r.handle.id,x.mode,x.status,x.verified]),resolved:taResolvedIssueItems(items).map(x=>x.r.handle.id)};
+        });
+        assert.deepEqual(createdResolved,{reports:[['repair','DAMAGED','Resolved',true],['install','INSTALLATION','Resolved',true]],resolved:['repair']});
         const resolvedHistory=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const base={verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-08',equipmentCategory:'GP60',r:{name:'resolved.docx'}};
