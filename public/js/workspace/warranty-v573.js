@@ -229,7 +229,7 @@ function taWarrantyCardHistory(card,row,history,scanning,formatDate,view,locate)
 }
 async function taWorkspaceWarranty(initialHealth='all'){
  const owner=taOwner(),site=$('taWorkspaceSite').value,libraryRoot=root;if(!owner)return;if(!sites.includes(site)){techToast('Select a registered site first.','info');return;}
- const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen('Warranty',taSiteDisplayName(site)),$dialog=$('taWorkspaceDialog');$dialog.dataset.view='warranty';
+ const epoch=++taWorkspaceEpoch,host=taWorkspaceOpen('Warranty',taSiteDisplayName(site)),$dialog=$('taWorkspaceDialog');$dialog.dataset.view='warranty';taFolderNoticeClear(site,'warranty');
  const valid=()=>owner===taOwner()&&root===libraryRoot&&epoch===taWorkspaceEpoch&&$dialog.open&&sites.includes(site)&&$dialog.dataset.view==='warranty';
  const name=TA_WARRANTY_FILE,path=browserPath(site,name);
  let rows=[],rejected=[],candidates=[],incidents=[],scanInfo=null,scanError='',scanning=false,scanGeneration=0,tab=initialHealth==='expired'?'expired':'accepted',healthFilter=['active','soon'].includes(initialHealth)?initialHealth:'all',searchQuery='',showAll=false,working=false,siteId=null,revision=null,recoveryOpen=false,recoverySearch='',overviewOpen=false;
