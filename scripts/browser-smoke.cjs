@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.66');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.67');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1055,11 +1055,8 @@ const server=http.createServer((req,res)=>{
           const cards=[...host.querySelectorAll('.ta-p7-stat')],labels=cards.map(c=>c.querySelector('small')),values=cards.map(c=>c.querySelector('strong')),spread=els=>Math.max(...els.map(e=>e.getBoundingClientRect().top))-Math.min(...els.map(e=>e.getBoundingClientRect().top));const aligned=spread(labels)<1&&spread(values)<1&&new Set(labels.map(e=>getComputedStyle(e).fontWeight)).size===1;
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
-          const menu=$('taPendingHeaderMenu'),footer=host.querySelector('.ta-p7-commands');
-          const menuLayout={besideClose:menu.nextElementSibling===$('taWorkspaceClose'),visible:visible(menu),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,hasEdit:[...footer.querySelectorAll('button')].some(b=>b.textContent==='Edit status'),containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
-          menu.click();menuLayout.items=[...dlg.querySelectorAll('.action-menu [role="menuitem"]')].map(b=>b.textContent);closeActionMenu();
-
-
+          const footer=host.querySelector('.ta-p7-commands'),statusEdit=host.querySelector('.ta-p7-status-edit');
+          const menuLayout={menuRemoved:!$('taPendingHeaderMenu'),statusEdit:statusEdit.textContent,statusVisible:visible(statusEdit),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
           if(mobile)$('taWorkspaceClose').click();
           const backVisible=dlg.open&&visible(host.querySelector('.ta-p7-left'))&&(!mobile||!host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail'));
           const filter=host.querySelector('.ta-pending-filter select');filter.value='T2 EXIT';filter.dispatchEvent(new Event('change'));
@@ -1070,7 +1067,7 @@ const server=http.createServer((req,res)=>{
           overview.click();const reset=list().length;
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
-        assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'Edit Word',hasEdit:false,containsNav:false,buttons:['Edit Word','Create Troubleshoot'],items:['Edit Status','Edit Word']});
+        assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEdit:'Edit Status',statusVisible:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'T2'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}});return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Pending',remarks:'Follow up',linked:false});
         console.log('PASS: '+name+' standalone pending troubleshoot report naming and data.');
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);assert.equal(pendingLayout.aligned,true);
@@ -1111,7 +1108,7 @@ const server=http.createServer((req,res)=>{
             const bothOpen=dialog.open&&preview.open;
             $('savedPreviewClose').click();
             const retained=dialog.open&&!preview.open&&host.querySelector('.ta-p7-hero h3').textContent===before&&host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail');
-            editLibraryWord=()=>{$('wordEditor').showModal();};$('taPendingHeaderMenu').click();[...dialog.querySelectorAll('.action-menu [role="menuitem"]')].find(b=>b.textContent==='Edit Word').click();const editorOpened=dialog.open&&$('wordEditor').open;$('wordEditor').close();const editorRetained=dialog.open&&host.querySelector('.ta-p7-hero h3').textContent===before;return {bothOpen,retained,editorOpened,editorRetained};
+            editLibraryWord=()=>{$('wordEditor').showModal();};host.querySelector('.ta-p7-commands .ta-p7-view').click();const editorOpened=dialog.open&&$('wordEditor').open;$('wordEditor').close();const editorRetained=dialog.open&&host.querySelector('.ta-p7-hero h3').textContent===before;return {bothOpen,retained,editorOpened,editorRetained};
           }finally{if(preview.open)closeSavedPreview();if($('wordEditor').open)$('wordEditor').close();if(dialog.open)dialog.close();library=oldLibrary;taOwner=oldOwner;editLibraryWord=oldEdit;}
         });
         assert.deepEqual(previewReturn,{bothOpen:true,retained:true,editorOpened:true,editorRetained:true});
