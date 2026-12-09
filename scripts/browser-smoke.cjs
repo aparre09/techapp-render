@@ -1179,18 +1179,18 @@ const server=http.createServer((req,res)=>{
           taRenderAnalytics(host,[],'MCIA',[]);
           if(host.querySelector('.ta-analytics-note'))throw new Error('Analytics explanatory note must not be displayed');
           const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),year=$('taAnalyticsYear'),month=$('taAnalyticsMonth'),toggle=title.querySelector('button.ta-wc-overview-button'),wrap=()=>host.querySelector('#taAnalyticsOverview');
-          const initial=wrap().getBoundingClientRect().height===0&&wrap().inert&&toggle.getAttribute('aria-expanded')==='false',graph=host.querySelector('.ta-analytics-bars'),graphVisible=!!graph&&graph.getBoundingClientRect().width>0;
+          const initial=!wrap().open&&wrap().getBoundingClientRect().height===0&&toggle.getAttribute('aria-expanded')==='false',graph=host.querySelector('.ta-analytics-bars'),graphVisible=!!graph&&graph.getBoundingClientRect().width>0;
           month.value='01';month.dispatchEvent(new Event('change'));toggle.click();await new Promise(r=>setTimeout(r,430));
-          const opened=wrap().getBoundingClientRect().height>0&&!wrap().inert&&toggle.getAttribute('aria-expanded')==='true',rotated=getComputedStyle(toggle.querySelector('svg')).transform!=='none';
+          const opened=wrap().open&&wrap().getBoundingClientRect().height>0&&toggle.getAttribute('aria-expanded')==='true',arrowRemoved=!toggle.querySelector('svg');
           const summary=host.querySelector('.ta-analytics-total'),grid=summary.querySelector('.ta-analytics-breakdown'),cells=[...grid.children],widths=cells.map(c=>c.getBoundingClientRect().width),labels=cells.map(c=>c.querySelector('small'));
           const fullWidth=grid.getBoundingClientRect().width>=summary.clientWidth-34&&Math.max(...widths)-Math.min(...widths)<2&&Math.min(...widths)>60,readable=labels.every(l=>getComputedStyle(l).wordBreak==='normal'&&getComputedStyle(l).overflowWrap==='normal'&&l.scrollWidth<=l.clientWidth+1);
-          month.value='02';month.dispatchEvent(new Event('change'));const retained=toggle.getAttribute('aria-expanded')==='true'&&!wrap().inert;
-          toggle.click();await new Promise(r=>setTimeout(r,430));const closed=wrap().getBoundingClientRect().height===0&&wrap().inert&&toggle.getAttribute('aria-expanded')==='false';
-          const result={title:title.textContent,subtitle:subtitle.textContent,year:year.value,month:month.value,menu:!$('taAnalyticsMenu').hidden,initial,graphVisible,opened,rotated,fullWidth,readable,retained,closed,graphStillVisible:host.querySelector('.ta-analytics-bars').getBoundingClientRect().width>0};
+          month.value='02';month.dispatchEvent(new Event('change'));const retained=toggle.getAttribute('aria-expanded')==='true'&&wrap().open;
+          wrap().querySelector('[aria-label="Close overview"]').click();await new Promise(r=>setTimeout(r,430));const closed=!wrap().open&&wrap().getBoundingClientRect().height===0&&toggle.getAttribute('aria-expanded')==='false';
+          const result={title:title.textContent,subtitle:subtitle.textContent,year:year.value,month:month.value,menu:!$('taAnalyticsMenu').hidden,initial,graphVisible,opened,arrowRemoved,fullWidth,readable,retained,closed,graphStillVisible:host.querySelector('.ta-analytics-bars').getBoundingClientRect().width>0};
           dlg.close();return result;
         });
-        assert.deepEqual(analyticsHeader,{title:'Overview',subtitle:'',year:'All',month:'02',menu:true,initial:true,graphVisible:true,opened:true,rotated:true,fullWidth:true,readable:true,retained:true,closed:true,graphStillVisible:true});
-        console.log('PASS: '+name+' analytics overview slide, full-width report labels, retained filters and persistent chart.');
+        assert.deepEqual(analyticsHeader,{title:'Overview',subtitle:'',year:'All',month:'02',menu:true,initial:true,graphVisible:true,opened:true,arrowRemoved:true,fullWidth:true,readable:true,retained:true,closed:true,graphStillVisible:true});
+        console.log('PASS: '+name+' analytics overview popup, full-width report labels, retained filters and persistent chart.');
         const categoryReturn=await page.evaluate(()=>{
           const result=[];
           for(const kind of ['Warranty','Equipment Analytics','Add Warranty File']){
@@ -1277,15 +1277,15 @@ const server=http.createServer((req,res)=>{
           const dashboard=element('section',undefined,'ta-warranty-dashboard');dashboard.append(element('h3','Warranty Center'),element('button','Active'));
           const search=element('input');search.value='GP60';let expanded=false;const states=[];
           const {wrapper,overview}=taWarrantyOverviewToggle(dashboard,expanded,open=>{expanded=open;states.push(open);});$('taWorkspaceTitle').append(overview);host.append(wrapper,search);
-          const settle=()=>new Promise(r=>setTimeout(r,420));const initial=wrapper.getBoundingClientRect().height===0&&wrapper.inert&&overview.getAttribute('aria-expanded')==='false';
-          overview.click();await settle();const opened=wrapper.getBoundingClientRect().height>0&&!wrapper.inert&&overview.getAttribute('aria-expanded')==='true'&&getComputedStyle(dashboard).opacity==='1';
-          const arrow=overview.querySelector('.ta-wc-overview-arrow'),rotated=!!arrow&&getComputedStyle(arrow).transform!=='none';
-          const saved=expanded;overview.click();await settle();const closed=wrapper.getBoundingClientRect().height===0&&wrapper.inert&&overview.getAttribute('aria-expanded')==='false';
-          const preserved=search.isConnected&&search.value==='GP60';const rerender=taWarrantyOverviewToggle(element('section','Warranty Center','ta-warranty-dashboard'),saved,()=>{}).overview.getAttribute('aria-expanded')==='true';
-          dlg.close();return {initial,opened,rotated,closed,preserved,rerender,states};
+          const settle=()=>new Promise(r=>setTimeout(r,420));const initial=!wrapper.open&&wrapper.getBoundingClientRect().height===0&&overview.getAttribute('aria-expanded')==='false';
+          overview.click();await settle();const opened=wrapper.open&&wrapper.getBoundingClientRect().height>0&&overview.getAttribute('aria-expanded')==='true'&&getComputedStyle(dashboard).opacity==='1';
+          const arrowRemoved=!overview.querySelector('.ta-wc-overview-arrow');
+          const saved=expanded;wrapper.querySelector('[aria-label="Close overview"]').click();await settle();const closed=!wrapper.open&&wrapper.getBoundingClientRect().height===0&&overview.getAttribute('aria-expanded')==='false';
+          const preserved=search.isConnected&&search.value==='GP60';const next=taWarrantyOverviewToggle(element('section','Warranty Center','ta-warranty-dashboard'),saved,()=>{});host.append(next.wrapper);await settle();const rerender=next.wrapper.open&&next.overview.getAttribute('aria-expanded')==='true';next.wrapper.close();
+          dlg.close();return {initial,opened,arrowRemoved,closed,preserved,rerender,states};
         });
-        assert.deepEqual(warrantyOverviewSlide,{initial:true,opened:true,rotated:true,closed:true,preserved:true,rerender:true,states:[true,false]});
-        console.log('PASS: '+name+' warranty overview slide toggle preserves management controls and expanded state.');
+        assert.deepEqual(warrantyOverviewSlide,{initial:true,opened:true,arrowRemoved:true,closed:true,preserved:true,rerender:true,states:[true,false]});
+        console.log('PASS: '+name+' warranty overview popup preserves management controls and expanded state.');
         const sharedLibraries=await page.evaluate(async()=>{
           const map=new Map(),request=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;},store={get:k=>request(()=>map.get(k)),getMeta:k=>request(()=>map.get(k)),put:r=>request(()=>map.set(r.path,r)),index:()=>({getAll:p=>request(()=>[...map.values()].filter(r=>r.parent===p))})};
           const put=(site,name,rows)=>map.set(site+'/'+name,{path:site+'/'+name,parent:site,name,kind:'file',id:site+name,modified:1,blob:new Blob([JSON.stringify(rows)])});
@@ -1324,7 +1324,7 @@ const server=http.createServer((req,res)=>{
           const card=element('article',undefined,'ta-warranty-card'),row={id:'compact-test',equipment:'GP60',location:'T2 EMPLOYEE EXIT',expiry:'2099-12-31'};card.dataset.state='active';card.dataset.wcSearch='gp60 t2 employee exit';
           const mark=element('span',undefined,'ta-warranty-status');mark.append(element('i'),element('span','Active'));const menu=element('button','⋮','ta-warranty-standard-menu'),more=element('button','Equipment details','ta-wc-card-more');let detailClicks=0,menuClicks=0,expanded=false;more.onclick=()=>detailClicks++;menu.onclick=()=>menuClicks++;
           const {toggle,wrapper}=taWarrantyCompactCard(card,{...row,claimStatus:'Claim Submitted'},mark,menu,element('span','No linked incident'),more,false,v=>expanded=v);management.append(card);
-          const remaining=card.querySelector('.ta-wc-equipment-line .ta-wc-remaining-label'),remainingVisible=!!remaining&&remaining.textContent.endsWith(' days left')&&getComputedStyle(remaining).color==='rgb(21, 128, 61)',claimHidden=!/claim submitted|warranty claim/i.test(card.textContent),collapsed=wrapper.getBoundingClientRect().height===0&&wrapper.inert,compactHeight=card.getBoundingClientRect().height,header=card.querySelector('.ta-wc-card-compact'),fits=header.scrollWidth<=header.clientWidth+1&&mark.getBoundingClientRect().left>=card.querySelector('.ta-wc-card-identity').getBoundingClientRect().right-1;
+          const remaining=card.querySelector('.ta-wc-equipment-line .ta-wc-remaining-label'),remainingVisible=!!remaining&&remaining.textContent.endsWith(' days left')&&getComputedStyle(remaining).color==='rgb(21, 128, 61)',claimHidden=!/claim submitted|warranty claim/i.test(card.textContent),collapsed=!wrapper.open&&wrapper.getBoundingClientRect().height===0,compactHeight=card.getBoundingClientRect().height,header=card.querySelector('.ta-wc-card-compact'),fits=header.scrollWidth<=header.clientWidth+1&&mark.getBoundingClientRect().left>=card.querySelector('.ta-wc-card-identity').getBoundingClientRect().right-1;
           const icons=['GP60','MINI PC','UPS','PRINTERHEAD','BARRIER ARM','IR SENSOR','OTHER'].map(x=>taWarrantyEquipmentIcon(x).dataset.kind);
           toggle.click();await new Promise(r=>setTimeout(r,430));const opened=expanded&&!wrapper.inert&&wrapper.getBoundingClientRect().height>0&&card.getBoundingClientRect().height>compactHeight;more.click();menu.click();
           toggle.click();await new Promise(r=>setTimeout(r,430));const closed=!expanded&&wrapper.inert&&wrapper.getBoundingClientRect().height===0;dlg.close();
