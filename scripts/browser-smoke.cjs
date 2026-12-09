@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.85');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.86');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1082,6 +1082,22 @@ const server=http.createServer((req,res)=>{
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
         assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEditRemoved:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
+        const longResolved=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody'),rows=Array.from({length:48},(_,i)=>({verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-08',equipmentCategory:'GP60',issue:'Resolved reader '+i,location:'T2',r:{name:'resolved-'+i+'.docx'}}));
+          taWorkspaceOpen('Pending Issues','MCIA');
+          try{
+            taRenderPendingSplit(host,[],'MCIA',[],'test',()=>dlg.open,null,rows);
+            host.querySelector('[data-pending-status="resolved"]').click();
+            const mobile=matchMedia('(max-width:700px)').matches,list=host.querySelector('.ta-p7-list'),scroller=mobile?host:list,last=list.lastElementChild;
+            const range=scroller.scrollHeight-scroller.clientHeight,overflow=getComputedStyle(scroller).overflowY;
+            scroller.scrollTop=scroller.scrollHeight;
+            const moved=scroller.scrollTop>0,bounds=scroller.getBoundingClientRect(),end=last.getBoundingClientRect(),reachable=end.top>=bounds.top-1&&end.bottom<=bounds.bottom+1;
+            if(mobile){const before=host.scrollTop;last.click();const opened=host.querySelector('.ta-p7-hero h3').textContent==='Resolved reader 47'&&host.scrollTop===0;$('taWorkspaceClose').click();return {range,overflow,moved,reachable,opened,restored:Math.abs(host.scrollTop-before)<2};}
+            return {range,overflow,moved,reachable,opened:true,restored:true};
+          }finally{dlg.close();}
+        });
+        assert.ok(longResolved.range>0);assert.equal(longResolved.overflow,'auto');assert.ok(longResolved.moved&&longResolved.reachable&&longResolved.opened&&longResolved.restored,JSON.stringify(longResolved));
+        console.log('PASS: '+name+' 48 resolved reports scroll to the last item and return to the same list position.');
         const resolvedHistory=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const base={verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-08',equipmentCategory:'GP60',r:{name:'resolved.docx'}};
