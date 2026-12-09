@@ -198,10 +198,16 @@ function taWarrantyEquipmentIcon(equipment){
  const paths={power:['M3 7h16v10H3zM19 10h2v4h-2M11 8l-3 5h4l-1 3'],computer:['M3 4h18v12H3zM12 16v4M8 20h8'],printer:['M7 8V3h10v5M7 16H4V8h16v8h-3M7 13h10v8H7zM17 11h.01'],reader:['M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M7 12h10M10 8v8M14 8v8'],barrier:['M4 21V9h3v12M7 11l13-5v3L7 14M2 21h7'],sensor:['M12 11h.01M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14'],equipment:['M12 3l8 4v5c0 4-3 7-8 9-5-2-8-5-8-9V7zM8 12l3 3 5-6']};
  const icon=element('span',undefined,'ta-wc-equipment-icon');icon.dataset.kind=kind;const svg=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});for(const d of paths[kind])svg.append(taAnalyticsSvg('path',{d}));icon.append(svg);return icon;
 }
+function taWarrantyRemainingLabel(row,today=localDate()){
+ if(!validDate(row?.expiry))return null;
+ const {days,state}=taWarrantyHealth(row,today);if(!Number.isFinite(days)||days<0||state==='expired')return null;
+ const badge=element('span',days===0?'Expires today':days+' '+(days===1?'day':'days')+' left','ta-wc-remaining-label');
+ badge.title='Warranty expires '+row.expiry;badge.setAttribute('aria-label',days===0?'Warranty expires today':days+' '+(days===1?'day':'days')+' of warranty remaining');return badge;
+}
 function taWarrantyCompactCard(card,row,mark,menu,conditionLine,more,expanded,onToggle){
  card.classList.add('ta-wc-compact-v759');
  const compact=element('div',undefined,'ta-wc-card-compact'),identity=element('div',undefined,'ta-wc-card-identity'),toggle=element('button',undefined,'ta-wc-card-toggle'),wrapper=element('div',undefined,'ta-wc-card-reveal'),inner=element('div',undefined,'ta-wc-card-reveal-inner'),details=element('div',undefined,'ta-wc-card-secondary');
- identity.append(element('strong',row.equipment));if(String(row.location||'').trim())identity.append(element('span',row.location,'ta-wc-card-location'));
+ const equipmentLine=element('div',undefined,'ta-wc-equipment-line');equipmentLine.append(element('strong',row.equipment));const remaining=taWarrantyRemainingLabel(row);if(remaining)equipmentLine.append(remaining);identity.append(equipmentLine);if(String(row.location||'').trim())identity.append(element('span',row.location,'ta-wc-card-location'));
  toggle.type='button';toggle.setAttribute('aria-label','Toggle details for '+row.equipment);wrapper.id='taWarrantyCardDetails-'+row.id;toggle.setAttribute('aria-controls',wrapper.id);
  const arrow=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});arrow.append(taAnalyticsSvg('path',{d:'m6 9 6 6 6-6'}));toggle.append(arrow);
  const condition=element('div',undefined,'ta-wc-card-condition');condition.append(conditionLine);details.append(condition,more);inner.append(details);wrapper.append(inner);
