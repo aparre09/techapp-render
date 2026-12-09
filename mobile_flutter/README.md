@@ -8,7 +8,7 @@ This directory is an isolated mobile experiment. Production remains on the exist
 3. Integrate Google sign-in and isolated test accounts with a staging backend; verify token validation, authorization, account switching, cache isolation and offline behavior. Never embed service role keys or server credentials in mobile builds.
 4. Migrate Daily, Technical, PMS, Weekly, Issues, Warranty, Checklist and Analytics; retain report status/mode semantics, notification unread state and weekly workbook consistency. Keep Word/PDF/Excel export logic shared where feasible.
 5. Test migration parity, error recovery, retries, duplicate prevention, account isolation, document exports and performance. Do not modify production data during testing.
-6. Implement and verify the Smart App Updater (see mandatory release gate below).
+6. Implement and verify the Smart App Updater and all 15 required zero-additional-cost reliability integrations (see acceptance gates below).
 7. Release only after independent v8 stability and v9 parity gates, backup and rollback plan, and explicit production rollout approval.
 
 ## Branch policy
@@ -29,3 +29,36 @@ User-approved addition to the migration scope. Implement and verify before the f
 
 ### Migration decision log
 - User requested automatic Smart App Updater as part of v9 migration. Accepted as a mandatory release gate; this entry defines requirements only, not a completed implementation. Current verified prototype build: GitHub Actions run 48333010150. Next implementation: mock update policy and UI, then authorized staging distribution and device upgrade tests. No production publishing or live endpoint changes authorized.
+
+## Required reliability integrations — zero additional cost
+User approved all 15 recommendations for the first testable Flutter release, conditional on no additional charges. These complement, not replace, the Smart App Updater and existing feature parity. Implement incrementally in isolated mock/staging environments, with no production data or deployment changes. Each item must be demonstrable in a test APK and pass its acceptance checks before marking complete. Record evidence (commit, CI, test results, artifact, device test when applicable). All are pending implementation at approval.
+
+### Cost and privacy guardrails
+- Zero incremental cost is a hard constraint. Reuse existing authorized infrastructure within current entitlements; prefer open-source libraries with compatible licenses, local processing, and genuinely no-cost service tiers. Check current quotas, terms, licenses and billing settings before enabling external integrations; free-to-start, trial credits, billing-enabled tiers, or metered overage are not approval to spend. Do not enable billing, payment methods, paid plans, commercial SDKs, paid store enrollment, paid runners, or provision any chargeable resources. Do not increase existing paid commitments or knowingly incur overage. Treat storage, bandwidth, build minutes, server requests, telemetry and AI usage as limited resources. If cost cannot be bounded or verified, use a local/mock implementation or a clearly documented free alternative and mark the live integration blocked; ask the user before any cost-bearing exception. Do not represent a mock as fully working.
+- Design offline-safe fallbacks, bounded queues/cache/logs, request backoff and quota-aware sync. External crash/performance telemetry must be opt-in or otherwise explicitly approved, minimize and redact sensitive data, avoid report content, access tokens, identifiers and document URLs, and support disabling. No new vendor setup or external account access without appropriate authorization; avoid transmitting test/production records to telemetry providers.
+- Prefer Android-first free test APK distribution, no release signing/publication without approval. iOS store fees or any non-free distribution step require separate approval. Existing operating costs are not waived by this plan.
+
+### Implementation and acceptance checklist
+| ID | Integration | Acceptance test / observable behavior |
+| --- | --- | --- |
+| R01 | Offline-first system | In airplane mode create/edit a local report draft; restart and recover it; reconnect and sync once, surface conflicts without data loss. |
+| R02 | Optimistic UI | Save/delete shows immediate pending feedback; failed server action rolls back or remains explicitly pending with retry; no false success or duplicate record. |
+| R03 | Smart background sync | Queue operations across disconnect/reconnect, retry with bounded backoff and idempotency; reconcile web/mobile via authoritative APIs; demonstrate OS-permitted background work and foreground fallback. |
+| R04 | Intelligent cache | Cached pages load offline, refresh stale data when connected, enforce TTL/size limits and invalidate on changes; no cross-account/site exposure. |
+| R05 | Native push notifications | With authorized free provider or supported free alternative, test permission, foreground/background delivery, deep links, unread counts, expiry/pending events, token rotation and sign-out cleanup; distinguish local/mock notifications from real push. |
+| R06 | Automatic crash reporting | Capture an intentional test exception, redact secrets and report data, demonstrate recoverable diagnostic record and consent/disable behavior; no billable telemetry. |
+| R07 | Performance monitoring | Measure startup, screen latency, frames and sync timing under controlled workloads; show useful diagnostics without sending private report content or paying for collection. |
+| R08 | Optional biometric unlock | Test enrolled biometric, denied/cancelled/unavailable states, fallback and account switching; never bypass Google authentication or server authorization. |
+| R09 | Automatic draft recovery | Force close/restart during report editing; restore all eligible fields and attachment references for the correct account/site; clear only after confirmed save or explicit discard. |
+| R10 | Smart upload queue | Queue multiple attachments/reports, interrupt network/app, retry without duplicates; show pending/failed/success and support cancellation with safe cleanup. |
+| R11 | Native image processing | Rotate, crop, resize and compress locally; preserve required quality, orientation and original where needed; verify report image export. |
+| R12 | Unified document viewer | Open representative Word, PDF and Excel reports using compatible free rendering paths; verify layout, zoom, rotation, back navigation, export and offline/error behavior; use server-generated preview if necessary. |
+| R13 | Secure account isolation | Two authorized test accounts cannot see each other's reports, documents, cached data, drafts, queue or notifications; enforce server authorization, safe token storage and session invalidation. |
+| R14 | Remote feature configuration | Approved free config mechanism toggles only prebuilt features; validate schema, defaults, offline fallback and authorized changes; no arbitrary remote code, secrets or permission bypass. |
+| R15 | Audit trail and recovery | Record actor/context and operation outcome for test creates/edits/deletes, redact sensitive data, enforce access, bounded retention and demonstrate safe recovery consistent with existing Recycle Bin. |
+
+### Delivery and test handoff
+Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-heavy features; add diagnostic hooks early (R06/R07), then integrate the remaining items with the relevant features. Use existing approved visual workflows unless the user approves major changes. Build a testable Android APK with a concise checklist for all 15 integrations and Smart App Updater, covering mock vs authorized staging vs physical-device results. Include a simple free diagnostics entry point if useful to test these systems; do not add a separate paid service. Report release blockers and incomplete items explicitly rather than claiming parity. No production release until acceptance, user device testing and explicit release approval.
+
+### Migration decision log — reliability scope
+- User approved all 15 integrations on condition of no additional payment and wants to test them when Flutter is complete. Adopted as test-release acceptance gates, alongside the existing mandatory updater. No code implementation, vendor activation, billing changes or successful feature tests are implied by this documentation change.
