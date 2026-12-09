@@ -4,7 +4,7 @@ const source=fs.readFileSync('public/js/workspace/pending-issues-v573.js','utf8'
 const data=source.slice(source.indexOf('function taPendingTroubleshootData('),source.indexOf('function taPendingAiChoices('));
 const ctx=vm.createContext({profileFor:()=>({company:'Example'})});vm.runInContext(data,ctx);
 const q=ctx.taPendingTroubleshootData('SITE',{subject:{value:' test '},status:{value:'Pending'},equipmentCategory:{value:'WRONG'},location:{value:'WRONG'}},'Entrance 1','GP60');
-assert.equal(q.status,'Resolved');assert.equal(q.equipmentCategory,'GP60');assert.equal(q.location,'Entrance 1');assert.equal(q.mode,'DAMAGED');
+assert.equal(q.status,'Resolved');assert.equal(q.equipmentCategory,'GP60');assert.equal(q.location,'Entrance 1');assert.equal(q.mode,'DAMAGED');assert.equal(q.omitCauses,true);assert(!source.includes("['causes','Causes']"));assert(source.includes("['remarks',draft.remarks]"));
 const run=source.slice(source.indexOf('async function run(commit)'),source.indexOf('preview.onclick=()=>void run(false)'));
 assert(run.includes('const prepared=await taPreparePendingResolution(source'));assert(run.indexOf('archive=await taCommitPendingResolution(store,source,prepared)')<run.indexOf('store.add({path:browserPath(folder,name)'));assert(run.indexOf("},'fast-report');")<run.indexOf('saved=true;await taArchiveFinish(archive)'));
 const helper=source.slice(source.indexOf('async function taCommitPendingResolution('),source.indexOf('function taPendingStatusSelect('));
