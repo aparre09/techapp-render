@@ -1393,4 +1393,28 @@ html body dialog.ta-confirm-compact[data-variant="danger"] .delete-confirm-foot 
  #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide.ta-eq-panel .ta-w-card{min-width:0;overflow-wrap:anywhere;padding:10px;gap:5px}
 }
 </style>
+<style id="ta-overview-fit-mobile">
+/* Summary dialogs are short by default, unlike full workspace and report forms. */
+@media(max-width:760px), (max-height:500px) and (pointer:coarse){
+ html body #taWorkspaceDialog dialog.ta-wc-details-popup.ta-p7-overview-popup[open]{
+  position:fixed!important;inset:0!important;margin:auto!important;
+  width:min(460px,calc(100vw - 28px))!important;max-width:calc(100vw - 28px)!important;
+  height:max-content!important;min-height:0!important;
+  max-height:calc(100vh - 28px)!important;max-height:calc(100dvh - 28px)!important;
+  display:block!important;box-sizing:border-box!important;
+  overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;
+  padding:14px!important;transform:none!important;border-radius:14px;
+ }
+ html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-wc-popup-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 0 10px!important;margin:0 0 10px!important;
+ }
+ html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-wc-popup-head h3{margin:0}
+ html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-p7-overview,
+ html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-warranty-dashboard,
+ html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-analytics-metrics{
+  width:100%;min-width:0;box-sizing:border-box;margin:0!important;
+ }
+}
+</style>
 </body></html>
