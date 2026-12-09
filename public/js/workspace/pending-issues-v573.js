@@ -122,7 +122,7 @@ function taPendingTroubleshoot(site,owner,valid,issue,afterSave=()=>{}){
   const q=data();if(!validDate(q.date)||q.date>localDate()||q.location!==fixedLocation||q.equipmentCategory!==fixedEquipment||!nameToken(q.subject,120)||q.status!=='Resolved'||reportBase(q).length>225){msg.textContent='Enter a valid date, location, subject, equipment category and status.';return;}
   working=true;controls(true);msg.textContent=commit?'Preparing report…':'Preparing preview…';
   try{
-   if(commit&&!await techConfirm({title:'Resolve this pending issue?',message:'Save the troubleshooting report and update the selected original report to Resolved. Its matching PDF will also be updated when present.',accept:'Create & resolve'}) ){msg.textContent='Creation cancelled. Existing report unchanged.';return;}if(!active())throw Error('Account or workspace changed.');
+   if(commit&&!await techConfirm({title:'Resolve this pending issue?',message:'Save the troubleshooting report and update the selected original report to Resolved. Its matching PDF will also be updated when present.',accept:'Resolve'}) ){msg.textContent='Creation cancelled. Existing report unchanged.';return;}if(!active())throw Error('Account or workspace changed.');
    const photos={layout};for(const k of layout==='single'?['single']:['before','after'])if(photoInputs[k].photo)photos[k]=photoInputs[k].photo;
    let sig=null;if(signature.checked){try{sig=await sigImage(await (await storage.getFileHandle(SIG_FILE)).getFile());}catch{throw Error('Saved signature unavailable. Uncheck the signature option or save a signature in Create Report.');}}
    const f=await nrBuild(q,photos,q,sig);if(!active())throw Error('Account or site changed.');
