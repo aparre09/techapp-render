@@ -521,8 +521,8 @@ function taFolderNoticeObserve(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
  const previous=s.files,next={},locs={};
  for(const r of library){const type=savedReportType(r),id=r.handle?.id;if(!id||!Object.hasOwn(reportTypes,type)||fileFormat(r.name)==='Other')continue;
-  const key='f:'+id,old=previous[key];const incident=['DAILY-REPORT','TECHNICAL-REPORT'].includes(type)&&/\.docx$/i.test(r.name);
-  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
+  const key='f:'+id,old=previous[key];const incident=!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(type)&&/\.docx$/i.test(r.name);
+  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,warranty:old?.warranty??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
   if(s.initialized&&!old)taFolderNoticeAdd(s,r.site,type,key);
  }
  for(const site of sites){const ids=siteLocationFolders(site).map(x=>x.key);locs[site]=ids;if(s.initialized&&Object.hasOwn(s.locations,site)){const old=new Set(s.locations[site]);for(const id of ids)if(!old.has(id))taFolderNoticeAdd(s,site,'parking','l:'+id);}}
@@ -535,9 +535,9 @@ async function taFolderNoticeCheckPending(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s||taFolderNoticeScan||!navigator.onLine)return;taFolderNoticeScan=true;
  try{const candidates=library.filter(r=>s.files['f:'+r.handle?.id]?.scan);
  for(const r of candidates){if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const id='f:'+r.handle.id,before=s.files[id];if(!before?.scan)continue;
-  let pending,warranty=false;try{const {fields,naming}=await taReadAnalyticsReport(r,owner);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));warranty=savedReportType(r)==='TECHNICAL-REPORT'&&/^(installation|replacement)$/i.test(String(fields.Mode||fields['Technical Report Mode']||naming?.mode||'').trim());}catch{continue;}
+  let pending,warranty=false;try{const {fields,rawFields,naming,equipmentCategory,warrantyLink}=await taReadAnalyticsReport(r,owner,true);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));if(savedReportType(r)==='TECHNICAL-REPORT'&&!warrantyLink&&/^resolved$/i.test(String(fields.Status||'').trim())){const report=taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,stem(r.name));const rules=await browserTransaction('readonly',store=>taWarrantyRulesFromStore(store,r.site));warranty=report.installation&&!!report.equipmentCategory&&rules.rows.some(cat=>taWarrantyCategoryTriggers(report,cat));}}catch{continue;}
   if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const current=s.files[id];if(!current||current.modified!==before.modified)continue;
-  if(pending&&current.notifyPending)taFolderNoticeAdd(s,r.site,'pending',id);if(current.notifyPending&&warranty)taFolderNoticeAdd(s,r.site,'warranty',id);
+  if(pending&&current.pending!==true&&current.notifyPending)taFolderNoticeAdd(s,r.site,'pending',id);if(current.notifyPending&&warranty&&current.warranty!==true)taFolderNoticeAdd(s,r.site,'warranty',id);current.warranty=warranty;
   taFolderNoticeWeeklyPending(s,r.site,id,current,pending);current.pending=pending;current.scan=false;current.notifyPending=false;
   if(!pending){const key=taFolderNoticeKey(r.site,'pending');if(s.unread[key]){s.unread[key]=s.unread[key].filter(x=>x!==id);if(!s.unread[key].length)delete s.unread[key];}}
   taFolderNoticePersist(owner,s);taFolderNoticePaint();
