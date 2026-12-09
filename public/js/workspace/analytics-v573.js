@@ -101,6 +101,18 @@ function taOpenUnclassifiedTrace(items,site,year,month,review=false,statusLabel=
  const closeWithParent=()=>{if(dialog.open)dialog.close();};parent.addEventListener('close',closeWithParent,{once:true});dialog.addEventListener('close',()=>{parent.removeEventListener('close',closeWithParent);dialog.remove();},{once:true});dialog.showModal();
 }
 function taAnalyticsAvailableWarrantyCount(rows,today=localDate()){return Array.isArray(rows)?rows.filter(row=>taAnalyticsWarrantyActive(row,today)).length:null;}
+function taAnalyticsSlideshow(panels,initial=0,onChange=()=>{}){
+ const names=['Most frequent equipment issues','Monthly issue trend','Recurring issue detection'],shell=element('section',undefined,'ta-analytics-slideshow'),nav=element('div',undefined,'ta-analytics-slide-nav'),dots=element('div',undefined,'ta-analytics-slide-dots'),viewport=element('div',undefined,'ta-analytics-slide-viewport'),position=element('span',undefined,'ta-analytics-slide-position');
+ shell.setAttribute('role','region');shell.setAttribute('aria-label','Equipment issue analytics');position.setAttribute('aria-live','polite');
+ function arrow(label,path){const b=element('button',undefined,'ta-analytics-slide-arrow');b.type='button';b.setAttribute('aria-label',label);const svg=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});svg.append(taAnalyticsSvg('path',{d:path}));b.append(svg);return b;}
+ const prev=arrow('Previous analytics slide','m15 18-6-6 6-6'),next=arrow('Next analytics slide','m9 18 6-6-6-6');let active=Math.max(0,Math.min(panels.length-1,initial)),touch=null;
+ const buttons=panels.map((panel,i)=>{panel.classList.add('ta-analytics-slide');panel.setAttribute('role','group');panel.setAttribute('aria-label',names[i]);panel.id='taAnalyticsSlide-'+i;const b=element('button',undefined,'ta-analytics-slide-dot');b.type='button';b.setAttribute('aria-label','Show '+names[i]);b.setAttribute('aria-controls',panel.id);b.onclick=()=>show(i);dots.append(b);viewport.append(panel);return b;});
+ function show(index,animate=true){const target=(index+panels.length)%panels.length,old=active;active=target;panels.forEach((p,i)=>{p.hidden=i!==active;p.inert=i!==active;p.setAttribute('aria-hidden',String(i!==active));p.classList.remove('ta-slide-next','ta-slide-prev');buttons[i].setAttribute('aria-current',String(i===active));});if(animate&&old!==active)panels[active].classList.add(index<old?'ta-slide-prev':'ta-slide-next');position.textContent=(active+1)+' / '+panels.length;onChange(active);}
+ prev.onclick=()=>show(active-1);next.onclick=()=>show(active+1);nav.append(prev,dots,position,next);shell.append(nav,viewport);
+ nav.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(active+(e.key==='ArrowRight'?1:-1));}});
+ viewport.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('button,input,select,textarea,a')){touch=null;return;}touch={x:e.touches[0].clientX,y:e.touches[0].clientY};},{passive:true});
+ viewport.addEventListener('touchend',e=>{if(!touch)return;const end=e.changedTouches[0],dx=end.clientX-touch.x,dy=end.clientY-touch.y;touch=null;if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.4)show(active+(dx<0?1:-1));},{passive:true});viewport.addEventListener('touchcancel',()=>{touch=null;},{passive:true});show(active,false);return shell;
+}
 function taRenderAnalytics(host,items,site,warranties=null){
  // This renderer owns the analytics body. Re-entry must replace the previous dashboard.
  host.replaceChildren();
@@ -113,7 +125,7 @@ function taRenderAnalytics(host,items,site,warranties=null){
  const unreadable=items.filter(x=>x.reason==='Word details could not be read'||x.reason==='No DOCX copy available');
  if(unreadable.length||!Array.isArray(warranties)){const notice=element('section',undefined,'ta-analytics-panel');notice.setAttribute('role','status');if(unreadable.length)notice.append(element('p',unreadable.length+' report(s) could not be read. Their issue or installation classification may be incomplete.','muted'));if(!Array.isArray(warranties))notice.append(element('p','Warranty information is unavailable. Report analytics are still available.','muted'));if(unreadable.length)notice.append(taWorkspaceButton('Review unreadable reports',()=>{const owner=taOwner(),epoch=taWorkspaceEpoch;taOpenUnreadReports(unreadable,site,owner,()=>owner===taOwner()&&epoch===taWorkspaceEpoch&&$('taWorkspaceDialog').open&&$('taWorkspaceSite').value===site,()=>taWorkspaceIncidents('analytics'));}));notice.append(taWorkspaceButton('Retry analytics',()=>{if(!busy&&!editSession&&taOwner()&&$('taWorkspaceSite').value===site)void taWorkspaceIncidents('analytics');}));host.append(notice);}
  const content=element('div',undefined,'ta-analytics-content');host.append(content);
- let overviewOpen=false;
+ let overviewOpen=false,analyticsSlide=0;
  function syncOverview(){const wrapper=content.querySelector('#taAnalyticsOverview');overview.setAttribute('aria-expanded',String(overviewOpen));if(wrapper){wrapper.dataset.expanded=String(overviewOpen);wrapper.inert=!overviewOpen;wrapper.setAttribute('aria-hidden',String(!overviewOpen));}}
  function draw(){
  const year=yearSelect.value,month=select.value,stats=taAnalyticsStats(items,year,month),period=items.filter(x=>taAnalyticsPeriodMatch(x,year,month));content.replaceChildren();
@@ -126,7 +138,7 @@ function taRenderAnalytics(host,items,site,warranties=null){
  const bars=element('section',undefined,'ta-analytics-panel'),line=element('section',undefined,'ta-analytics-panel');bars.append(element('h3','Most frequent equipment issues'),taAnalyticsBars(stats.equipment));
  const selected=items.filter(x=>taAnalyticsPeriodMatch(x,year,month)),unclassified=selected.filter(x=>taAnalyticsIssueScope(x)&&x.equipment==='UNCLASSIFIED'&&!taAnalyticsInNoIssueGroup(x)),review=selected.filter(taNeedsReview).map(x=>taTechnicalModeReview(x)?{...x,reason:x.reason||'Technical report mode not recorded'}:x);if(review.length){const trace=taWorkspaceButton('Trace reports needing review ('+review.length+')',()=>taOpenUnclassifiedTrace(review,site,year,month,true));trace.className='ta-unclassified-trigger';trace.setAttribute('aria-haspopup','dialog');content.append(trace);}
  if(unclassified.length){const trace=taWorkspaceButton('Trace UNCLASSIFIED ('+unclassified.length+')',()=>taOpenUnclassifiedTrace(unclassified,site,year,month));trace.className='ta-unclassified-trigger';trace.setAttribute('aria-haspopup','dialog');bars.append(trace);}
- line.append(element('h3',year==='All'?'Monthly issue trend · up to 12 recent months':'Monthly issue trend'),taAnalyticsTrend(stats.trend));content.append(bars,line,taRecurringPanel(selected,site,year,month,taAnalyticsIssueScope));
+ line.append(element('h3',year==='All'?'Monthly issue trend · up to 12 recent months':'Monthly issue trend'),taAnalyticsTrend(stats.trend));content.append(taAnalyticsSlideshow([bars,line,taRecurringPanel(selected,site,year,month,taAnalyticsIssueScope)],analyticsSlide,index=>{analyticsSlide=index;}));
  if(!stats.total)content.append(element('p','No dated incidents found for this period in the scanned reports.','ta-analytics-empty'));
  }
  overview.onclick=()=>{overviewOpen=!overviewOpen;syncOverview();};
