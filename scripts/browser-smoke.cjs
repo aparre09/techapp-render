@@ -1590,13 +1590,13 @@ const server=http.createServer((req,res)=>{
           const dot=menu.dataset.newInstallation==='true'&&getComputedStyle(menu,'::after').backgroundColor==='rgb(220, 38, 38)';
           menu.click();const cleared=!menu.dataset.newInstallation&&!taWarrantyInstallationNotice(owner,site,row);closeActionMenu();
           const isolated=!!taWarrantyInstallationNotice('different-owner',site,row)&&!!taWarrantyInstallationNotice(owner,'different-site',row);
-          const panel=element('section',undefined,'ta-wc-management'),tabs=element('div',undefined,'ta-wc-header-tabs'),toolbar=element('div',undefined,'ta-wc-toolbar'),list=element('div',undefined,'ta-warranty-list');tabs.style.height='40px';tabs.style.marginBottom='20px';toolbar.append(element('input'),element('select'));list.append(toolbar);panel.append(tabs,list);host.append(panel);
+          const panel=element('section',undefined,'ta-wc-management'),tabs=element('div',undefined,'ta-wc-header-tabs'),toolbar=element('div',undefined,'ta-wc-toolbar'),list=element('div',undefined,'ta-warranty-list');tabs.style.height='40px';tabs.style.marginBottom=document.documentElement.classList.contains('ta-mobile-installed')?'20px':'0px';toolbar.append(element('input'),element('select'));list.append(toolbar);panel.append(tabs,list);host.append(panel);
           const before=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom;taWarrantyCompactFilterGap(tabs,toolbar,null);const after=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom,installed=document.documentElement.classList.contains('ta-mobile-installed'),sideBySide=Math.abs(toolbar.children[0].getBoundingClientRect().top-toolbar.children[1].getBoundingClientRect().top)<2&&toolbar.children[1].getBoundingClientRect().left>toolbar.children[0].getBoundingClientRect().left;
           const searchRect=toolbar.children[0].getBoundingClientRect(),statusRect=toolbar.children[1].getBoundingClientRect(),toolbarRect=toolbar.getBoundingClientRect();
           const ratio=searchRect.width/(searchRect.width+statusRect.width);
           const fits=searchRect.left>=toolbarRect.left-1&&statusRect.right<=toolbarRect.right+1&&Math.abs(searchRect.height-statusRect.height)<1.5;
           const mobileLayout=!installed||(ratio>.5&&ratio<=.66&&fits&&toolbar.children[0].placeholder==='Search equipment…');
-          dlg.close();return {dot,cleared,isolated,old:!old,expired:!expired,trouble:!trouble,sideBySide,gap:Math.abs(after-(installed?10:before))<1.5,mobileLayout};
+          dlg.close();return {dot,cleared,isolated,old:!old,expired:!expired,trouble:!trouble,sideBySide,gap:Math.abs(after-(installed?10:Math.max(10,before)))<1.5,mobileLayout};
         });
         assert.ok(Object.values(installationNotice).every(Boolean),JSON.stringify(installationNotice));
         const warrantyMenu=await page.evaluate(()=>{
