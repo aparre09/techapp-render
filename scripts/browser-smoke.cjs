@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.70');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.71');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1056,7 +1056,7 @@ const server=http.createServer((req,res)=>{
           list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const footer=host.querySelector('.ta-p7-commands'),statusEdit=host.querySelector('.ta-p7-status-edit');
-          const menuLayout={menuRemoved:!$('taPendingHeaderMenu'),statusEdit:statusEdit.textContent,statusVisible:visible(statusEdit),viewLabel:footer.querySelector('.ta-p7-report-button').textContent,containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
+          const menuLayout={menuRemoved:!$('taPendingHeaderMenu'),statusEditRemoved:!statusEdit,viewLabel:footer.querySelector('.ta-p7-report-button').textContent,containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
           if(mobile)$('taWorkspaceClose').click();
           const backVisible=dlg.open&&visible(host.querySelector('.ta-p7-left'))&&(!mobile||!host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail'));
           const filter=host.querySelector('.ta-pending-filter select');filter.value='T2 EXIT';filter.dispatchEvent(new Event('change'));
@@ -1067,7 +1067,7 @@ const server=http.createServer((req,res)=>{
           overview.click();const reset=list().length;
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
-        assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEdit:'Edit Status',statusVisible:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
+        assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEditRemoved:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2','GP60');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Resolved',remarks:'Follow up',linked:false});
         const pendingAI=await page.evaluate(()=>{const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');const popup=element('dialog',undefined,'ta-pending-troubleshoot-popup'),trigger=element('button','Generate AI');trigger.type='button';let picked='';const panel=taPendingAiChoices(trigger,[{label:'Gemini AI',run:()=>picked='gemini'},{label:'Groq AI',run:()=>picked='groq'}],()=>true);popup.append(trigger,panel);parent.append(popup);popup.showModal();try{const initial=panel.hidden;trigger.click();const providers=[...panel.querySelectorAll('button')].map(b=>b.textContent),inside=panel.closest('dialog')===popup,visible=!panel.hidden&&getComputedStyle(panel).display!=='none';panel.querySelectorAll('button')[1].click();return {initial,providers,inside,visible,picked,closed:panel.hidden,expanded:trigger.getAttribute('aria-expanded')};}finally{popup.close();popup.remove();parent.close();}});assert.deepEqual(pendingAI,{initial:true,providers:['Gemini AI','Groq AI'],inside:true,visible:true,picked:'groq',closed:true,expanded:'false'});
         if(name!=='Desktop'){

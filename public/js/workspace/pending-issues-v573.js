@@ -169,7 +169,6 @@ function taRenderPendingSplit(host,pending,site,unreadable,owner,valid,warrantie
  split.taCanReturn=()=>!busy;split.taReturn=()=>{mobileDetail=false;render();list.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});};
  const button=(label,run,cls)=>{const b=element('button',label,cls);b.type='button';b.onclick=run;return b;};
  const status=()=>{const s=element('span',undefined,'ta-pending-v504-status'),dot=element('span',undefined,'ta-pending-v504-dot');dot.setAttribute('aria-hidden','true');s.append(dot,element('span','Pending'));return s;};
- const editStatus=x=>{const current=currentReport(x);if(current)taOpenPendingStatus(current,x,owner,valid);};
  const render=(focusDetail=false)=>{
   if(actionAnchor?.closest('.ta-pending-v504')||actionAnchor?.id==='taPendingHeaderMenu')closeActionMenu();$('taPendingHeaderMenu')?.remove();
   const visible=pending.filter(x=>(taPendingSearchMatch(x,search.value)||String(x.equipmentCategory||'').toLowerCase().includes(search.value.trim().toLowerCase()))&&(!locationFilter.value||x.location===locationFilter.value)).sort((a,b)=>sort.value==='oldest'?String(a.date||'9999').localeCompare(String(b.date||'9999')):sort.value==='location'?String(a.location||'').localeCompare(String(b.location||'')):String(b.date||'').localeCompare(String(a.date||'')));
@@ -187,7 +186,7 @@ function taRenderPendingSplit(host,pending,site,unreadable,owner,valid,warrantie
   const head=element('div',undefined,'ta-p7-detail-head');const title=element('h3','Issue details');title.tabIndex=-1;head.append(title);detail.append(head);
   if(!selected){detail.append(element('p','Select a pending issue.','ta-p7-empty'));return;}
   const x=selected;
-  const hero=element('div',undefined,'ta-p7-hero');const statusRow=element('div',undefined,'ta-p7-status-row'),statusEdit=button('Edit Status',()=>editStatus(x),'ta-p7-status-edit');statusRow.append(status(),statusEdit);hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),statusRow);detail.append(hero);
+  const hero=element('div',undefined,'ta-p7-hero');const statusRow=element('div',undefined,'ta-p7-status-row');statusRow.append(status());hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),statusRow);detail.append(hero);
   const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Equipment issue',x.equipmentCategory||'Not recorded'],['Registered site',site],['Date of service',x.date||'—'],['Age since service',taAgeLabel(x.date)]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const coverage=element('section',undefined,'ta-p7-coverage');coverage.append(element('h4','Warranty coverage'),element('p',taPendingWarrantyCoverage(x,warranties,site)));detail.append(coverage);
   const progress=element('section',undefined,'ta-p7-progress'),steps=element('div',undefined,'ta-p7-steps');progress.append(element('h4','Resolution progress'));for(const [label,state] of [['Reported','done'],['Pending','current'],['Resolved','next']]){const step=element('span',label);step.dataset.step=state;steps.append(step);}progress.append(steps);detail.append(progress);
