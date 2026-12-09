@@ -750,17 +750,17 @@ const server=http.createServer((req,res)=>{
            const dailyStatuses=render('DAILY-REPORT',daily),years=render('DAILY-REPORT',daily,'','','','resolved'),months=render('DAILY-REPORT',daily,'2025','','','resolved'),pmsYears=render('PMS',pms),pmsMonths=render('PMS',pms,'2024'),statuses=render('TECHNICAL-REPORT',tech),locations=render('TECHNICAL-REPORT',tech,'','','','status-review'),techYears=render('TECHNICAL-REPORT',tech,'','','T2','status-review'),techMonths=render('TECHNICAL-REPORT',tech,'2025','','T2','status-review'),weeklySites=render('WEEKLY-MONITORING',weekly);
            const search=Object.fromEntries([['DAILY-REPORT',daily],['PMS',pms],['TECHNICAL-REPORT',tech],['WEEKLY-MONITORING',weekly]].map(([key,rows])=>{seed(key,rows);return [key,taReportSearchFolders(key,'MCIA',rows,'2026').map(f=>({name:f.name,count:f.count}))];}));
            const afterDelete=render('DAILY-REPORT',daily.filter(r=>!r.name.includes('2025-04')),'2025','','','resolved');
-           const afterSave=render('DAILY-REPORT',[...daily,make('MCIA','DAILY-REPORT','TR-2025-06-10-MCIA-DAILY-REPORT.pdf')],'2025','','','status-review');
+           const afterSave=render('DAILY-REPORT',[...daily,make('MCIA','DAILY-REPORT','TR-2025-06-10-MCIA-DAILY-REPORT.pdf')],'2025','','','no-issue');
            const empty=render('PMS',[]),emptyMessage=$('folderNavGrid').textContent;
            return {dailyStatuses,years,months,pmsYears,pmsMonths,statuses,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage};
           }finally{sites=oldSites;library=oldLibrary;siteLocationFolders=oldPresets;filter.replaceChildren(...oldOptions);filter.value=oldSite;[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter,folderStatus,folderStatusTarget]=oldFolder;taVirtualEquipment=oldVirtual;taOwner=oldOwner;renderLibrary();}
         });
-        assert.deepEqual(nonempty.dailyStatuses,['Resolved','Status review']);assert.deepEqual(nonempty.years,['2025']);assert.deepEqual(nonempty.months,['January 2025']);
+        assert.deepEqual(nonempty.dailyStatuses,['Resolved','No Issue']);assert.deepEqual(nonempty.years,['2025']);assert.deepEqual(nonempty.months,['January 2025']);
         assert.deepEqual(nonempty.pmsYears,['2024']);assert.deepEqual(nonempty.pmsMonths,['February 2024']);
         assert.deepEqual(nonempty.statuses,['Status review']);assert.deepEqual(nonempty.locations,['T2','Location review']);assert.deepEqual(nonempty.techYears,['2025']);assert.deepEqual(nonempty.techMonths,['March 2025']);
         assert.deepEqual(nonempty.weeklySites,['MCIA','OTHER']);assert.deepEqual(nonempty.afterDelete,['January 2025']);assert.deepEqual(nonempty.afterSave,['April 2025','June 2025']);
         assert.deepEqual(nonempty.empty,[]);assert.match(nonempty.emptyMessage,/No folders with saved reports/);
-        assert.deepEqual(nonempty.search['DAILY-REPORT'],[{name:'Resolved',count:1},{name:'2025',count:1},{name:'January 2025',count:1},{name:'Status review',count:1},{name:'2025',count:1},{name:'April 2025',count:1}]);
+        assert.deepEqual(nonempty.search['DAILY-REPORT'],[{name:'Resolved',count:1},{name:'2025',count:1},{name:'January 2025',count:1},{name:'No Issue',count:1},{name:'2025',count:1},{name:'April 2025',count:1}]);
         assert.deepEqual(nonempty.search['PMS'].map(f=>f.name),['2024','February 2024']);
         assert.deepEqual(nonempty.search['TECHNICAL-REPORT'].map(f=>f.name),['Status review','T2','2025','March 2025','Needs review','Location review','2025','August 2025','Needs review']);
         assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
@@ -783,7 +783,7 @@ const server=http.createServer((req,res)=>{
             return {tiles,years,months,leaf,files,statuses,search};
           }finally{taOwner=owner;taVirtualEquipment=old;[reportFilter,folderYear,folderMonth,folderLocation,folderStatus,folderStatusTarget,folderEquipment]=oldNav;filter.replaceChildren(...oldOptions);filter.value=oldSite;renderLibrary();}
         });
-        assert.deepEqual(dailyVirtual,{tiles:['Resolved','Pending','No Issue','Status review'],years:['2026'],months:['December 2026'],leaf:true,files:['pending','pdf'],statuses:['pending','pending','resolved','no-issue','status-review'],search:{year:'2026',month:'12',status:'no-issue',detail:'No Issue / 2026 / December 2026'}});
+        assert.deepEqual(dailyVirtual,{tiles:['Resolved','Pending','No Issue'],years:['2026'],months:['December 2026'],leaf:true,files:['pending','pdf'],statuses:['pending','pending','resolved','no-issue','no-issue'],search:{year:'2026',month:'12',status:'no-issue',detail:'No Issue / 2026 / December 2026'}});
         console.log('PASS: '+name+' Daily Report status-first folders, actual generated Word classification and paired PDF.');
         const virtual=await page.evaluate(async()=>{
           const row=(name,site='MCIA',modified=1)=>({name,site,modified,category:'TECHNICAL-REPORT',path:site+'/2025/01/TECHNICAL-REPORT/'+name,handle:{id:name,modified}});
