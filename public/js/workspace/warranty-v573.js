@@ -210,7 +210,7 @@ function taWarrantyCompactCard(card,row,mark,menu,conditionLine,more,expanded,on
  const equipmentLine=element('div',undefined,'ta-wc-equipment-line');equipmentLine.append(element('strong',row.equipment));const remaining=taWarrantyRemainingLabel(row);if(remaining)equipmentLine.append(remaining);identity.append(equipmentLine);if(String(row.location||'').trim())identity.append(element('span',row.location,'ta-wc-card-location'));
  toggle.type='button';toggle.setAttribute('aria-label','Toggle details for '+row.equipment);wrapper.id='taWarrantyCardDetails-'+row.id;toggle.setAttribute('aria-controls',wrapper.id);
  const arrow=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});arrow.append(taAnalyticsSvg('path',{d:'m6 9 6 6 6-6'}));toggle.append(arrow);
- const condition=element('div',undefined,'ta-wc-card-condition');condition.append(conditionLine);details.append(condition,more);inner.append(details);wrapper.append(inner);
+ const condition=element('div',undefined,'ta-wc-card-condition');condition.append(element('span','Equipment condition:','ta-wc-condition-label'),conditionLine);identity.append(condition);details.append(more);inner.append(details);wrapper.append(inner);
  function setOpen(open){wrapper.dataset.expanded=String(open);wrapper.inert=!open;wrapper.setAttribute('aria-hidden',String(!open));toggle.setAttribute('aria-expanded',String(open));}
  setOpen(expanded);toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';setOpen(open);onToggle(open);};
  compact.append(taWarrantyEquipmentIcon(row.equipment),identity,mark,toggle,menu);card.append(compact,wrapper);return {toggle,wrapper};
