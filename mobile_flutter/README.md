@@ -62,3 +62,8 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 
 ### Migration decision log — reliability scope
 - User approved all 15 integrations on condition of no additional payment and wants to test them when Flutter is complete. Adopted as test-release acceptance gates, alongside the existing mandatory updater. No code implementation, vendor activation, billing changes or successful feature tests are implied by this documentation change.
+
+### Development log — 2026-12-10
+- Verified run 48349555374: analyzer clean, 2 widget tests passed, debug APK built and artifact 16308502239 uploaded (66,724,265 bytes). No physical-device verification.
+- Reviewed stability/v8 techapp-verify and techapp-library contracts: Google access token audience, expiry and drive.file scope are validated server-side; owner derived from Drive permissionId hash, not email or client-supplied account. Library open binds Drive root/base and issues short-lived signed session; read uses revision and commit uses compare-and-swap with idempotent next revision. Existing open can initialize database records, so never call production for tests. Native OAuth audience compatibility and isolated staging must be verified before real sign-in; no secrets or production endpoint configured.
+- Added mock-only account/site scoped in-memory store with generation leases to reject stale async writes after switching or sign-out; tests cover isolation, stale writes, clearing and invalid scopes. This is a foundation, not real authentication, durable storage or server authorization. New CI pending. Next: wire mock session lifecycle into shell and audit report/site contracts. Firebase optional; no billing or vendor activation.
