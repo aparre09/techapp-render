@@ -219,7 +219,7 @@ const TA_WARRANTY_PREVIEW_LIMIT=8;
 function taWarrantyListWindow(entries,showAll){return {visible:showAll?entries:entries.slice(0,TA_WARRANTY_PREVIEW_LIMIT),canExpand:entries.length>TA_WARRANTY_PREVIEW_LIMIT};}
 function taWarrantyCardHistory(card,row,history,scanning,formatDate,view,locate){
  const toggle=element('button',undefined,'ta-wc-card-history-toggle');toggle.type='button';toggle.setAttribute('aria-haspopup','dialog');
- const icon=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});icon.append(taAnalyticsSvg('path',{d:'M3 12a9 9 0 1 0 3-7M3 4v8h8M12 7v5l3 2'}));toggle.append(icon,element('span','Troubleshoot History ('+(scanning?'…':history.length)+')'));
+ const icon=taAnalyticsSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});icon.append(taAnalyticsSvg('path',{d:'M3 12a9 9 0 1 0 3-7M3 4v8h8M12 7v5l3 2'}));toggle.append(icon,element('span','Troubleshoot History'));
  toggle.onclick=()=>{
   const parent=$('taWorkspaceDialog');if(!parent.open||!card.isConnected)return;
   const popup=element('dialog',undefined,'ta-wc-details-popup ta-wc-history-popup'),head=element('div',undefined,'ta-wc-popup-head'),title=element('div'),close=element('button','×','ta-wc-history-close');
