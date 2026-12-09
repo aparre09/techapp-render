@@ -1070,6 +1070,20 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEdit:'Edit Status',statusVisible:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Pending',remarks:'Follow up',linked:false});
         const pendingAI=await page.evaluate(()=>{const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');const popup=element('dialog',undefined,'ta-pending-troubleshoot-popup'),trigger=element('button','Generate AI');trigger.type='button';let picked='';const panel=taPendingAiChoices(trigger,[{label:'Gemini AI',run:()=>picked='gemini'},{label:'Groq AI',run:()=>picked='groq'}],()=>true);popup.append(trigger,panel);parent.append(popup);popup.showModal();try{const initial=panel.hidden;trigger.click();const providers=[...panel.querySelectorAll('button')].map(b=>b.textContent),inside=panel.closest('dialog')===popup,visible=!panel.hidden&&getComputedStyle(panel).display!=='none';panel.querySelectorAll('button')[1].click();return {initial,providers,inside,visible,picked,closed:panel.hidden,expanded:trigger.getAttribute('aria-expanded')};}finally{popup.close();popup.remove();parent.close();}});assert.deepEqual(pendingAI,{initial:true,providers:['Gemini AI','Groq AI'],inside:true,visible:true,picked:'groq',closed:true,expanded:'false'});
+        if(name!=='Desktop'){
+          const pendingScroll=await page.evaluate(()=>{
+            const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');
+            const popup=element('dialog',undefined,'ta-wc-details-popup ta-pending-troubleshoot-popup');popup.id='taPendingTroubleshootDialog';
+            const head=element('div',undefined,'ta-wc-popup-head'),form=element('form',undefined,'ta-warranty-form ta-warranty-troubleshoot');
+            head.append(element('h3','Create Troubleshoot Report'),element('button','×','ta-wc-history-close'));
+            for(let i=0;i<20;i++){const section=element('section',undefined,'nr-section ta-wt-section');section.style.minHeight='90px';section.append(element('label','Report field '+i),element('input'));form.append(section);}
+            const last=element('button','Create','primary');last.type='button';form.append(last);popup.append(head,form);parent.append(popup);popup.showModal();
+            try{const top=head.getBoundingClientRect().top;const overflow=getComputedStyle(form).overflowY;const range=form.scrollHeight-form.clientHeight;form.scrollTop=form.scrollHeight;const b=last.getBoundingClientRect(),f=form.getBoundingClientRect();return {overflow,range,scrolled:form.scrollTop>0,headerFixed:Math.abs(head.getBoundingClientRect().top-top)<1,lastVisible:b.bottom<=f.bottom+1&&b.top>=f.top};}
+            finally{popup.close();popup.remove();parent.close();}
+          });
+          assert.equal(pendingScroll.overflow,'auto');assert.ok(pendingScroll.range>0);assert.equal(pendingScroll.scrolled,true);assert.equal(pendingScroll.headerFixed,true);assert.equal(pendingScroll.lastVisible,true);
+          console.log('PASS: '+name+' pending troubleshoot form scrolls to Create with a fixed header.');
+        }
         console.log('PASS: '+name+' pending troubleshoot fixed location and modal-local AI provider choices.');
         console.log('PASS: '+name+' standalone pending troubleshoot report naming and data.');
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);assert.equal(pendingLayout.aligned,true);
