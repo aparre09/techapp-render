@@ -508,7 +508,7 @@ function taFolderNoticeBindScope(button,site,type,scope){
  button.dataset.noticeScope=JSON.stringify({site,type,scope});
 }
 function taFolderNoticePaint(){
- const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),site=$('filter').value,workspaceSite=$('taWorkspaceSite').value;
+ const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),site=$('filter').value,workspaceSite=$('taWorkspaceSite').value||site;
  const paint=(button,active)=>{if(!button)return;button.classList.toggle('ta-folder-unread',!!active);if(active)button.setAttribute('data-new-content','New content');else button.removeAttribute('data-new-content');};
  for(const wrap of $('categoryCards').querySelectorAll('.category-shell'))paint(wrap.querySelector('.more-action'),s?.unread[taFolderNoticeKey(site,wrap.dataset.reportType)]?.length);
  for(const type of ['pending','parking','trash','warranty']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
@@ -535,7 +535,7 @@ async function taFolderNoticeCheckPending(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s||taFolderNoticeScan||!navigator.onLine)return;taFolderNoticeScan=true;
  try{const candidates=library.filter(r=>s.files['f:'+r.handle?.id]?.scan);
  for(const r of candidates){if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const id='f:'+r.handle.id,before=s.files[id];if(!before?.scan)continue;
-  let pending,warranty=false;try{const {fields,naming}=await taReadAnalyticsReport(r,owner);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));warranty=savedReportType(r)==='TECHNICAL-REPORT'&&/^(installation|replacement)$/i.test(String(fields.Mode||naming.mode||'').trim());}catch{continue;}
+  let pending,warranty=false;try{const {fields,naming}=await taReadAnalyticsReport(r,owner);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));warranty=savedReportType(r)==='TECHNICAL-REPORT'&&/^(installation|replacement)$/i.test(String(fields.Mode||fields['Technical Report Mode']||naming?.mode||'').trim());}catch{continue;}
   if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const current=s.files[id];if(!current||current.modified!==before.modified)continue;
   if(pending&&current.notifyPending)taFolderNoticeAdd(s,r.site,'pending',id);if(current.notifyPending&&warranty)taFolderNoticeAdd(s,r.site,'warranty',id);
   taFolderNoticeWeeklyPending(s,r.site,id,current,pending);current.pending=pending;current.scan=false;current.notifyPending=false;
