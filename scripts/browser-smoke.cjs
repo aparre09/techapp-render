@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.62');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.63');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1266,13 +1266,15 @@ const server=http.createServer((req,res)=>{
           get().querySelectorAll('.ta-analytics-slide-dot')[2].click();const dot=idx();get().querySelector('[aria-label="Previous analytics slide"]').click();const previous=idx();
           const vp=get().querySelector('.ta-analytics-slide-viewport'),start=new Event('touchstart',{bubbles:true}),end=new Event('touchend',{bubbles:true});Object.defineProperty(start,'touches',{value:[{clientX:220,clientY:100}]});Object.defineProperty(end,'changedTouches',{value:[{clientX:70,clientY:103}]});vp.dispatchEvent(start);vp.dispatchEvent(end);const swipe=idx(),one=exclusive();dlg.close();return {initial,next,retained,dot,previous,swipe,one};
         });assert.deepEqual(slideNavigation,{initial:0,next:1,retained:1,dot:2,previous:1,swipe:2,one:true});
-        const inlineWarrantyHistory=await page.evaluate(async()=>{
-          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management'),card=element('article',undefined,'ta-warranty-card'),row={id:'history-inline-fixture',equipment:'GP60',location:'T2 EXIT'};host.append(management);management.append(card);
+        const warrantyListLimit=await page.evaluate(()=>[0,1,7,8,9,15].map(n=>{const entries=Array.from({length:n},(_,i)=>i),a=taWarrantyListWindow(entries,false),b=taWarrantyListWindow(entries,true);return [n,a.visible.length,a.canExpand,b.visible.length];}));assert.deepEqual(warrantyListLimit,[[0,0,false,0],[1,1,false,1],[7,7,false,7],[8,8,false,8],[9,8,true,9],[15,8,true,15]]);
+        const warrantyHistoryPopup=await page.evaluate(async()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management'),card=element('article',undefined,'ta-warranty-card'),row={id:'history-popup-fixture',equipment:'GP60',location:'T2 EXIT'};host.append(management);management.append(card);
           taWarrantyCompactCard(card,row,element('span','Active','ta-warranty-status'),element('button','⋮','ta-warranty-standard-menu'),element('span','Operational'),element('button','Equipment details','ta-wc-card-more'),true,()=>{});
-          let opened=false,viewed=0,located=0,context=false;const {toggle,wrap}=taWarrantyCardHistory(card,row,[{date:'2026-12-08',issue:'Reader fault',status:'Resolved'}],false,x=>x,()=>viewed++,(incident,ctx)=>{located++;context=ctx===wrap;},false,v=>opened=v);
-          const initial=wrap.inert&&toggle.textContent.includes('(1)'),sideBySide=!!toggle.parentElement.querySelector('.ta-wc-card-more');toggle.click();await new Promise(r=>setTimeout(r,400));const visible=opened&&!wrap.inert&&wrap.getBoundingClientRect().height>0;wrap.querySelector('.ta-wc-history-view').click();wrap.querySelector('.ta-wc-history-locate').click();toggle.click();await new Promise(r=>setTimeout(r,400));const closed=!opened&&wrap.inert&&wrap.getBoundingClientRect().height===0;dlg.close();return {initial,sideBySide,visible,closed,viewed,located,context};
-        });assert.deepEqual(inlineWarrantyHistory,{initial:true,sideBySide:true,visible:true,closed:true,viewed:1,located:1,context:true});
-        console.log('PASS: '+name+' analytics slideshow and inline warranty history.');
+          let viewed=0,located=0,context=false;const {toggle}=taWarrantyCardHistory(card,row,[{date:'2026-12-08',issue:'Reader fault',status:'Resolved'}],false,x=>x,()=>viewed++,(incident,ctx)=>{located++;context=ctx.open&&ctx.matches('.ta-wc-history-popup');});
+          const initial=!dlg.querySelector('.ta-wc-history-popup')&&toggle.textContent.includes('(1)'),sideBySide=!!toggle.parentElement.querySelector('.ta-wc-card-more');toggle.click();const popup=dlg.querySelector('.ta-wc-history-popup'),visible=!!popup?.open&&dlg.open&&!card.contains(popup);
+          popup.querySelector('.ta-wc-history-view').click();popup.querySelector('.ta-wc-history-locate').click();popup.querySelector('.ta-wc-history-close').click();await new Promise(r=>setTimeout(r,60));const closed=dlg.open&&!popup.open&&!popup.isConnected&&card.isConnected;dlg.close();return {initial,sideBySide,visible,closed,viewed,located,context};
+        });assert.deepEqual(warrantyHistoryPopup,{initial:true,sideBySide:true,visible:true,closed:true,viewed:1,located:1,context:true});
+        console.log('PASS: '+name+' analytics slideshow, eight-record warranty preview and history popup.');
         const compactWarranty=await page.evaluate(async()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management');host.append(management);
           const card=element('article',undefined,'ta-warranty-card'),row={id:'compact-test',equipment:'GP60',location:'T2 EMPLOYEE EXIT'};card.dataset.state='active';card.dataset.wcSearch='gp60 t2 employee exit';
