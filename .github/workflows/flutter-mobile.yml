@@ -1,3 +1,6 @@
+# Migration decision log (2026-12-09): run 48331592102 passed analysis and both widget tests;
+# Android Gradle 8.14 failed on Java 25.0.5.1. Pin JDK 17 and explicitly select it
+# in Flutter; keep Android platform generation and debug-only package isolated.
 name: Flutter prototype verification
 on:
   push:
@@ -18,6 +21,11 @@ jobs:
         working-directory: mobile_flutter
     steps:
       - uses: actions/checkout@v4
+      - name: Set up compatible Android JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Install Flutter SDK
         working-directory: .
         run: |
@@ -26,6 +34,9 @@ jobs:
       - name: Restore packages
         run: |
           flutter --version
+          java -version
+          flutter config --jdk-dir="$JAVA_HOME"
+          flutter doctor -v
           flutter pub get
       - name: Static analysis
         run: flutter analyze
