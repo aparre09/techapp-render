@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.64');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.65');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1070,7 +1070,9 @@ const server=http.createServer((req,res)=>{
           overview.click();const reset=list().length;
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
-        assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'View report',hasEdit:false,containsNav:false,buttons:['View report'],items:['Edit Status','Edit Word']});
+        assert.deepEqual(pendingLayout.menuLayout,{besideClose:true,visible:true,viewLabel:'Edit Word',hasEdit:false,containsNav:false,buttons:['Edit Word','Create Troubleshoot'],items:['Edit Status','Edit Word']});
+        const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'T2'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}});return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Pending',remarks:'Follow up',linked:false});
+        console.log('PASS: '+name+' standalone pending troubleshoot report naming and data.');
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);assert.equal(pendingLayout.aligned,true);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
@@ -1105,7 +1107,7 @@ const server=http.createServer((req,res)=>{
             taRenderPendingSplit(host,[{issue:'Selected pending report',location:'T2',date:'2026-12-07',recommendation:'Test',status:'Pending',r:report}],'MCIA',[],'preview-test',()=>dialog.open);
             host.querySelector('.ta-p7-item').click();
             const before=host.querySelector('.ta-p7-hero h3').textContent;
-            host.querySelector('.ta-p7-commands .ta-p7-view').click();
+            void showSavedPreview(report);
             const bothOpen=dialog.open&&preview.open;
             $('savedPreviewClose').click();
             const retained=dialog.open&&!preview.open&&host.querySelector('.ta-p7-hero h3').textContent===before&&host.querySelector('.ta-p7-split').classList.contains('ta-p7-mobile-detail');

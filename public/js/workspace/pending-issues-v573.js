@@ -61,6 +61,66 @@ function taOpenUnreadReports(items,site,owner,valid,onRescan=null){
  body.append(element('p',items.length+' report'+(items.length===1?' requires':'s require')+' attention','ta-unread-footer'));
  dlg.append(head,body);document.body.append(dlg);close.onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());dlg.addEventListener('cancel',e=>{if(active){e.preventDefault();hideMenu(true);}});dlg.addEventListener('keydown',e=>{if(!active||!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...active.menu.querySelectorAll('button:not(:disabled)')],i=buttons.indexOf(document.activeElement);buttons[(i+(e.key==='ArrowDown'?1:buttons.length-1)+buttons.length)%buttons.length]?.focus();});dlg.addEventListener('click',e=>{if(active&&!active.menu.contains(e.target)&&!active.trigger.contains(e.target))hideMenu();if(e.target!==dlg)return;const b=dlg.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dlg.close();});dlg.showModal();
 }
+// Independent technical report, using Warranty's visual layout and shared photo controls.
+function taPendingTroubleshootData(site,inputs){return {...profileFor(site),site,type:'TECHNICAL-REPORT',mode:'DAMAGED',subjectNaming:true,createdFromTemplate:true,...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()])),subject:inputs.subject.value.trim().toUpperCase()};}
+function taPendingTroubleshoot(site,owner,valid,afterSave=()=>{}){
+ const parent=$('taWorkspaceDialog'),storage=root;if(!valid()||owner!==taOwner()||busy||editSession||!storage||$('taPendingTroubleshootDialog'))return;
+ const dlg=element('dialog',undefined,'ta-wc-details-popup ta-pending-troubleshoot-popup'),head=element('div',undefined,'ta-wc-popup-head'),close=element('button','×','ta-wc-history-close');dlg.id='taPendingTroubleshootDialog';dlg.setAttribute('aria-label','Create Troubleshoot Report');close.type='button';close.setAttribute('aria-label','Close troubleshoot report');head.append(element('h3','Create Troubleshoot Report'),close);
+ const form=element('form',undefined,'ta-warranty-form ta-warranty-troubleshoot'),identity=element('div',undefined,'ta-wt-identity'),msg=element('p','','ta-warranty-error'),inputs={},photoInputs={};msg.setAttribute('role','status');identity.append(element('strong',taSiteDisplayName(site)),element('span','TROUBLESHOOT','ta-wt-mode'));form.append(identity);
+ const service=element('section',undefined,'nr-section ta-wt-section'),serviceFields=element('div',undefined,'fields nr-two ta-wt-service'),incident=element('section',undefined,'nr-section nr-incident-details ta-wt-section'),fields=element('div',undefined,'fields nr-two ta-wt-fields');service.append(element('h3','Report Details'),serviceFields);incident.append(element('h3','Incident Details'),fields);
+ let working=false,saved=false,categoryReady=false,layout='pair';const active=()=>valid()&&owner===taOwner()&&storage===root&&dlg.open&&sites.includes(site),locked=()=>!active()||busy||working||!navigator.onLine||window.techOfflineReadOnly?.()||taDeletePathPending(site);
+ function field(key,label,type,value='',required=false,target=fields,readonly=false){const wrap=element('div',undefined,'ta-wt-field'),caption=element('label',label+(required?' *':'')),input=element(type==='textarea'?'textarea':type==='select'?'select':'input');input.id='ta-pt-'+key;caption.htmlFor=input.id;if(type==='textarea'){input.rows=1;input.maxLength=6000;input.placeholder=key==='action'?'One action per line':key==='causes'?'One cause per line':'Type '+label.toLowerCase();input.addEventListener('input',()=>taWarrantyGrowText(input));}else if(type!=='select')input.type=type;if(type==='text')input.maxLength=key==='subject'?120:220;if(key==='subject'){input.style.textTransform='uppercase';input.autocapitalize='characters';input.placeholder='Input subject';}input.value=value;input.required=required;if(readonly){input.readOnly=true;input.classList.add('site-locked-field');}else inputs[key]=input;wrap.append(caption,input);target.append(wrap);return input;}
+ const date=field('date','Date of service','date',localDate(),true,serviceFields);date.max=localDate();date.min='1000-01-01';
+ const location=field('location','Location','select','',true,serviceFields);location.replaceChildren(...createLocationOptions(site));
+ const profile=profileFor(site);field('company','Company','text',profile.company||'',false,fields,true);field('branch','Branch','text',profile.branch||'',false,fields,true);
+ const subject=field('subject','Subject','text','',true);subject.parentElement.classList.add('nr-span');const equipment=field('equipmentCategory','Equipment Issue','select','',true);equipment.parentElement.classList.add('nr-span');
+ for(const [key,label] of [['causes','Causes'],['action','Action Taken'],['recommendation','Recommendation'],['remarks','Remarks']]){
+  if(key==='recommendation'){const status=field('status','Status','select','',true);status.replaceChildren(new Option('Select status',''),new Option('Pending','Pending'),new Option('Resolved','Resolved'));status.classList.add('nd-fixed-status');status.addEventListener('change',()=>status.dataset.status=status.value.toLowerCase());status.parentElement.classList.add('nr-span');}
+  field(key,label,'textarea').parentElement.classList.add('nr-span');
+ }
+ const photoWrap=element('section',undefined,'nr-section ta-wt-section'),pair=element('div',undefined,'nr-photo-grid ta-wt-photo-grid'),single=element('div',undefined,'nr-photo-grid ta-single-photo ta-wt-photo-grid');photoWrap.append(element('h3','Attached Pictures'));
+ const photoCards=nrPhotoCards(mode=>{if(!locked()){layout=mode;paintPhotos();}},'pair');photoWrap.append(photoCards,pair,single);
+ const actions=element('div',undefined,'row nr-buttons ta-wt-actions'),cancel=element('button','Cancel'),preview=element('button','View Word'),save=element('button','Create','primary');cancel.type=preview.type='button';save.type='submit';actions.append(cancel,preview,save);
+ function sync(){const loading=Object.values(photoInputs).some(p=>p.loading);preview.disabled=save.disabled=working||loading||!categoryReady;close.disabled=cancel.disabled=working||loading;}
+ for(const key of ['before','after','single']){const slot=taWarrantyPhotoSlot(key,active,text=>msg.textContent=text,sync);slot.input.id='ta-pt-photo-'+key;photoInputs[key]=slot;(key==='single'?single:pair).append(slot.label);}
+ function paintPhotos(){pair.hidden=layout==='single';single.hidden=layout!=='single';photoCards.paint(layout);}paintPhotos();
+ const {options,signature,alsoPdf}=taWarrantyReportOptions(),filename=element('div',undefined,'name-preview'),data=()=>taPendingTroubleshootData(site,inputs);
+ function updateName(){const q=data();filename.textContent=q.subject&&q.location&&validDate(q.date)?reportBase(q)+'.docx'+(alsoPdf.checked?' · '+reportBase(q)+'.pdf':''):'Filename will appear when report details are complete.';}
+ for(const el of [subject,location,date,alsoPdf]){el.addEventListener('input',updateName);el.addEventListener('change',updateName);}
+ const ai=element('div',undefined,'ta-wt-ai'),aiTrigger=element('button',undefined,'ta-report-ai-trigger');aiTrigger.type='button';aiTrigger.setAttribute('aria-haspopup','menu');aiTrigger.append(actionMenuIcon('Gemini AI'),element('span','Generate AI'),element('span','⌄'));ai.append(aiTrigger);subject.parentElement.append(ai);
+ function controls(v){for(const el of form.querySelectorAll('input,textarea,select,button'))el.disabled=v;sync();}
+ aiTrigger.onclick=()=>{if(locked()||!subject.value.trim())return;showActionMenu(aiTrigger,[['Gemini AI','gemini'],['Groq AI','groq']].map(([label,provider])=>({label,run:async()=>{if(locked()||!subject.value.trim()||!await techConfirm({title:'Generate with '+label+'?',message:'Send the subject for draft suggestions? Verify all work before saving.',accept:'Generate suggestions'})||locked())return;working=true;controls(true);try{const draft=await window.techGeneratePresetSuggestions(('Troubleshooting '+subject.value.trim()).slice(0,500),provider);if(!active())return;for(const [key,value] of [['action',draft.action],['causes',draft.remarks],['recommendation',draft.recommendation]])if(!inputs[key].value.trim()&&typeof value==='string'){inputs[key].value=value;taWarrantyGrowText(inputs[key]);}msg.textContent='Draft generated. Verify actual work before saving.';}catch(e){msg.textContent=e.message||'AI draft unavailable.';}finally{working=false;controls(false);}}})));};
+ function dirty(){return Object.entries(inputs).some(([key,v])=>key!=='date'&&v.value.trim())||date.value!==localDate()||Object.values(photoInputs).some(p=>p.photo)||alsoPdf.checked;}
+ async function dismiss(){if(working||Object.values(photoInputs).some(p=>p.loading))return;if(dirty()&&!await techConfirm({title:'Discard report draft?',message:'Unsaved troubleshooting details will be lost.',accept:'Discard draft',tone:'warning'}))return;if(dlg.open&&!working)dlg.close();}
+ close.onclick=cancel.onclick=()=>void dismiss();dlg.addEventListener('cancel',e=>{e.preventDefault();void dismiss();});
+ dlg.addEventListener('close',()=>{observer?.disconnect();Object.values(photoInputs).forEach(p=>p.dispose());dlg.remove();if(saved&&valid())afterSave();},{once:true});
+ const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(dlg.open)form.querySelectorAll('textarea').forEach(taWarrantyGrowText);}):null;
+ const reportId=browserEntryId();
+ async function run(commit){
+  if(locked()||!categoryReady||Object.values(photoInputs).some(p=>p.loading)||!form.reportValidity())return;
+  const q=data();if(!validDate(q.date)||q.date>localDate()||!presetValues(site,'locations').includes(q.location)||!q.equipmentCategory||!nameToken(q.subject,120)||!['Pending','Resolved'].includes(q.status)||reportBase(q).length>225){msg.textContent='Enter a valid date, location, subject, equipment category and status.';return;}
+  working=true;controls(true);msg.textContent=commit?'Preparing report…':'Preparing preview…';
+  try{
+   if(commit&&!await taConfirmPendingTechnicalDuplicate(q,null,active)){msg.textContent='Creation cancelled. Existing report unchanged.';return;}
+   const photos={layout};for(const k of layout==='single'?['single']:['before','after'])if(photoInputs[k].photo)photos[k]=photoInputs[k].photo;
+   let sig=null;if(signature.checked){try{sig=await sigImage(await (await storage.getFileHandle(SIG_FILE)).getFile());}catch{throw Error('Saved signature unavailable. Uncheck the signature option or save a signature in Create Report.');}}
+   const f=await nrBuild(q,photos,q,sig);if(!active())throw Error('Account or site changed.');
+   if(!commit){await showSavedPreview({name:reportBase(q)+'.docx',handle:{getFile:async()=>f}},'0.7',true);msg.textContent='';return;}
+   let pdf=null;if(alsoPdf.checked){pdf=await convertWord(f);if(!await isPDF(pdf))throw Error('PDF generation failed. Uncheck PDF to save Word only.');}
+   if(!active())throw Error('Account or site changed.');
+   const name=await browserTransaction('readwrite',async store=>{
+    if(!active()||taDeletePathPending(site))throw Error('Account or site changed.');const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory')throw Error('Site no longer exists.');
+    const folder=await editorDestination(store,pathFor(q)),existing=await idbResult(store.index('parent').getAll(folder)),prior=existing.find(r=>r.id===reportId);if(prior)return prior.name;
+    const base=editorTargetBase(existing,reportBase(q),new Set(),folder),name=base+'.docx',stamp=Date.now();await idbResult(store.add({path:browserPath(folder,name),parent:folder,name,kind:'file',id:reportId,modified:stamp,blob:f}));if(pdf){const pdfName=base+'.pdf';await idbResult(store.add({path:browserPath(folder,pdfName),parent:folder,name:pdfName,kind:'file',id:browserEntryId(),modified:stamp,blob:pdf}));}return name;
+   },'fast-report');
+   saved=true;try{await refreshLibrary();}catch(e){techToast('Report saved. Refresh the library to see it.','warning');}techToast('Saved '+name+'.','ok');if(dlg.open)dlg.close();
+  }catch(e){if(active())msg.textContent=e.message||'Could not create report.';}finally{working=false;if(dlg.open)controls(false);}
+ }
+ preview.onclick=()=>void run(false);form.onsubmit=e=>{e.preventDefault();void run(true);};
+ form.append(service,incident,photoWrap,filename,options,msg,actions);dlg.append(head,form);parent.append(dlg);dlg.showModal();observer?.observe(form);updateName();sync();
+ void taLoadCategorySelect(equipment,site,'',{mode:'DAMAGED'}).then(()=>{if(!active())return;categoryReady=taCategoryContexts.get(equipment)?.ready===true;if(!categoryReady)msg.textContent='Equipment categories could not be loaded. Reopen the form to retry.';sync();});
+ return dlg;
+}
 function taRenderPendingSplit(host,pending,site,unreadable,owner,valid){
  const skipped=unreadable.length;
  const overview=element('section',undefined,'ta-p7-overview');
@@ -108,7 +168,7 @@ function taRenderPendingSplit(host,pending,site,unreadable,owner,valid){
   const hero=element('div',undefined,'ta-p7-hero');hero.append(element('h3',x.issue||'—'),element('small',x.location||'—'),status());detail.append(hero);
   const meta=element('div',undefined,'ta-p7-meta');for(const [label,value] of [['Date of service',x.date||'—'],['Registered site',site],['Age since service',taAgeLabel(x.date)]]){const field=element('div');field.append(element('small',label),element('strong',value));meta.append(field);}detail.append(meta);
   const rec=element('section',undefined,'ta-p7-recommendation');rec.append(element('h4','Recommendation'),element('p',x.recommendation||'No recommendation recorded.'));detail.append(rec);
-  const commands=element('div',undefined,'ta-p7-commands');commands.append(button('View report',()=>openReport(x,false),'ta-p7-view ta-p7-report-button'));
+  const commands=element('div',undefined,'ta-p7-commands');commands.append(button('Edit Word',()=>openReport(x,true),'ta-p7-view ta-p7-report-button'),button('Create Troubleshoot',()=>{if(valid()&&owner===taOwner()&&!busy&&!editSession){closeActionMenu();taPendingTroubleshoot(site,owner,valid,()=>void taWorkspaceIncidents('pending'));}},'ta-p7-create-troubleshoot'));
   detail.append(commands);
   if(focusDetail&&matchMedia('(max-width:700px)').matches)title.focus();
  };
