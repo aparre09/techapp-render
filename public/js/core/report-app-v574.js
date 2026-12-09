@@ -1756,18 +1756,25 @@ function taFolderNoticeClearParking(site,location){
 function taFolderNoticeBindScope(button,site,type,scope){
  button.dataset.noticeScope=JSON.stringify({site,type,scope});
 }
+function taFolderNoticeResolvedState(s,site,id,entry,resolved){
+ const key=taFolderNoticeKey(site,'resolved'),unseenFile=s.unread[taFolderNoticeKey(site,entry.type)]?.includes(id);
+ if(resolved&&entry.resolved!==true&&(entry.notifyPending||entry.newPendingCandidate||(entry.resolved==null&&unseenFile)))taFolderNoticeAdd(s,site,'resolved',id);
+ if(!resolved&&s.unread[key]){s.unread[key]=s.unread[key].filter(v=>v!==id);if(!s.unread[key].length)delete s.unread[key];}
+ entry.resolved=resolved;
+}
 function taPendingNoticePaint(button,count){
  const marker=button.querySelector('.ta-pending-new-notice');if(!marker)return;
  marker.style.cssText=count?'display:inline;font:inherit;color:inherit':'display:none';marker.textContent=count?' ('+count+')':'';
- button.setAttribute('aria-label',count?'Pending — '+count+' new issue'+(count===1?'':'s'):'Pending');
+ const label=button.dataset.pendingStatus==='resolved'?'Resolved':'Pending';button.setAttribute('aria-label',count?label+' — '+count+' new issue'+(count===1?'':'s'):label);
 }
 function taFolderNoticePaint(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),site=$('filter').value,workspaceSite=$('taWorkspaceSite').value||site;
  const paint=(button,active)=>{if(!button)return;button.classList.toggle('ta-folder-unread',!!active);if(active)button.setAttribute('data-new-content','New content');else button.removeAttribute('data-new-content');};
  for(const wrap of $('categoryCards').querySelectorAll('.category-shell'))paint(wrap.querySelector('.more-action'),s?.unread[taFolderNoticeKey(site,wrap.dataset.reportType)]?.length);
- for(const type of ['pending','parking','trash','warranty']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
- for(const button of document.querySelectorAll('[data-pending-notice-site]'))taPendingNoticePaint(button,s?.unread[taFolderNoticeKey(button.dataset.pendingNoticeSite,'pending')]?.length||0);
- for(const item of document.querySelectorAll('[data-pending-notice-id]')){const active=!!s?.unread[taFolderNoticeKey(item.dataset.pendingRowSite,'pending')]?.includes(item.dataset.pendingNoticeId);const dot=item.querySelector('.ta-p7-new-pending-dot');if(dot)dot.style.display=active?'inline-block':'none';if(active)item.setAttribute('data-new-content','New pending issue');else item.removeAttribute('data-new-content');item.setAttribute('aria-label',item.dataset.pendingRowLabel+(active?' · New pending issue':''));}
+ const unread=(site,type)=>s?.unread[taFolderNoticeKey(site,type)]?.length||0;const folderUnread=(site,type)=>unread(site,type)+(type==='pending'?unread(site,'resolved'):0);
+ for(const type of ['pending','parking','trash','warranty']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),folderUnread(workspaceSite,type));paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),folderUnread(taCommandSite(),type));}
+ for(const button of document.querySelectorAll('[data-pending-notice-site]'))taPendingNoticePaint(button,unread(button.dataset.pendingNoticeSite,button.dataset.pendingStatus==='resolved'?'resolved':'pending'));
+ for(const item of document.querySelectorAll('[data-pending-notice-id]')){const type=item.dataset.pendingRowStatus==='resolved'?'resolved':'pending',label='New '+type+' issue',active=!!s?.unread[taFolderNoticeKey(item.dataset.pendingRowSite,type)]?.includes(item.dataset.pendingNoticeId);const dot=item.querySelector('.ta-p7-new-pending-dot');if(dot)dot.style.display=active?'inline-block':'none';if(active)item.setAttribute('data-new-content',label);else item.removeAttribute('data-new-content');item.setAttribute('aria-label',item.dataset.pendingRowLabel+(active?' · '+label:''));}
  for(const button of document.querySelectorAll('[data-notice-scope]')){
   const {site,type,scope}=JSON.parse(button.dataset.noticeScope),ids=new Set(s?.unread[taFolderNoticeKey(site,type)]||[]);
   paint(button,type==='parking'?ids.has('l:'+scope.location):(type==='WEEKLY-MONITORING'&&[...ids].some(id=>id.startsWith('p:')))||library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
@@ -1778,12 +1785,12 @@ function taFolderNoticeObserve(){
  const previous=s.files,next={},locs={};
  for(const r of library){const type=savedReportType(r),id=r.handle?.id;if(!id||!Object.hasOwn(reportTypes,type)||fileFormat(r.name)==='Other')continue;
   const key='f:'+id,old=previous[key];const incident=!r.pending&&['DAILY-REPORT','TECHNICAL-REPORT'].includes(type)&&/\.docx$/i.test(r.name);
-  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,warranty:old?.warranty??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
+  next[key]={site:r.site,type,modified:r.modified,pending:old?.pending??null,resolved:old?.resolved??null,warranty:old?.warranty??null,scan:!!(incident&&(!old||old.modified!==r.modified||old.scan||old.pending==null||old.resolved==null)),newPendingCandidate:!!(incident&&(old?.newPendingCandidate||(s.initialized&&!old))),notifyPending:!!(incident&&(old?.notifyPending||(old?.scan&&old.notifyPending===undefined)||(s.initialized&&(!old||old.modified!==r.modified))))};
   if(s.initialized&&!old)taFolderNoticeAdd(s,r.site,type,key);
  }
  for(const site of sites){const ids=siteLocationFolders(site).map(x=>x.key);locs[site]=ids;if(s.initialized&&Object.hasOwn(s.locations,site)){const old=new Set(s.locations[site]);for(const id of ids)if(!old.has(id))taFolderNoticeAdd(s,site,'parking','l:'+id);}}
  for(const key of Object.keys(s.unread)){let group;try{group=JSON.parse(key);}catch{delete s.unread[key];continue;}const [site,type]=group;
-  s.unread[key]=s.unread[key].filter(id=>{if(type==='trash'||type==='warranty')return true;if(type==='parking')return (locs[site]||[]).includes(id.slice(2));if(type==='WEEKLY-MONITORING'&&id.startsWith('p:')){const entry=next['f:'+id.slice(2)];return !!entry&&entry.site===site&&entry.pending===true;}return !!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:next[id].type===type);});if(!s.unread[key].length)delete s.unread[key];
+  s.unread[key]=s.unread[key].filter(id=>{if(type==='trash'||type==='warranty')return true;if(type==='parking')return (locs[site]||[]).includes(id.slice(2));if(type==='WEEKLY-MONITORING'&&id.startsWith('p:')){const entry=next['f:'+id.slice(2)];return !!entry&&entry.site===site&&entry.pending===true;}return !!next[id]&&next[id].site===site&&(type==='pending'?next[id].pending!==false:type==='resolved'?next[id].resolved!==false:next[id].type===type);});if(!s.unread[key].length)delete s.unread[key];
  }
  s.files=next;s.locations=locs;s.initialized=true;taFolderNoticePersist(owner,s);taFolderNoticePaint();void taFolderNoticeCheckPending();
 }
@@ -1791,23 +1798,23 @@ async function taFolderNoticeCheckPending(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s||taFolderNoticeScan||!navigator.onLine)return;taFolderNoticeScan=true;
  try{const candidates=library.filter(r=>s.files['f:'+r.handle?.id]?.scan);
  for(const r of candidates){if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const id='f:'+r.handle.id,before=s.files[id];if(!before?.scan)continue;
-  let pending,warranty=false;try{const {fields,rawFields,naming,equipmentCategory,warrantyLink}=await taReadAnalyticsReport(r,owner,true);pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,savedReportType(r));if(savedReportType(r)==='TECHNICAL-REPORT'&&!warrantyLink&&/^resolved$/i.test(String(fields.Status||'').trim())){const report=taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,stem(r.name));const rules=await browserTransaction('readonly',store=>taWarrantyRulesFromStore(store,r.site));warranty=report.installation&&!!report.equipmentCategory&&rules.rows.some(cat=>taWarrantyCategoryTriggers(report,cat));}}catch{continue;}
+  let pending,resolved,warranty=false;try{const {fields,rawFields,naming,equipmentCategory,warrantyLink,dailyNoIssue}=await taReadAnalyticsReport(r,owner,true),type=savedReportType(r),rawStatus=taAnalyticsMeaningful(fields.Status),issue=taAnalyticsMeaningful(taAnalyticsIssueText(fields,naming,type)),noIssue=taAnalyticsNoIssue(rawStatus)||taAnalyticsEmptyWord(fields,naming,type)||(type==='DAILY-REPORT'&&dailyNoIssue&&taDailyNoIssueFields(fields));pending=/^pending$/i.test(String(fields.Status||'').trim())&&!!taAnalyticsIssueText(fields,naming,type);resolved=taResolvedIssueItems([{type,verified:!!issue&&!noIssue,noIssue,status:taNormalizeReportStatus(rawStatus),mode:upMode(naming?.mode)||upMode(fields.Mode)}]).length>0;if(savedReportType(r)==='TECHNICAL-REPORT'&&!warrantyLink&&/^resolved$/i.test(String(fields.Status||'').trim())){const report=taWarrantyEvidence(fields,rawFields,naming,equipmentCategory,stem(r.name));const rules=await browserTransaction('readonly',store=>taWarrantyRulesFromStore(store,r.site));warranty=report.installation&&!!report.equipmentCategory&&rules.rows.some(cat=>taWarrantyCategoryTriggers(report,cat));}}catch{continue;}
   if(owner!==taFolderNoticeAccount()||s!==taFolderNoticeCache)break;const current=s.files[id];if(!current||current.modified!==before.modified)continue;
   if(pending&&current.pending!==true&&current.notifyPending)taFolderNoticeAdd(s,r.site,'pending',id);if(current.notifyPending&&warranty&&current.warranty!==true)taFolderNoticeAdd(s,r.site,'warranty',id);current.warranty=warranty;
-  taFolderNoticeWeeklyPending(s,r.site,id,current,pending);current.pending=pending;current.scan=false;current.notifyPending=false;
+  taFolderNoticeResolvedState(s,r.site,id,current,resolved);taFolderNoticeWeeklyPending(s,r.site,id,current,pending);current.pending=pending;current.scan=false;current.notifyPending=false;
   if(!pending){const key=taFolderNoticeKey(r.site,'pending');if(s.unread[key]){s.unread[key]=s.unread[key].filter(x=>x!==id);if(!s.unread[key].length)delete s.unread[key];}}
   taFolderNoticePersist(owner,s);taFolderNoticePaint();
  }
  }finally{taFolderNoticeScan=false;}
 }
-function taFolderNoticeAcknowledgePending(site,id){
- const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),key=taFolderNoticeKey(site,'pending');if(!s||!id||!s.unread[key]?.includes(id))return;
+function taFolderNoticeAcknowledgePending(site,id,type='pending'){
+ const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),key=taFolderNoticeKey(site,type==='resolved'?'resolved':'pending');if(!s||!id||!s.unread[key]?.includes(id))return;
  s.unread[key]=s.unread[key].filter(x=>x!==id);if(!s.unread[key].length)delete s.unread[key];taFolderNoticePersist(owner,s);taFolderNoticePaint();
 }
 function taFolderNoticeReadPending(site,items){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
  const key=taFolderNoticeKey(site,'pending');
- for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){const pending=/^pending$/i.test(String(x.status||'').trim())&&!x.noIssue;if(pending&&entry.pending!==true&&entry.notifyPending)taFolderNoticeAdd(s,site,'pending',id);if(!pending&&s.unread[key]){s.unread[key]=s.unread[key].filter(v=>v!==id);if(!s.unread[key].length)delete s.unread[key];}taFolderNoticeWeeklyPending(s,site,id,entry,pending);entry.pending=pending;entry.scan=false;entry.notifyPending=false;}}
+ for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){const pending=/^pending$/i.test(String(x.status||'').trim())&&!x.noIssue;if(pending&&entry.pending!==true&&entry.notifyPending)taFolderNoticeAdd(s,site,'pending',id);if(!pending&&s.unread[key]){s.unread[key]=s.unread[key].filter(v=>v!==id);if(!s.unread[key].length)delete s.unread[key];}taFolderNoticeResolvedState(s,site,id,entry,taResolvedIssueItems([x]).length>0);taFolderNoticeWeeklyPending(s,site,id,entry,pending);entry.pending=pending;entry.scan=false;entry.notifyPending=false;}}
  taFolderNoticePersist(owner,s);taFolderNoticePaint();
 }
 
