@@ -106,14 +106,15 @@ function taWarrantyInstallationNotice(owner,site,row,expired=false){
  return ()=>{taWarrantySeenInstallations.add(key);try{localStorage.setItem(key,'1');}catch{}};
 }
 function taWarrantyCompactFilterGap(tabs,toolbar,review){
- if(!document.documentElement.classList.contains('ta-mobile-installed')||!tabs?.isConnected||!toolbar?.isConnected)return;
- // Keep the two filter rows separated by a stable 10 CSS pixels on installed Android.
- if(review)toolbar.after(review);
+ if(!tabs?.isConnected||!toolbar?.isConnected)return;
+ const installed=document.documentElement.classList.contains('ta-mobile-installed');
+ // Keep the existing Android spacing; ensure the web filter row never touches the tabs.
+ if(installed&&review)toolbar.after(review);
  const search=toolbar.querySelector('input');
- if(search)search.placeholder='Search equipment…';
+ if(installed&&search)search.placeholder='Search equipment…';
  toolbar.style.marginTop='0px';
  const current=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom;
- toolbar.style.marginTop=(10-current)+'px';
+ toolbar.style.marginTop=(installed?10-current:Math.max(0,10-current))+'px';
 }
 function taWarrantyActionButton(equipment,disabled,edit,remove,canView=()=>false,locate,acknowledge=null){
  const menu=moreButton('Warranty actions for '+equipment,()=>{if(acknowledge&&!menu.disabled){acknowledge();acknowledge=null;delete menu.dataset.newInstallation;menu.setAttribute('aria-label','Warranty actions for '+equipment);menu.title='Warranty actions for '+equipment;}showActionMenu(menu,[{label:'Locate file',disabled:disabled()||!canView()||!locate,run:locate},{label:'Edit Warranty',disabled:disabled(),run:edit},{label:'Delete',danger:true,disabled:disabled(),run:remove}]);});
