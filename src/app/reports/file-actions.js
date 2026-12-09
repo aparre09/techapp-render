@@ -59,7 +59,7 @@ async function deleteDailyFolder(site,scope,name){
  for(const r of targets){const current=await idbResult(store.getMeta(r.path));if(!current||current.kind!=='file'||current.id!==r.handle.id||current.modified!==r.handle.modified||(r.handle.cloudId&&current.cloudId!==r.handle.cloudId))throw Error('A report changed. Refresh and try again.');}
  archive=await taArchiveStage(store,targets,'trash');for(const r of targets)await idbResult(store.delete(r.path));
  },'fast-report');
- await taArchiveFinish(archive);taDeleteCheck(job);const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Folder deletion refresh:',e.message);}notice('Deleted '+targets.length+' report files from '+name+'.','ok');
+ await taArchiveFinish(archive);taDeleteCheck(job);if(archive.length){const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(s){for(const r of targets)if(fileFormat(r.name)==='Word')taFolderNoticeAdd(s,r.site,'trash','d:'+r.handle.id+':'+Date.now());taFolderNoticePersist(owner,s);taFolderNoticePaint();}}const deleted=new Set(targets.map(r=>r.path));library=library.filter(r=>!deleted.has(r.path));try{refreshLibraryRows();}catch(e){console.warn('Folder deletion refresh:',e.message);}notice('Deleted '+targets.length+' report files from '+name+'.','ok');
  }catch(e){notice('Folder deletion could not be confirmed: '+e.message,'error');}finally{taDeleteEnd(job);}
 }
 function categoryMenu(anchor,site,key,scope=null,options={}){
