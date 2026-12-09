@@ -195,11 +195,38 @@ function taTrashExplorer(host,rows,total,owner,view,initial={}){
  }
  search.addEventListener('input',render);render();
 }
+
+async function taDriveCleanupOpen(){
+ const owner=taOwner();if(!owner||busy||taDeleteActive())return;
+ const host=taWorkspaceOpen('Drive Cleanup','Review unused Google Drive copies · No permanent deletion'),dialog=$('taWorkspaceDialog'),epoch=++taRecoveryView;
+ const valid=()=>owner===taOwner()&&epoch===taRecoveryView&&dialog.open&&$('taWorkspaceTitle').textContent==='Drive Cleanup';
+ const protectedList=async()=>{const rows=await taRecoveryList(owner);if(!valid())throw Error('Workspace changed.');return rows.map(r=>r.driveId).filter(Boolean);};
+ const renderError=e=>{if(valid()){host.replaceChildren(element('p',e.message,'muted'),taWorkspaceButton('Back to Recycle Bin',()=>void taRecoveryOpen('trash')));}};
+ try{
+  if(typeof window.techScanDriveCleanup!=='function')throw Error('Refresh TechApp to enable Drive Cleanup.');
+  host.append(element('p','Checking the active database and Google Drive. No files are changed during the scan.','muted'));
+  const scan=await window.techScanDriveCleanup(await protectedList());if(!valid())return;
+  host.replaceChildren();const summary=element('div',undefined,'ta-w-card');
+  summary.append(element('strong',scan.candidates.length+' verified cleanup candidate(s)'),element('small',scan.scanned+' report storage objects scanned · '+scan.protected+' retained'));
+  summary.append(element('p','Only unused zero-byte uploads or byte-identical copies of a current report, at least 24 hours old, qualify. Active files, older Drive history, local recovery references and different file contents are retained. Other devices may still have local recovery records.','muted'));host.append(summary);
+  const actions=element('div',undefined,'row'),selected=new Map(),checks=[];
+  const remove=taWorkspaceButton('Move selected to Drive Trash',async()=>{
+   if(!valid()||busy||!selected.size||selected.size>25)return;
+   const batch=[...selected.values()];if(!await techConfirm({title:'Move '+batch.length+' unused files to Google Drive Trash?',message:'TechApp will recheck every file against the live database before removal. Files can be restored from Google Drive Trash. This does not permanently delete files.',accept:'Move to Drive Trash',tone:'danger'})||!valid()||busy)return;
+   remove.disabled=true;try{const protectedIds=await protectedList();const result=await window.techTrashDriveCleanup(batch,protectedIds);if(!valid())return;const ok=result.filter(r=>r.ok).length;const errors=result.filter(r=>!r.ok);host.replaceChildren(element('strong',ok+' moved to Google Drive Trash · '+errors.length+' not confirmed'));for(const e of errors)host.append(element('p',batch.find(x=>x.id===e.id)?.name+': '+e.error,'muted'));host.append(taWorkspaceButton('Scan again',()=>void taDriveCleanupOpen()),taWorkspaceButton('Back to Recycle Bin',()=>void taRecoveryOpen('trash')));}catch(e){renderError(e);}
+  },true);
+  const update=()=>{remove.disabled=!selected.size||selected.size>25;remove.textContent='Move '+selected.size+' selected to Drive Trash';};
+  actions.append(taWorkspaceButton('Select first 25',()=>{selected.clear();checks.forEach(({box,item},i)=>{box.checked=i<25;if(box.checked)selected.set(item.id,item);});update();}),taWorkspaceButton('Clear selection',()=>{selected.clear();checks.forEach(({box})=>box.checked=false);update();}),remove,taWorkspaceButton('Back',()=>void taRecoveryOpen('trash')));host.append(actions);update();
+  if(!scan.candidates.length){host.append(element('p','No verified candidates. Nothing was removed.','muted'));return;}
+  for(const item of scan.candidates){const card=element('label',undefined,'ta-w-card'),line=element('div',undefined,'row'),box=element('input');box.type='checkbox';box.setAttribute('aria-label','Select '+item.name);box.onchange=()=>{if(box.checked&&selected.size>=25){box.checked=false;return;}if(box.checked)selected.set(item.id,item);else selected.delete(item.id);update();};checks.push({box,item});line.append(box,element('strong',item.name));card.append(line,element('small',item.reason+' · '+(item.size/1024).toFixed(1)+' KB · '+new Date(item.createdTime).toLocaleString()));host.append(card);}
+ }catch(e){renderError(e);}
+}
+
 async function taRecoveryOpen(mode,report=null){
  const owner=taOwner();if(!owner)return;const oldExplorer=$('taWorkspaceDialog').open&&$('taWorkspaceTitle').textContent==='Recycle Bin'&&mode==='trash'?$('taWorkspaceBody').querySelector('.ta-trash-explorer'):null,initial=oldExplorer?{category:oldExplorer.dataset.category,query:$('taTrashSearch')?.value||''}:{};const view=++taRecoveryView,title=mode==='trash'?'Recycle Bin':mode==='uploads'?'Offline Uploads':'Version History',subtitle=mode==='trash'?'Local copies on this device · Retained for up to 30 days':mode==='uploads'?'Offline Word reports · Uploads resume while signed in and online':'Saved revisions';const host=taWorkspaceOpen(title,subtitle);host.append(element('p','Loading local recovery copies…'));
  try{await taRecoveryPrune(owner);const records=await taRecoveryList(owner);if(view!==taRecoveryView||owner!==taOwner()||!$('taWorkspaceDialog').open)return;host.replaceChildren();const kind=mode==='trash'?'trash':mode==='uploads'?'upload':'version',rows=records.filter(r=>r.kind===kind&&(kind!=='version'||r.refId===report?.handle?.id));
  if(mode==='version'){ $('taWorkspaceDialog').dataset.view='version';taVersionHistoryList(host,report,rows,owner,view);return;}
- const total=records.reduce((n,r)=>n+r.blob.size,0);if(mode==='trash'){$('taWorkspaceDialog').dataset.view='trash';$('taTrashMenu').hidden=false;const all=$('taTrashDeleteAll');all.disabled=!rows.length||taDeleteActive();all.onclick=()=>void taTrashDeleteAll(owner,view,rows);taTrashExplorer(host,rows,total,owner,view,initial);return;}host.append(element('p','Local recovery storage: '+(total/1048576).toFixed(2)+' MB of 100 MB. Copies are not synchronized between devices.','muted'));if(mode==='uploads')host.append(element('p','If an upload outcome is uncertain, it is not retried automatically. Download the copy and check the cloud library before submitting again.','muted'));if(!rows.length)host.append(element('p','No '+(kind==='trash'?'deleted reports':kind==='upload'?'offline uploads':'saved prior revisions')+' on this device.'));
+ const total=records.reduce((n,r)=>n+r.blob.size,0);if(mode==='trash'){$('taWorkspaceDialog').dataset.view='trash';$('taTrashMenu').hidden=false;const all=$('taTrashDeleteAll');all.disabled=!rows.length||taDeleteActive();all.onclick=()=>void taTrashDeleteAll(owner,view,rows);host.append(taWorkspaceButton('Drive Cleanup',()=>void taDriveCleanupOpen()));taTrashExplorer(host,rows,total,owner,view,initial);return;}host.append(element('p','Local recovery storage: '+(total/1048576).toFixed(2)+' MB of 100 MB. Copies are not synchronized between devices.','muted'));if(mode==='uploads')host.append(element('p','If an upload outcome is uncertain, it is not retried automatically. Download the copy and check the cloud library before submitting again.','muted'));if(!rows.length)host.append(element('p','No '+(kind==='trash'?'deleted reports':kind==='upload'?'offline uploads':'saved prior revisions')+' on this device.'));
  for(const record of rows)host.append(taRecoveryCard(record,mode,()=>void taRecoveryOpen(mode,report)));
  }catch(e){if(view===taRecoveryView&&$('taWorkspaceDialog').open){host.replaceChildren();host.append(element('p','Local recovery unavailable: '+e.message));}}
 }

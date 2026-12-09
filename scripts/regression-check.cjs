@@ -17,7 +17,7 @@ assert.equal(reference.baseline,baseline,'Baseline identity');
 // Pin the entire approved runtime, not just the changed lines.
 const cloud=read('public/cloud.js');
 const cloudBlob=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(cloud)+'\0').update(cloud).digest('hex');
-assert.equal(cloudBlob,'24ce7a39814e53ad7b495a43b70af4688d0ec9df','Cloud runtime changed since reviewed refresh update');
+assert.equal(cloudBlob,'e2781c4c7cb3c8609cb57752901d7de57f620132','Cloud runtime changed since reviewed refresh update');
 const originalStyles = reference.styles.map((style,i) => {
   let approved=style.replace('#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(3,','#taWorkspaceBody .ta-warranty-review-tabs{display:grid;grid-template-columns:repeat(2,');
   if(i===69){ // Approved v6.56 filename wrapping and full-width output rows.
@@ -145,3 +145,18 @@ const warrantyCase=vm.runInContext(`(()=>{
 assert.deepEqual(JSON.parse(JSON.stringify(warrantyCase)),{installation:['Installation'],disabled:null,planned:null,replacement:null,eligible:[['a',true],['c',false]],folders:[['T2 EXIT',['2026','2025']]]});
 console.log('PASS: Warranty recovery eligibility, Create Report mode, replacement triggers, duplicates and location/year folders');
 console.log('PASS: '+cases.length+' utility cases, '+number+' ordered CSS blocks, '+assets.length+' required offline assets, unchanged cloud runtime, bundle consistency and JavaScript syntax.');
+
+
+// Drive cleanup eligibility regression (no real Drive writes).
+{
+ const ctx=vm.createContext({blobTag:'render-primary-blob-v1',validPath:p=>typeof p==='string'&&p.length>0});
+ const source=read('src/cloud/transactions-and-trash.js');
+ vm.runInContext(source.slice(source.indexOf('function techCleanupCandidate('),source.indexOf('const techCleanupFields=')),ctx);
+ const result=vm.runInContext(`(()=>{
+  const hash='a'.repeat(64),path='MCIA/2026/12/WEEKLY-MONITORING/week.xlsx',now=Date.parse('2026-12-09T12:00:00Z'),cutoff=Date.parse('2026-12-04T00:00:00Z');
+  const f={id:'old',name:'week.xlsx',size:'10',sha256Checksum:hash,description:JSON.stringify({path,hash}),parents:['root'],ownedByMe:true,trashed:false,appProperties:{techapp:blobTag},createdTime:'2026-12-06T00:00:00Z',modifiedTime:'2026-12-06T00:00:00Z'};
+  const rows=[{kind:'file',path,name:f.name,hash,size:10,cloudId:'active'}],check=(file,protect=[])=>techCleanupCandidate(file,rows,new Set(protect),'root',cutoff,now)?.reason||null;
+  return [check(f),check({...f,id:'active'}),check(f,['old']),check({...f,sha256Checksum:'b'.repeat(64)}),check({...f,createdTime:'2026-12-04T00:00:00Z'}),check({...f,modifiedTime:'2026-12-09T00:00:00Z'}),check({...f,size:'0'}),check({...f,parents:['other']}),check({...f,ownedByMe:false})];
+ })()`,ctx);
+ assert.deepEqual(JSON.parse(JSON.stringify(result)),['Identical unused copy',null,null,null,null,null,'Empty upload',null,null]);
+}

@@ -300,6 +300,63 @@ window.techTrashArchivedDriveReport=record=>enqueue(async()=>{
  if(!file.trashed){const result=await json(query(DRIVE+'/files/'+encodeURIComponent(file.id),{fields:'id,trashed'}),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})},access);if(result.id!==file.id||result.trashed!==true)throw Error('Drive trash operation was not confirmed. Retry to verify.');}
  return true;
 });
+
+// Conservative Drive cleanup: never remove historical baseline objects, active IDs, or different report contents.
+function techCleanupCandidate(file,rows,protectedIds,rootId,cutoff,now=Date.now()){
+ if(!file||file.trashed!==false||file.ownedByMe!==true||!file.parents?.includes(rootId)||file.appProperties?.techapp!==blobTag||!/[.](docx?|xlsx|pdf)$/i.test(file.name||'')||protectedIds.has(file.id)||rows.some(r=>r.cloudId===file.id))return null;
+ const created=Date.parse(file.createdTime),modified=Date.parse(file.modifiedTime);
+ if(!Number.isFinite(created)||!Number.isFinite(modified)||created<=cutoff||modified>now-86400000||created>now-86400000)return null;
+ let meta;try{meta=JSON.parse(file.description);}catch{return null;}
+ if(!validPath(meta?.path)||meta.path.split('/').length!==5||meta.path.split('/').at(-1)!==file.name||!/^([a-f0-9]{64})$/.test(meta.hash||''))return null;
+ if(typeof file.size!=='string'||!/^\d+$/.test(file.size))return null;
+ const size=Number(file.size);if(!Number.isSafeInteger(size)||size<0)return null;
+ if(size===0)return {id:file.id,name:file.name,size,createdTime:file.createdTime,reason:'Empty upload',path:meta.path};
+ if(file.sha256Checksum!==meta.hash)return null;
+ const active=rows.find(r=>r.kind==='file'&&r.path===meta.path&&r.name===file.name&&r.hash===meta.hash&&r.size===size&&r.cloudId&&!r.cloudId.startsWith('db_'));
+ if(!active)return null;
+ return {id:file.id,name:file.name,size,createdTime:file.createdTime,reason:'Identical unused copy',path:meta.path,keepId:active.cloudId,hash:meta.hash};
+}
+const techCleanupFields='id,name,size,sha256Checksum,createdTime,modifiedTime,description,parents,ownedByMe,trashed,appProperties';
+async function techCleanupContext(){
+ assertCloud();const owner=account,access=token;await ensureFolder();const rootId=folder;
+ const check=()=>{if(owner!==account||access!==token||rootId!==folder||!connected())throw Error('Google account changed.');};
+ check();await checkLegacyDrive(true);await refreshHead(true,false);check();
+ if(!driveBase||!state)throw Error('Verified legacy baseline unavailable; cleanup paused.');
+ const manifests=await list("trashed=false and '"+rootId+"' in parents and appProperties has { key='techapp' and value='"+manifestTag+"' }",'id,createdTime,modifiedTime',access);
+ check();if(!manifests.some(f=>f.id===driveBase))throw Error('Original Drive history is not verified.');
+ const times=manifests.flatMap(f=>[Date.parse(f.createdTime),Date.parse(f.modifiedTime)]);if(!times.length||times.some(t=>!Number.isFinite(t)))throw Error('Legacy history dates unavailable.');
+ return {owner,access,rootId,check,cutoff:Math.max(...times)};
+}
+window.techScanDriveCleanup=protectedList=>enqueue(async()=>{
+ const ctx=await techCleanupContext(),protectedIds=new Set(Array.isArray(protectedList)?protectedList:[]);
+ const files=await list("trashed=false and 'me' in owners and '"+ctx.rootId+"' in parents and appProperties has { key='techapp' and value='"+blobTag+"' }",techCleanupFields,ctx.access);
+ ctx.check();await refreshHead(true,false);ctx.check();
+ const candidates=files.map(f=>techCleanupCandidate(f,state.rows,protectedIds,ctx.rootId,ctx.cutoff)).filter(Boolean);
+ return {candidates,scanned:files.length,protected:files.length-candidates.length};
+});
+window.techTrashDriveCleanup=(selected,protectedList)=>enqueue(async()=>{
+ if(!Array.isArray(selected)||!selected.length||selected.length>25)throw Error('Select 1 to 25 files per batch.');
+ const ctx=await techCleanupContext(),protectedIds=new Set(Array.isArray(protectedList)?protectedList:[]),results=[];
+ for(const item of selected){
+  ctx.check();try{
+   await refreshHead(true,false);ctx.check();
+   const f=await json(query(DRIVE+'/files/'+encodeURIComponent(item.id),{fields:techCleanupFields}),{},ctx.access);
+   const fresh=techCleanupCandidate(f,state.rows,protectedIds,ctx.rootId,ctx.cutoff);
+   if(!fresh||fresh.reason!==item.reason||fresh.path!==item.path||fresh.keepId!==item.keepId||fresh.hash!==item.hash||fresh.size!==item.size)throw Error('File no longer qualifies; retained.');
+   if(fresh.keepId){
+    const keep=await json(query(DRIVE+'/files/'+encodeURIComponent(fresh.keepId),{fields:techCleanupFields}),{},ctx.access);
+    if(keep.trashed!==false||keep.ownedByMe!==true||!keep.parents?.includes(ctx.rootId)||keep.sha256Checksum!==fresh.hash||Number(keep.size)!==fresh.size)throw Error('Active identical copy could not be verified; retained.');
+   }
+   await refreshHead(true,false);ctx.check();
+   const again=techCleanupCandidate(f,state.rows,protectedIds,ctx.rootId,ctx.cutoff);
+   if(!again||again.keepId!==fresh.keepId||again.hash!==fresh.hash)throw Error('Library changed; retained.');
+   const done=await json(query(DRIVE+'/files/'+encodeURIComponent(f.id),{fields:'id,trashed'}),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true})},ctx.access);
+   if(done.id!==f.id||done.trashed!==true)throw Error('Drive Trash operation not confirmed.');
+   results.push({id:f.id,ok:true});
+  }catch(e){results.push({id:item.id,ok:false,error:e.message});}
+ }
+ return results;
+});
 window.techCloudSnapshot=()=>{assertReadable();if(!state)throw Error('Cloud library not loaded');return {id:state.id,rows:state.rows};};
 window.techCloudMarkRendered=id=>{if(state?.id===id)shownHead=id;};
 // Supabase compare-and-swap protects every write; only new document contents go to Drive.
