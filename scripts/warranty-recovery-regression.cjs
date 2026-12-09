@@ -5,7 +5,7 @@ const start=source.indexOf('function taRecoveryWarrantyTechnical('),end=source.i
 assert(start>=0&&end>start);
 const ctx=vm.createContext({Blob,Date,TA_WARRANTY_FILE:'.fileorg-warranty.json',browserPath:(p,n)=>p+'/'+n,stem:n=>n.replace(/\.[^.]+$/,''),idbResult:r=>Promise.resolve(r),browserEntryId:()=> 'new-warranty-file',taWarrantyReadRecord:async r=>r?JSON.parse(await r.blob.text()):{rows:[],rejected:[]},taWarrantySourceMatches:(a,b)=>!!a&&!!b&&(a.fileId&&b.fileId?a.fileId===b.fileId:a.path===b.path)});
 vm.runInContext(source.slice(start,end),ctx);
-const site='SITE',folder=site+'/TECHNICAL-REPORT/2026/12',wp=site+'/.fileorg-warranty.json';
+const site='SITE',folder=site+'/2026/12/Technical Report',wp=site+'/.fileorg-warranty.json';
 function file(name,id){return {kind:'file',name,id,path:folder+'/'+name,parent:folder};}
 const word=file('INSTALL.docx','w'),pdf=file('INSTALL.pdf','p'),trouble=file('TROUBLE.docx','t'),unrelated=file('OTHER.docx','o');
 const row={id:'warranty-1',start:'2026-01-01',expiry:'2027-01-01',source:{fileId:'w',path:word.path,name:word.name}};
