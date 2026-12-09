@@ -1162,6 +1162,28 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(pendingRowNotice,{initial:['Pending (2)',['new-a','new-b']],resolvedDots:[],retained:['Pending (2)',['new-a','new-b']],afterOne:['Pending (1)',['new-b']],afterBoth:['Pending',[]],other:['f:new-a'],weekly:['p:new-b'],cleared:true});
         console.log('PASS: '+name+' individual pending row dots and unread count acknowledgment.');
+        const resolvedNotice=await page.evaluate(()=>{
+          const old={taFolderNoticeAccount,taFolderNoticeLoad,taFolderNoticePersist},dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody'),select=$('taWorkspaceSite'),oldSite=select.value,option=new Option('Notice test site','NOTICE-TEST');
+          const site=option.value,make=(id,mode='DAMAGED')=>({verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode,date:'2026-12-09',issue:id,location:'T2',equipmentCategory:'GP60',r:{name:id+'.docx',handle:{id},modified:1}});
+          const fresh=make('new-resolved'),oldReport=make('old-resolved'),installation=make('install','INSTALLATION'),key=taFolderNoticeKey(site,'resolved'),pendingKey=taFolderNoticeKey(site,'pending');
+          const entry=(notifyPending,resolved=null)=>({site,type:'TECHNICAL-REPORT',modified:1,pending:false,resolved,notifyPending});
+          const state={unread:{},files:{'f:new-resolved':entry(true),'f:old-resolved':entry(false),'f:install':entry(true)}};
+          try{
+            select.append(option);select.value=site;taFolderNoticeAccount=()=> 'test-owner';taFolderNoticeLoad=()=>state;taFolderNoticePersist=()=>{};
+            taFolderNoticeReadPending(site,[fresh,oldReport,installation]);
+            const shortcut=$('taWorkspace').querySelector('[data-workspace="pending"]'),before=shortcut.classList.contains('ta-folder-unread');
+            taWorkspaceOpen('Pending Issues',site);taRenderPendingSplit(host,[],site,[],'test-owner',()=>dlg.open,null,taResolvedIssueItems([fresh,oldReport,installation]));
+            const tab=k=>host.querySelector('[data-pending-status="'+k+'"]');const initial=[tab('pending').textContent,tab('resolved').textContent,[...(state.unread[key]||[])]];
+            tab('resolved').click();const marked=[...host.querySelectorAll('.ta-p7-item[data-new-content]')].map(n=>n.querySelector('strong').textContent);
+            host.querySelector('.ta-p7-item[data-new-content]').click();if(matchMedia('(max-width:700px)').matches)$('taWorkspaceClose').click();
+            const cleared=[tab('resolved').textContent,shortcut.classList.contains('ta-folder-unread'),!!state.unread[key],!!state.unread[pendingKey]];
+            taFolderNoticeReadPending(site,[fresh,oldReport,installation]);const noRepeat=!state.unread[key];
+            return {before,initial,marked,cleared,noRepeat};
+          }finally{if(dlg.open)dlg.close();option.remove();select.value=oldSite;({taFolderNoticeAccount,taFolderNoticeLoad,taFolderNoticePersist}=old);taFolderNoticePaint();}
+        });
+        assert.deepEqual(resolvedNotice,{before:true,initial:['Pending','Resolved (1)',['f:new-resolved']],marked:['new-resolved'],cleared:['Resolved',false,false,false],noRepeat:true});
+        console.log('PASS: '+name+' new resolved count, row dot, workspace indicator and acknowledgment; installations and baseline records excluded.');
+
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2','GP60');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Resolved',remarks:'Follow up',linked:false});
         const pendingAI=await page.evaluate(()=>{const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');const popup=element('dialog',undefined,'ta-pending-troubleshoot-popup'),trigger=element('button','Generate AI');trigger.type='button';let picked='';const panel=taPendingAiChoices(trigger,[{label:'Gemini AI',run:()=>picked='gemini'},{label:'Groq AI',run:()=>picked='groq'}],()=>true);popup.append(trigger,panel);parent.append(popup);popup.showModal();try{const initial=panel.hidden;trigger.click();const providers=[...panel.querySelectorAll('button')].map(b=>b.textContent),inside=panel.closest('dialog')===popup,visible=!panel.hidden&&getComputedStyle(panel).display!=='none';panel.querySelectorAll('button')[1].click();return {initial,providers,inside,visible,picked,closed:panel.hidden,expanded:trigger.getAttribute('aria-expanded')};}finally{popup.close();popup.remove();parent.close();}});assert.deepEqual(pendingAI,{initial:true,providers:['Gemini AI','Groq AI'],inside:true,visible:true,picked:'groq',closed:true,expanded:'false'});
         if(name!=='Desktop'){
