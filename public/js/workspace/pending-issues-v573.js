@@ -148,7 +148,7 @@ function taRenderPendingSplit(host,pending,site,unreadable,owner,valid,warrantie
  const overview=element('section',undefined,'ta-p7-overview');
  const title=$('taWorkspaceTitle'),overviewButton=element('button','Overview','ta-wc-overview-button');
  overviewButton.type='button';overviewButton.setAttribute('aria-label','Pending issues overview');
- title.replaceChildren(element('span','Pending'),overviewButton);title.style.columnGap='10px';$('taWorkspaceSubtitle').textContent='';
+ title.replaceChildren(overviewButton);title.style.columnGap='10px';$('taWorkspaceSubtitle').textContent='';
  const stats=element('div',undefined,'ta-p7-stats');
  for(const [label,value,kind] of [['Pending issues',pending.length,'pending'],['Affected locations',new Set(pending.map(x=>String(x.location||'').trim()).filter(Boolean)).size,'locations'],['Unreadable reports',skipped,'unread']]){
  const card=element(kind==='unread'?'button':'div',undefined,'ta-p7-stat '+kind);card.append(element('small',label),element('strong',String(value)));if(kind==='unread'){card.type='button';card.setAttribute('aria-label','Trace '+skipped+' unreadable reports');card.onclick=()=>{overviewPopup.close();taOpenUnreadReports(unreadable,site,owner,valid);};}stats.append(card);}
