@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.60');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.61');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1263,14 +1263,14 @@ const server=http.createServer((req,res)=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management');host.append(management);
           const card=element('article',undefined,'ta-warranty-card'),row={id:'compact-test',equipment:'GP60',location:'T2 EMPLOYEE EXIT'};card.dataset.state='active';card.dataset.wcSearch='gp60 t2 employee exit';
           const mark=element('span',undefined,'ta-warranty-status');mark.append(element('i'),element('span','Active'));const menu=element('button','⋮','ta-warranty-standard-menu'),more=element('button','Equipment details','ta-wc-card-more');let detailClicks=0,menuClicks=0,expanded=false;more.onclick=()=>detailClicks++;menu.onclick=()=>menuClicks++;
-          const {toggle,wrapper}=taWarrantyCompactCard(card,row,mark,menu,element('span','No linked incident'),'Not claimed',false,v=>expanded=v);management.append(card);
-          const collapsed=wrapper.getBoundingClientRect().height===0&&wrapper.inert,compactHeight=card.getBoundingClientRect().height,header=card.querySelector('.ta-wc-card-compact'),fits=header.scrollWidth<=header.clientWidth+1&&mark.getBoundingClientRect().left>=card.querySelector('.ta-wc-card-identity').getBoundingClientRect().right-1;
+          const {toggle,wrapper}=taWarrantyCompactCard(card,{...row,claimStatus:'Claim Submitted'},mark,menu,element('span','No linked incident'),more,false,v=>expanded=v);management.append(card);
+          const claimHidden=!/claim submitted|warranty claim/i.test(card.textContent),collapsed=wrapper.getBoundingClientRect().height===0&&wrapper.inert,compactHeight=card.getBoundingClientRect().height,header=card.querySelector('.ta-wc-card-compact'),fits=header.scrollWidth<=header.clientWidth+1&&mark.getBoundingClientRect().left>=card.querySelector('.ta-wc-card-identity').getBoundingClientRect().right-1;
           const icons=['GP60','MINI PC','UPS','PRINTERHEAD','BARRIER ARM','IR SENSOR','OTHER'].map(x=>taWarrantyEquipmentIcon(x).dataset.kind);
           toggle.click();await new Promise(r=>setTimeout(r,430));const opened=expanded&&!wrapper.inert&&wrapper.getBoundingClientRect().height>0&&card.getBoundingClientRect().height>compactHeight;more.click();menu.click();
           toggle.click();await new Promise(r=>setTimeout(r,430));const closed=!expanded&&wrapper.inert&&wrapper.getBoundingClientRect().height===0;dlg.close();
-          return {collapsed,fits,icons,opened,closed,detailClicks,menuClicks};
+          return {claimHidden,collapsed,fits,icons,opened,closed,detailClicks,menuClicks};
         });
-        assert.deepEqual(compactWarranty,{collapsed:true,fits:true,icons:['reader','computer','power','printer','barrier','sensor','equipment'],opened:true,closed:true,detailClicks:1,menuClicks:1});
+        assert.deepEqual(compactWarranty,{claimHidden:true,collapsed:true,fits:true,icons:['reader','computer','power','printer','barrier','sensor','equipment'],opened:true,closed:true,detailClicks:1,menuClicks:1});
         console.log('PASS: '+name+' compact warranty cards, category icons, mobile fit, expandable details and existing action controls.');
         const warrantyTabs=await page.evaluate(()=>{const today='2026-12-08',rows=[{id:'old',expiry:'2026-12-07',start:'2025-12-07'},{id:'today',expiry:today,start:'2025-12-08'},{id:'soon',expiry:'2026-12-20',start:'2025-12-20'},{id:'active',expiry:'2027-12-08',start:today}];const ids=(tab,filter='all',date=today)=>taWarrantyTabRows(rows,tab,date,filter).map(x=>x.id);return {accepted:ids('accepted'),expired:ids('expired'),soon:ids('accepted','soon'),active:ids('accepted','active'),tomorrow:ids('expired','all','2026-12-09'),unchanged:rows.length};});assert.deepEqual(warrantyTabs,{accepted:['today','soon','active'],expired:['old'],soon:['today','soon'],active:['active'],tomorrow:['old','today'],unchanged:4});
         const warrantyCondition=await page.evaluate(()=>{
