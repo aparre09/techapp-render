@@ -1047,7 +1047,7 @@ const server=http.createServer((req,res)=>{
         const pendingLayout=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
           const rows=[{issue:'UPS defective',location:'T2 EXIT',date:'2026-12-06',recommendation:'Replace UPS',status:'Pending',r:{name:'test-a.docx'}},{issue:'GP60 fault',location:'T1 ENTRY',date:'2026-11-16',recommendation:'Replace GP60',status:'Pending',r:{name:'test-b.docx'}}];
-          taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,rows,'MCIA',Array.from({length:3},(_,i)=>({r:{name:'unreadable-'+i+'.pdf'},reason:'No DOCX copy available'})),'test',()=>false);
+          taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,rows,'MCIA',Array.from({length:3},(_,i)=>({r:{name:'unreadable-'+i+'.pdf'},reason:'No DOCX copy available'})),'test',()=>dlg.open);
           if(host.querySelector('.ta-age-panel,.ta-age-grid'))throw new Error('Pending Issue Aging panel must not be displayed');
           if(!host.textContent.includes('Age since service'))throw new Error('Individual issue age must remain available');
           const list=()=>[...host.querySelectorAll('.ta-p7-item')],visible=el=>getComputedStyle(el).display!=='none';
