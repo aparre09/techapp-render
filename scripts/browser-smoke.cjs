@@ -1179,14 +1179,14 @@ const server=http.createServer((req,res)=>{
           taRenderAnalytics(host,[],'MCIA',[]);
           if(host.querySelector('.ta-analytics-note'))throw new Error('Analytics explanatory note must not be displayed');
           const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),year=$('taAnalyticsYear'),month=$('taAnalyticsMonth'),toggle=title.querySelector('button.ta-wc-overview-button'),wrap=()=>host.querySelector('#taAnalyticsOverview');
-          const initial=!wrap().open&&wrap().getBoundingClientRect().height===0&&toggle.getAttribute('aria-expanded')==='false',graph=host.querySelector('.ta-analytics-bars'),graphVisible=!!graph&&graph.getBoundingClientRect().width>0;
+          const initial=!wrap().open&&wrap().getBoundingClientRect().height===0&&toggle.getAttribute('aria-expanded')==='false',graphVisible=[...host.querySelectorAll('.ta-analytics-bars,.ta-analytics-compact-issues')].some(graph=>graph.getBoundingClientRect().width>0);
           month.value='01';month.dispatchEvent(new Event('change'));toggle.click();await new Promise(r=>setTimeout(r,430));
           const opened=wrap().open&&wrap().getBoundingClientRect().height>0&&toggle.getAttribute('aria-expanded')==='true',arrowRemoved=!toggle.querySelector('svg');
           const summary=host.querySelector('.ta-analytics-total'),grid=summary.querySelector('.ta-analytics-breakdown'),cells=[...grid.children],widths=cells.map(c=>c.getBoundingClientRect().width),labels=cells.map(c=>c.querySelector('small'));
           const fullWidth=grid.getBoundingClientRect().width>=summary.clientWidth-34&&Math.max(...widths)-Math.min(...widths)<2&&Math.min(...widths)>60,readable=labels.every(l=>getComputedStyle(l).wordBreak==='normal'&&getComputedStyle(l).overflowWrap==='normal'&&l.scrollWidth<=l.clientWidth+1);
           month.value='02';month.dispatchEvent(new Event('change'));const retained=toggle.getAttribute('aria-expanded')==='true'&&wrap().open;
           wrap().querySelector('[aria-label="Close overview"]').click();await new Promise(r=>setTimeout(r,430));const closed=!wrap().open&&wrap().getBoundingClientRect().height===0&&toggle.getAttribute('aria-expanded')==='false';
-          const result={title:title.textContent,subtitle:subtitle.textContent,year:year.value,month:month.value,menu:!$('taAnalyticsMenu').hidden,initial,graphVisible,opened,arrowRemoved,fullWidth,readable,retained,closed,graphStillVisible:host.querySelector('.ta-analytics-bars').getBoundingClientRect().width>0};
+          const result={title:title.textContent,subtitle:subtitle.textContent,year:year.value,month:month.value,menu:!$('taAnalyticsMenu').hidden,initial,graphVisible,opened,arrowRemoved,fullWidth,readable,retained,closed,graphStillVisible:[...host.querySelectorAll('.ta-analytics-bars,.ta-analytics-compact-issues')].some(graph=>graph.getBoundingClientRect().width>0)};
           dlg.close();return result;
         });
         assert.deepEqual(analyticsHeader,{title:'Overview',subtitle:'',year:'All',month:'02',menu:true,initial:true,graphVisible:true,opened:true,arrowRemoved:true,fullWidth:true,readable:true,retained:true,closed:true,graphStillVisible:true});
@@ -1309,6 +1309,19 @@ const server=http.createServer((req,res)=>{
           get().querySelectorAll('.ta-analytics-slide-dot')[2].click();const dot=idx();get().querySelector('[aria-label="Previous analytics slide"]').click();const previous=idx();
           const vp=get().querySelector('.ta-analytics-slide-viewport'),start=new Event('touchstart',{bubbles:true}),end=new Event('touchend',{bubbles:true});Object.defineProperty(start,'touches',{value:[{clientX:220,clientY:100}]});Object.defineProperty(end,'changedTouches',{value:[{clientX:70,clientY:103}]});vp.dispatchEvent(start);vp.dispatchEvent(end);const swipe=idx(),one=exclusive();dlg.close();return {initial,next,retained,dot,previous,swipe,one};
         });assert.deepEqual(slideNavigation,{initial:0,next:1,retained:1,dot:2,previous:1,swipe:2,one:true});
+        const compactAnalytics=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');dlg.dataset.view='analytics';
+          taRenderAnalytics(host,[],'MCIA',[]);
+          const shell=host.querySelector('.ta-analytics-slideshow'),panel=shell.querySelector('.ta-analytics-slide'),equipment=[['BARRIER ARM',7],['IR SENSOR',6],['GP60',4],['PRINTERHEAD',4],['THERMAL PAPER',4],['KEYBOARD',3],['POWER SUPPLY (12V, 24V)',1]],chart=taAnalyticsCompactIssues(equipment);
+          panel.querySelector('.ta-analytics-compact-issues').replaceWith(chart);const leaders=taAnalyticsCompactLeaders(equipment);shell.before(leaders);
+          const count=()=>[...chart.querySelectorAll('.ta-analytics-ranked-row')].filter(r=>!r.hidden).length,more=chart.querySelector('.ta-analytics-ranked-more'),initial=count();more.click();const expanded=count();more.click();const collapsed=count();
+          const tabs=[...shell.querySelectorAll('.ta-analytics-tab-label')].map(x=>x.textContent),mobile=matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)').matches;
+          const visibility=(getComputedStyle(chart).display!=='none')===mobile&&(getComputedStyle(panel.querySelector('.ta-analytics-bars')).display!=='none')===!mobile&&(getComputedStyle(leaders).display!=='none')===mobile&&[...shell.querySelectorAll('.ta-analytics-tab-label')].every(x=>(getComputedStyle(x).display!=='none')===mobile);
+          const leadersCorrect=leaders.querySelectorAll('strong')[0].textContent==='BARRIER ARM'&&leaders.querySelectorAll('strong')[1].textContent==='IR SENSOR';
+          const short=taAnalyticsCompactIssues(equipment.slice(0,5)),shortNoToggle=!short.querySelector('.ta-analytics-ranked-more');
+          const fit=!mobile||chart.scrollWidth<=chart.clientWidth+1;dlg.close();return {initial,expanded,collapsed,tabs,visibility,leadersCorrect,shortNoToggle,fit};
+        });assert.deepEqual(compactAnalytics,{initial:5,expanded:7,collapsed:5,tabs:['Top issues','Monthly','Recurring'],visibility:true,leadersCorrect:true,shortNoToggle:true,fit:true});
+        console.log('PASS: '+name+' compact analytics rankings, expansion, real-data leaders, responsive visibility and tab labels.');
         const warrantyListLimit=await page.evaluate(()=>[0,1,7,8,9,15].map(n=>{const entries=Array.from({length:n},(_,i)=>i),a=taWarrantyListWindow(entries,false),b=taWarrantyListWindow(entries,true);return [n,a.visible.length,a.canExpand,b.visible.length];}));assert.deepEqual(warrantyListLimit,[[0,0,false,0],[1,1,false,1],[7,7,false,7],[8,8,false,8],[9,8,true,9],[15,8,true,15]]);
         const warrantyHistoryPopup=await page.evaluate(async()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management'),card=element('article',undefined,'ta-warranty-card'),row={id:'history-popup-fixture',equipment:'GP60',location:'T2 EXIT'};host.append(management);management.append(card);
