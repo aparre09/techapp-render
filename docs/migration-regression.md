@@ -9,7 +9,7 @@
 - Synchronization: create a disposable Daily report on phone, verify on desktop; edit and delete it, verify both devices; preserve all existing reports.
 - Create Daily, Technical (Installation and Troubleshoot), PMS and Weekly Monitoring reports. Check naming, required fields, preset matching, confirmation, empty report and saved state.
 - Open, edit and export DOCX/PDF/XLSX; verify signature, photos, remarks/recommendation bullets, dates, preview zoom and document content.
-- Workspace: verify Warranty candidate triggers, Pending Issues, Analytics, Parking Checklist and Recycle Bin. Use disposable items only for mutations.
+- Workspace: verify Warranty candidate triggers, Pending Issues, Analytics, Checklist and Recycle Bin. Use disposable items only for mutations.
 - Offline: prepare while signed in; disconnect, reopen and verify account-bound cached library, reconnect and verify synchronization. Do not make unverified writes to production records.
 - Android APK: back navigation, layout, sharing, version refresh and offline restoration. An emulated browser is not a substitute for APK testing.
 
