@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('public/js/workspace/pending-issues-v573.js','utf8');new vm.Script(source);
+const data=source.slice(source.indexOf('function taPendingTroubleshootData('),source.indexOf('function taPendingAiChoices('));
+const ctx=vm.createContext({profileFor:()=>({company:'Example'})});vm.runInContext(data,ctx);
+const q=ctx.taPendingTroubleshootData('SITE',{subject:{value:' test '},status:{value:'Pending'},equipmentCategory:{value:'WRONG'},location:{value:'WRONG'}},'Entrance 1','GP60');
+assert.equal(q.status,'Resolved');assert.equal(q.equipmentCategory,'GP60');assert.equal(q.location,'Entrance 1');assert.equal(q.mode,'DAMAGED');
+const run=source.slice(source.indexOf('async function run(commit)'),source.indexOf('preview.onclick=()=>void run(false)'));
+assert(run.includes('const prepared=await taPreparePendingResolution(source'));assert(run.indexOf('archive=await taCommitPendingResolution(store,source,prepared)')<run.indexOf('store.add({path:browserPath(folder,name)'));assert(run.indexOf("},'fast-report');")<run.indexOf('saved=true;await taArchiveFinish(archive)'));
+const helper=source.slice(source.indexOf('async function taCommitPendingResolution('),source.indexOf('function taPendingStatusSelect('));
+const calls=[];const original={id:'one',parent:'p',name:'old.docx'},pair={id:'pdf',parent:'p',name:'old.pdf'};
+const c=vm.createContext({idbResult:x=>Promise.resolve(x),editorSameRecord:(a,b)=>a?.id===b?.id,editorPairIn:()=>pair,taArchiveStage:async()=>{calls.push('archive');return ['old'];},editorWriteMoved:async(s,r)=>calls.push(r.id)});vm.runInContext(helper,c);
+(async()=>{const store={getMeta:()=>original,index:()=>({getAll:()=>[]})},prepared={before:{word:original,pair},f:'doc',pdf:'pdf'};assert.deepEqual(await c.taCommitPendingResolution(store,{path:'p/old.docx'},prepared),['old']);assert.deepEqual(calls,['archive','one','pdf']);calls.length=0;await assert.rejects(c.taCommitPendingResolution({...store,getMeta:()=>({id:'changed'})},{path:'p/old.docx'},prepared),/changed/);assert.equal(calls.length,0);console.log('PASS: fixed status, equipment and location; original report revision guard, archival and paired update');})().catch(e=>{console.error(e);process.exitCode=1});
