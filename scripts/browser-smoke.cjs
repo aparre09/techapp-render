@@ -1129,9 +1129,9 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(resolvedHistory,{initial:1,labels:['Pending','Resolved'],titles:['Reader repaired','Daily fault repaired'],statuses:['Resolved','Resolved'],locations:['','T1 ENTRY','T2 EXIT'],footer:'Showing 2 of 2 resolved issues.',actions:[],steps:['done','done'],pendingColors:['rgb(150, 98, 13)','rgb(255, 255, 255)','rgb(21, 128, 61)'],resolvedColors:['rgb(21, 128, 61)','rgb(255, 255, 255)','rgb(150, 98, 13)'],hasOpenAge:false,headerActions:['View Word','Locate Word'],filtered:1,back:['Pending fault']});
         console.log('PASS: '+name+' resolved issue history, preview and locate only, status filtering, completed progress, and return to pending.');
         const pendingNotice=await page.evaluate(()=>{
-          const b=element('button','Pending'),m=element('span',undefined,'ta-pending-new-notice');m.append(element('span'),element('span'));b.append(m);
+          const b=element('button','Pending'),m=element('span',undefined,'ta-pending-new-notice');b.append(m);
           taPendingNoticePaint(b,0);const initial=m.style.display==='none'&&b.textContent==='Pending';
-          taPendingNoticePaint(b,2);const added=m.style.display==='inline-flex'&&m.lastElementChild.textContent==='2'&&b.getAttribute('aria-label')==='Pending — 2 new issues';
+          taPendingNoticePaint(b,2);const added=m.style.display==='inline'&&m.textContent===' (2)'&&b.textContent==='Pending (2)'&&!m.children.length&&b.getAttribute('aria-label')==='Pending — 2 new issues';
           taPendingNoticePaint(b,0);return {initial,added,cleared:m.style.display==='none'&&b.textContent==='Pending'};
         });assert.deepEqual(pendingNotice,{initial:true,added:true,cleared:true});
 
@@ -1144,7 +1144,7 @@ const server=http.createServer((req,res)=>{
             taFolderNoticeAccount=()=> 'test-owner';taFolderNoticeLoad=()=>state;taFolderNoticePersist=()=>{};
             taFolderNoticeReadPending('MCIA',[a,b,existing,resolved]);
             taWorkspaceOpen('Pending Issues','MCIA');taRenderPendingSplit(host,[a,b,existing],'MCIA',[],'test-owner',()=>dlg.open,null,[resolved]);
-            const tab=k=>host.querySelector('[data-pending-status="'+k+'"]'),dots=()=>[...host.querySelectorAll('.ta-p7-item[data-new-content]')].map(n=>n.querySelector('strong').textContent),count=()=>tab('pending').querySelector('.ta-pending-new-notice span:last-child').textContent;
+            const tab=k=>host.querySelector('[data-pending-status="'+k+'"]'),dots=()=>[...host.querySelectorAll('.ta-p7-item[data-new-content]')].map(n=>n.querySelector('strong').textContent),count=()=>tab('pending').textContent;
             const initial=[count(),dots()];tab('resolved').click();const resolvedDots=dots();tab('pending').click();const retained=[count(),dots()];
             const pick=id=>[...host.querySelectorAll('.ta-p7-item')].find(n=>n.querySelector('strong').textContent===id).click();
             pick('new-a');if(matchMedia('(max-width:700px)').matches)$('taWorkspaceClose').click();const afterOne=[count(),dots()];
@@ -1152,7 +1152,7 @@ const server=http.createServer((req,res)=>{
             return {initial,resolvedDots,retained,afterOne,afterBoth,other:state.unread[other],weekly:state.unread[weekly],cleared:!state.unread[key]};
           }finally{if(dlg.open)dlg.close();({taFolderNoticeAccount,taFolderNoticeLoad,taFolderNoticePersist}=old);}
         });
-        assert.deepEqual(pendingRowNotice,{initial:['2',['new-a','new-b']],resolvedDots:[],retained:['2',['new-a','new-b']],afterOne:['1',['new-b']],afterBoth:['',[]],other:['f:new-a'],weekly:['p:new-b'],cleared:true});
+        assert.deepEqual(pendingRowNotice,{initial:['Pending (2)',['new-a','new-b']],resolvedDots:[],retained:['Pending (2)',['new-a','new-b']],afterOne:['Pending (1)',['new-b']],afterBoth:['Pending',[]],other:['f:new-a'],weekly:['p:new-b'],cleared:true});
         console.log('PASS: '+name+' individual pending row dots and unread count acknowledgment.');
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2','GP60');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Resolved',remarks:'Follow up',linked:false});
         const pendingAI=await page.evaluate(()=>{const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');const popup=element('dialog',undefined,'ta-pending-troubleshoot-popup'),trigger=element('button','Generate AI');trigger.type='button';let picked='';const panel=taPendingAiChoices(trigger,[{label:'Gemini AI',run:()=>picked='gemini'},{label:'Groq AI',run:()=>picked='groq'}],()=>true);popup.append(trigger,panel);parent.append(popup);popup.showModal();try{const initial=panel.hidden;trigger.click();const providers=[...panel.querySelectorAll('button')].map(b=>b.textContent),inside=panel.closest('dialog')===popup,visible=!panel.hidden&&getComputedStyle(panel).display!=='none';panel.querySelectorAll('button')[1].click();return {initial,providers,inside,visible,picked,closed:panel.hidden,expanded:trigger.getAttribute('aria-expanded')};}finally{popup.close();popup.remove();parent.close();}});assert.deepEqual(pendingAI,{initial:true,providers:['Gemini AI','Groq AI'],inside:true,visible:true,picked:'groq',closed:true,expanded:'false'});
