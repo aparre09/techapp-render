@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.70');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.72');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1318,6 +1318,22 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(compactWarranty,{remainingVisible:true,claimHidden:true,collapsed:true,fits:true,icons:['reader','computer','power','printer','barrier','sensor','equipment'],opened:true,closed:true,detailClicks:1,menuClicks:1});
         console.log('PASS: '+name+' compact warranty cards, category icons, mobile fit, expandable details and existing action controls.');
+        const warrantyStatusFit=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';
+          const management=element('section',undefined,'ta-wc-management');host.append(management);
+          const results=[];
+          for(const width of [245,280,310,360]){
+            management.style.width=width+'px';management.style.maxWidth='100%';
+            const card=element('article',undefined,'ta-warranty-card');management.append(card);
+            const mark=element('span',undefined,'ta-warranty-status');mark.dataset.status='troubleshooting';mark.append(element('i'),element('span','Under Troubleshooting'));
+            const menu=element('button','⋮','ta-warranty-standard-menu');
+            const {toggle}=taWarrantyCompactCard(card,{id:'fit-'+width,equipment:'GP60',location:'T2 EMPLOYEE EXIT',expiry:'2027-12-31'},mark,menu,element('span','Under troubleshooting'),element('button','Equipment details','ta-wc-card-more'),false,()=>{});
+            const header=card.querySelector('.ta-wc-card-compact'),identity=card.querySelector('.ta-wc-card-identity'),label=mark.lastElementChild;
+            const m=mark.getBoundingClientRect(),l=label.getBoundingClientRect(),t=toggle.getBoundingClientRect(),i=identity.getBoundingClientRect(),c=header.getBoundingClientRect();
+            results.push(header.scrollWidth<=header.clientWidth+1&&label.scrollWidth<=label.clientWidth+1&&l.right<=t.left+1&&m.right<=c.right+1&&(!matchMedia('(max-width:760px)').matches||m.top>=i.bottom-1));
+            card.remove();
+          }dlg.close();return results;
+        });assert.deepEqual(warrantyStatusFit,[true,true,true,true]);
         const warrantyTabs=await page.evaluate(()=>{const today='2026-12-08',rows=[{id:'old',expiry:'2026-12-07',start:'2025-12-07'},{id:'today',expiry:today,start:'2025-12-08'},{id:'soon',expiry:'2026-12-20',start:'2025-12-20'},{id:'active',expiry:'2027-12-08',start:today}];const ids=(tab,filter='all',date=today)=>taWarrantyTabRows(rows,tab,date,filter).map(x=>x.id);return {accepted:ids('accepted'),expired:ids('expired'),soon:ids('accepted','soon'),active:ids('accepted','active'),tomorrow:ids('expired','all','2026-12-09'),unchanged:rows.length};});assert.deepEqual(warrantyTabs,{accepted:['today','soon','active'],expired:['old'],soon:['today','soon'],active:['active'],tomorrow:['old','today'],unchanged:4});
         const warrantyCondition=await page.evaluate(()=>{
           const w={id:'one',equipment:'GP60',location:'T2 Entry',start:'2026-01-01',expiry:'2027-01-01',source:{fileId:'installation'}};
