@@ -1054,7 +1054,7 @@ const server=http.createServer((req,res)=>{
           const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
           const cards=[...host.querySelectorAll('.ta-p7-stat')],labels=cards.map(c=>c.querySelector('small')),values=cards.map(c=>c.querySelector('strong')),spread=els=>Math.max(...els.map(e=>e.getBoundingClientRect().top))-Math.min(...els.map(e=>e.getBoundingClientRect().top));const aligned=spread(labels)<1&&spread(values)<1&&new Set(labels.map(e=>getComputedStyle(e).fontWeight)).size===1;
           list()[1].click();
-          const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=host.querySelector('.ta-p7-recommendation p').textContent,afterDetail=visible(host.querySelector('.ta-p7-detail'));
+          const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=!!host.querySelector('.ta-p7-recommendation'),afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const footer=host.querySelector('.ta-p7-commands'),statusEdit=host.querySelector('.ta-p7-status-edit');
           const menuLayout={menuRemoved:!$('taPendingHeaderMenu'),statusEditRemoved:!statusEdit,viewLabel:footer.querySelector('.ta-p7-report-button').textContent,containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
           if(mobile)$('taWorkspaceClose').click();
@@ -1088,7 +1088,7 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' standalone pending troubleshoot report naming and data.');
         assert.equal(pendingLayout.initial,2);assert.deepEqual(pendingLayout.stats,['2','2','3']);assert.equal(pendingLayout.aligned,true);
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
-        assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,'Replace GP60');assert.equal(pendingLayout.backVisible,true);
+        assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,false);assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
         assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
         const trace=await page.evaluate(()=>{
