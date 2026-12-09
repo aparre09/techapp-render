@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id), reportTypes={'DAILY-REPORT':'Daily Report','PMS':'PMS','TECHNICAL-REPORT':'Technical Report','WEEKLY-MONITORING':'Weekly Monitoring'};
 let root=null, queue=[], library=[], sites=[], busy=false, aiState='unavailable', aiSession=null, pickerSite='', uploadTarget='', categoryFilter='Word', reportFilter='';
 var taUploadStep=1,taUploadCurrent=null;
-let folderYear='',folderMonth='',folderLocation='',folderEquipment=null;
+let folderYear='',folderMonth='',folderLocation='',folderEquipment=null,folderStatus='',folderStatusTarget='';
 let taVirtualEquipment=null;
 
 const cloudUi={active:false,rows:[],deletePath:'',message:''};
