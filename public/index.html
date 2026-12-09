@@ -687,23 +687,16 @@ html.ta-mobile-installed .layout>.sidebar>#techAccountMenu>.ta-menu-panel{paddin
 @media(max-height:650px),(max-width:700px){#taWorkspaceDialog[data-view=pending] #taWorkspaceBody:has(.ta-p7-mobile-detail){overflow-y:auto}#taWorkspaceDialog[data-view=pending] .ta-p7-mobile-detail{overflow:visible;flex:none}}
 </style>
 <style id="ta-warranty-status-fit-v772">
-/* Keep every status inside its grid cell; long labels get a dedicated mobile line. */
+/* All warranty statuses share one right-hand column, including Pending. */
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-warranty-status{min-width:0;max-width:100%;gap:5px}
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-warranty-status>span{min-width:0;white-space:normal;overflow-wrap:anywhere}
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-remaining-label{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:760px){
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact{grid-template-columns:32px minmax(0,1fr) minmax(0,auto) 28px 32px;gap:5px}
+#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact{grid-template-columns:32px minmax(0,1fr) 68px 28px 32px;gap:5px}
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-warranty-status{max-width:76px}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting]){grid-template-columns:32px minmax(0,1fr) 28px 32px;column-gap:5px;row-gap:3px}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting])>.ta-wc-equipment-icon{grid-column:1;grid-row:1/3}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting])>.ta-wc-card-identity{grid-column:2;grid-row:1}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-warranty-status[data-status=troubleshooting]{grid-column:2;grid-row:2;max-width:none;align-self:start}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting])>.ta-wc-card-toggle{grid-column:3;grid-row:1/3}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting])>.ta-warranty-standard-menu{grid-column:4;grid-row:1/3}
 }
 @media(max-width:340px){
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact{grid-template-columns:28px minmax(0,1fr) minmax(0,auto) 26px 28px;gap:4px}
-#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact:has(>.ta-warranty-status[data-status=troubleshooting]){grid-template-columns:28px minmax(0,1fr) 26px 28px;gap:3px 4px}
+#taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-compact{grid-template-columns:28px minmax(0,1fr) 64px 26px 28px;gap:4px}
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-warranty-standard-menu{width:28px}
 #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody .ta-wc-compact-v759 .ta-wc-card-toggle{width:26px}
 }

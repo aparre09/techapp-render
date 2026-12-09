@@ -1339,12 +1339,12 @@ const server=http.createServer((req,res)=>{
           for(const width of [245,280,310,360]){
             management.style.width=width+'px';management.style.maxWidth='100%';
             const card=element('article',undefined,'ta-warranty-card');management.append(card);
-            const mark=element('span',undefined,'ta-warranty-status');mark.dataset.status='troubleshooting';mark.append(element('i'),element('span','Under Troubleshooting'));
+            const mark=element('span',undefined,'ta-warranty-status');mark.dataset.status='troubleshooting';mark.append(element('i'),element('span','Pending'));
             const menu=element('button','⋮','ta-warranty-standard-menu');
             const {toggle}=taWarrantyCompactCard(card,{id:'fit-'+width,equipment:'GP60',location:'T2 EMPLOYEE EXIT',expiry:'2027-12-31'},mark,menu,element('span','Under troubleshooting'),element('button','Equipment details','ta-wc-card-more'),false,()=>{});
             const header=card.querySelector('.ta-wc-card-compact'),identity=card.querySelector('.ta-wc-card-identity'),label=mark.lastElementChild;
             const m=mark.getBoundingClientRect(),l=label.getBoundingClientRect(),t=toggle.getBoundingClientRect(),i=identity.getBoundingClientRect(),c=header.getBoundingClientRect();
-            results.push(header.scrollWidth<=header.clientWidth+1&&label.scrollWidth<=label.clientWidth+1&&l.right<=t.left+1&&m.right<=c.right+1&&(!matchMedia('(max-width:760px)').matches||m.top>=i.bottom-1));
+            results.push(header.scrollWidth<=header.clientWidth+1&&label.scrollWidth<=label.clientWidth+1&&l.right<=t.left+1&&m.right<=c.right+1&&m.left>=i.right-1&&Math.abs((m.top+m.bottom)/2-(t.top+t.bottom)/2)<=1&&Math.abs((m.top+m.bottom)/2-(c.top+c.bottom)/2)<=1);
             card.remove();
           }dlg.close();return results;
         });assert.deepEqual(warrantyStatusFit,[true,true,true,true]);
