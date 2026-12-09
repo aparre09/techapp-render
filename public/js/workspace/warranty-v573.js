@@ -1,5 +1,5 @@
 const TA_WARRANTY_CATEGORY_FILE='.fileorg-warranty-categories.json';
-function taWarrantyDisplayModes(triggers){return [...new Set((Array.isArray(triggers)?triggers:[]).map(value=>/^replacement$/i.test(String(value).trim())?'Installation':value))];}
+function taWarrantyDisplayModes(triggers){return [...new Set((Array.isArray(triggers)?triggers:[]).map(value=>/^(replacement|installation)$/i.test(String(value).trim())?'INSTALLATION':value))];}
 function taWarrantyDefaults(){return ['UPS','IR SENSOR','GP60'].map(name=>({name,keywords:[],installation:true,replacement:false}));}
 function taWarrantyValidateCategories(rows){
  const clean=taCategoryValidate(rows);
