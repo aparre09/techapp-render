@@ -9,10 +9,76 @@ async function taRecoveryList(owner=taOwner()){if(!owner||owner!==taOwner())retu
 async function taRecoveryPrune(owner){if(!owner||owner!==taOwner())return;await taRecoveryTx('readwrite',async store=>{const rows=await idbResult(store.index('owner').getAll(owner));for(const r of rows)if(taRecoveryExpired(r))await idbResult(store.delete(r.id));});}
 async function taRecoveryAdd(owner,records){if(!owner||owner!==taOwner())throw Error('Sign in to save recovery copies.');return taRecoveryTx('readwrite',async store=>{const rows=await idbResult(store.getAll());let total=0;for(const r of rows){if(r.owner===owner&&taRecoveryExpired(r)){await idbResult(store.delete(r.id));continue;}total+=Number(r.blob?.size)||0;}const extra=records.reduce((n,r)=>n+r.blob.size,0);if(total+extra>TA_RECOVERY_LIMIT)throw Error('Local recovery storage limit (100 MB) reached. Download and remove old recovery copies before continuing. No cloud file was changed.');for(const r of records)await idbResult(store.add(r));});}
 function taRecoveryRecord(owner,kind,r,blob,state='staged'){if(!(blob instanceof Blob)||!blob.size||blob.size>TA_UPLOAD_MAX)throw Error('Unable to store a safe copy of '+r.name+'. No report was changed.');return {id:browserEntryId(),owner,kind,state,created:Date.now(),site:r.path.split('/')[0],path:r.path,name:r.name,refId:r.id||r.handle?.id||'',driveId:r.cloudId||'',driveHash:r.hash||'',blob};}
+// Warranty changes share the same cloud transaction as report deletion/restoration.
+function taRecoveryWarrantyTechnical(r){return r.path.split('/')[1]==='TECHNICAL-REPORT'&&/\.(docx?|pdf)$/i.test(r.name);}
+function taRecoveryWarrantyPair(a,b){return a.path.slice(0,a.path.lastIndexOf('/'))===b.path.slice(0,b.path.lastIndexOf('/'))&&stem(a.name).toLowerCase()===stem(b.name).toLowerCase();}
+function taRecoveryWarrantySource(source,entry){return !!source&&(source.fileId?source.fileId===(entry.id||entry.refId):source.path===entry.path);}
+function taRecoveryWarrantyRebind(row,entry){return {...row,source:{...row.source,fileId:entry.id,path:entry.path,name:entry.name}};}
+async function taRecoveryWarrantySave(store,site,meta,data){
+ const blob=new Blob([JSON.stringify({schema:1,rows:data.rows,rejected:data.rejected})],{type:'application/json'});
+ if(data.rows.length>500||data.rejected.length>2000||blob.size>262144)throw Error('Warranty storage limit reached. No report was changed.');
+ const name=TA_WARRANTY_FILE,path=browserPath(site,name);
+ await idbResult(store.put({path,parent:site,name,kind:'file',id:meta?.id||browserEntryId(),modified:Math.max(Date.now(),(meta?.modified||0)+1),blob}));
+}
+async function taRecoveryWarrantyStage(store,records){
+ const technical=records.filter(taRecoveryWarrantyTechnical);
+ if(!technical.length)return;
+ for(const site of new Set(technical.map(r=>r.site))){
+  const path=browserPath(site,TA_WARRANTY_FILE),meta=await idbResult(store.getMeta(path));
+  if(!meta)continue;
+  const data=await taWarrantyReadRecord(await idbResult(store.get(path))),targets=technical.filter(r=>r.site===site),siteDir=await idbResult(store.getMeta(site)),deleted=new Set(targets.map(r=>r.path));
+  const remaining=(await idbResult(store.getAll())).filter(r=>r.kind==='file'&&r.path.startsWith(site+'/')&&taRecoveryWarrantyTechnical(r)&&!deleted.has(r.path));
+  let changed=false;
+  for(const key of ['rows','rejected']){
+   const next=[];
+   for(const row of data[key]){
+    const target=targets.find(r=>taRecoveryWarrantySource(row.source,{...r,id:r.refId}));
+    if(!target){next.push(row);continue;}
+    const siblings=remaining.filter(r=>taRecoveryWarrantyPair(r,target));
+    if(siblings.length>1)throw Error('Ambiguous warranty report copies. No report was changed.');
+    changed=true;
+    if(siblings.length){next.push(taRecoveryWarrantyRebind(row,siblings[0]));continue;}
+    if(!siteDir?.id)throw Error('Warranty site changed. No report was changed.');
+    for(const rec of targets.filter(r=>taRecoveryWarrantyPair(r,target))){
+     if(!rec.warrantyRecovery)rec.warrantyRecovery={siteId:siteDir.id,rows:[],rejected:[]};
+     rec.warrantyRecovery[key].push(row);
+    }
+   }
+   data[key]=next;
+  }
+  if(changed)await taRecoveryWarrantySave(store,site,meta,data);
+ }
+}
+async function taRecoveryWarrantyRestore(store,record,entry){
+ const saved=record.warrantyRecovery;
+ if(!saved||record.kind!=='trash'||!taRecoveryWarrantyTechnical(entry))return;
+ const site=record.site,dir=await idbResult(store.getMeta(site));
+ if(!dir||dir.id!==saved.siteId)throw Error('Original warranty site is unavailable. Recovery copy retained.');
+ const path=browserPath(site,TA_WARRANTY_FILE),meta=await idbResult(store.getMeta(path)),data=await taWarrantyReadRecord(meta?await idbResult(store.get(path)):null);
+ let changed=false;
+ for(const key of ['rows','rejected']){
+  for(const row of saved[key]||[]){
+   const existing=data[key].find(x=>key==='rows'?x.id===row.id:taWarrantySourceMatches(x.source,row.source));
+   if(existing){
+    // If the PDF was restored first, prefer the restored Word source without overwriting edited warranty dates.
+    const prior=existing.source?.path?await idbResult(store.getMeta(existing.source.path)):null;
+    if(/\.docx?$/i.test(entry.name)&&prior&&/\.pdf$/i.test(prior.name)&&taRecoveryWarrantySource(existing.source,prior)&&taRecoveryWarrantyPair(prior,entry)){
+     data[key][data[key].indexOf(existing)]=taRecoveryWarrantyRebind(existing,entry);changed=true;
+    }
+    continue;
+   }
+   const other=data[key==='rows'?'rejected':'rows'];
+   if(other.some(x=>taRecoveryWarrantySource(x.source,entry)||taWarrantySourceMatches(x.source,row.source)))continue;
+   data[key].push(taRecoveryWarrantyRebind(row,entry));changed=true;
+  }
+ }
+ if(changed)await taRecoveryWarrantySave(store,site,meta,data);
+}
 async function taArchiveStage(store,targets,kind,pairReports=false){
  const owner=taOwner();if(!owner)throw Error('Sign in to protect your report before continuing.');const records=[];let size=0;
  for(const target of targets){const full=await idbResult(store.get(target.path));if(!full||full.kind!=='file'||!(full.blob instanceof Blob))throw Error('Could not retrieve a recovery copy of '+target.name);const rec=taRecoveryRecord(owner,kind,full,full.blob);size+=rec.blob.size;if(size>TA_RECOVERY_LIMIT)throw Error('Selected files exceed the local 100 MB recovery limit. Select fewer files.');records.push(rec);}
  if(kind==='trash'&&pairReports){const groups=new Map();for(const rec of records){const key=JSON.stringify([taDeleteParent(rec),stem(rec.name).toLowerCase()]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(rec);}for(const group of groups.values()){if(group.length===2&&group.some(r=>fileFormat(r.name)==='Word')&&group.some(r=>fileFormat(r.name)==='PDF')){const pairId=browserEntryId();for(const rec of group)rec.pairId=pairId;}}}
+ if(kind==='trash')await taRecoveryWarrantyStage(store,records);
  await taRecoveryAdd(owner,records);return records;
 }
 async function taArchiveFinish(records,moves=[]){
@@ -28,7 +94,7 @@ async function taRecoveryRestore(record){
  if(!await techConfirm({title:revision?'Restore revision as copy?':'Restore report?',message,accept:revision?'Restore copy':'Restore report',tone:'info'})||owner!==taOwner()||busy||taDeleteRecoveryPending(record.id))return;
  setBusy(true);
  try{const current=(await taRecoveryList(owner)).find(r=>r.id===record.id);if(!current||current.kind==='upload')throw Error('Recovery copy unavailable.');const parts=current.path.split('/').slice(0,-1);if(parts.length!==4||!sites.includes(parts[0]))throw Error('Original report folder is unavailable.');
- const name=await browserTransaction('readwrite',async store=>{const parent=await editorDestination(store,parts),rows=await idbResult(store.index('parent').getAll(parent)),used=new Set(rows.map(r=>r.name.toLowerCase())),ext=extOf(current.name),base=stem(current.name);let candidate=current.name,i=2;if(revision||used.has(candidate.toLowerCase())){do{candidate=base+'_COPY-'+i+++ext;}while(used.has(candidate.toLowerCase()));}await idbResult(store.add({path:browserPath(parent,candidate),parent,name:candidate,kind:'file',id:browserEntryId(),modified:Date.now(),blob:current.blob}));return candidate;},'fast-report');
+ const name=await browserTransaction('readwrite',async store=>{const parent=await editorDestination(store,parts),rows=await idbResult(store.index('parent').getAll(parent)),used=new Set(rows.map(r=>r.name.toLowerCase())),ext=extOf(current.name),base=stem(current.name);let candidate=current.name,i=2;if(revision||used.has(candidate.toLowerCase())){do{candidate=base+'_COPY-'+i+++ext;}while(used.has(candidate.toLowerCase()));}const entry={path:browserPath(parent,candidate),parent,name:candidate,kind:'file',id:browserEntryId(),modified:Date.now(),blob:current.blob};await idbResult(store.add(entry));if(!revision)await taRecoveryWarrantyRestore(store,current,entry);return candidate;},'fast-report');
  if(!revision){try{await taRecoveryDelete(current);}catch(e){console.warn('Restored report; local cleanup pending:',e.message);}}
  try{await refreshLibrary();}catch(e){console.warn('Restored report; refresh failed:',e.message);}
  techToast('Restored '+name+'.','ok');if($('taWorkspaceDialog').open){if(revision)$('taWorkspaceDialog').close();else void taRecoveryOpen('trash');}
