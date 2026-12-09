@@ -517,7 +517,7 @@ function taFolderNoticeBindScope(button,site,type,scope){
 }
 function taPendingNoticePaint(button,count){
  const marker=button.querySelector('.ta-pending-new-notice');if(!marker)return;
- marker.style.display=count?'inline-flex':'none';marker.querySelector('span:last-child').textContent=count?String(count):'';
+ marker.style.cssText=count?'display:inline;font:inherit;color:inherit':'display:none';marker.textContent=count?' ('+count+')':'';
  button.setAttribute('aria-label',count?'Pending — '+count+' new issue'+(count===1?'':'s'):'Pending');
 }
 function taFolderNoticePaint(){
