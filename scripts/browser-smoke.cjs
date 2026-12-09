@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.86');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.87');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1555,6 +1555,19 @@ const server=http.createServer((req,res)=>{
           return {link:parsed.warrantyLink,linked:history.get('linked').length,other:history.get('other').length,foreign:foreign.get('linked').length};
         });
         assert.deepEqual(embeddedWarrantyLink,{link:{id:'linked',site:'MCIA'},linked:1,other:0,foreign:0});
+        const installationNotice=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';
+          const row={id:'test-install-'+Date.now(),newInstallation:true,source:{fileId:'test'},triggers:['Installation']},owner='test-owner',site='test-site';
+          const ack=taWarrantyInstallationNotice(owner,site,row),old=taWarrantyInstallationNotice(owner,site,{...row,newInstallation:false}),expired=taWarrantyInstallationNotice(owner,site,row,true),trouble=taWarrantyInstallationNotice(owner,site,{...row,triggers:['Troubleshoot']});
+          const menu=taWarrantyActionButton('GP60',()=>false,()=>{},()=>{},()=>true,()=>{},ack);host.append(menu);
+          const dot=menu.dataset.newInstallation==='true'&&getComputedStyle(menu,'::after').backgroundColor==='rgb(220, 38, 38)';
+          menu.click();const cleared=!menu.dataset.newInstallation&&!taWarrantyInstallationNotice(owner,site,row);closeActionMenu();
+          const isolated=!!taWarrantyInstallationNotice('different-owner',site,row)&&!!taWarrantyInstallationNotice(owner,'different-site',row);
+          const panel=element('section',undefined,'ta-wc-management'),tabs=element('div',undefined,'ta-wc-header-tabs'),toolbar=element('div',undefined,'ta-wc-toolbar'),list=element('div',undefined,'ta-warranty-list');tabs.style.height='40px';tabs.style.marginBottom='20px';toolbar.append(element('input'),element('select'));list.append(toolbar);panel.append(tabs,list);host.append(panel);
+          const before=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom;taWarrantyCompactFilterGap(tabs,toolbar,null);const after=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom,installed=document.documentElement.classList.contains('ta-mobile-installed'),sideBySide=Math.abs(toolbar.children[0].getBoundingClientRect().top-toolbar.children[1].getBoundingClientRect().top)<2&&toolbar.children[1].getBoundingClientRect().left>toolbar.children[0].getBoundingClientRect().left;
+          dlg.close();return {dot,cleared,isolated,old:!old,expired:!expired,trouble:!trouble,sideBySide,gap:Math.abs(after-before*(installed?.2:1))<1.5};
+        });
+        assert.ok(Object.values(installationNotice).every(Boolean),JSON.stringify(installationNotice));
         const warrantyMenu=await page.evaluate(()=>{
           const dialog=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dialog.dataset.view='warranty';
           let edit=0,deleted=0,locked=false,canView=true;
