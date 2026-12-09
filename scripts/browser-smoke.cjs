@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.56');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.57');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -193,6 +193,22 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(presetModeFilter,{all:4,install:['GP20 INSTALLATION'],troubleshoot:['GP20 FAULT','UPS FAULT'],combined:['UPS FAULT'],empty:true,options:['All Modes','Installation','Troubleshoot'],sideBySide:true});
         console.log('PASS: '+name+' premade subject side-by-side mode filter, combined search, counts and legacy compatibility.');
+        const createPresetScope=await page.evaluate(async()=>{
+          const old={rows:ntRows,ready:ntReady,site:ntSite,expanded:ntExpanded,mode:$('nrMode').value,type:$('nrType').value,filter:$('ntModeFilter').value,search:$('ntSearch').value,title:$('ntTitle').textContent,sites,read:ntRead,siteOptions:[...$('nrSite').children],siteValue:$('nrSite').value};
+          const base={causes:'',action:'Checked',recommendation:'',status:'',remarks:'',equipmentCategory:'GP20'},rows=[{...base,subject:'GP20 INSTALLATION',mode:'INSTALLATION'},{...base,subject:'GP20 FAULT',mode:'DAMAGED'},{...base,subject:'Legacy inspection',mode:''}];
+          const names=()=>[...$('ntList').querySelectorAll('.nd-preset-head strong')].map(x=>x.textContent),dialog=$('ntPremadeDialog'),open=$('ntPremadeOpen'),mode=$('nrMode'),filter=$('ntModeFilter');
+          try{
+            sites=['MCIA'];$('nrSite').replaceChildren(new Option('MCIA','MCIA'));$('nrSite').value='MCIA';$('nrType').value='TECHNICAL-REPORT';ntRead=async()=>rows;
+            mode.value='';nrModeIndicator();const disabled=open.disabled;
+            mode.value='INSTALLATION';nrModeIndicator();const enabled=!open.disabled;await open.onclick();const installation=names(),locked=filter.hidden&&filter.disabled&&dialog.open;
+            filter.value='DAMAGED';ntRender();const cannotOverride=names();
+            mode.value='DAMAGED';nrModeIndicator();const troubleshoot=names(),title=$('ntTitle').textContent.includes('Troubleshoot');
+            dialog.close();await new Promise(r=>setTimeout(r,50));const reset=!filter.hidden&&dialog.dataset.createMode===undefined;
+            return {disabled,enabled,installation,locked,cannotOverride,troubleshoot,title,reset};
+          }finally{if(dialog.open)dialog.close();ntSetCreateModeScope(false);ntRows=old.rows;ntReady=old.ready;ntSite=old.site;ntExpanded=old.expanded;sites=old.sites;ntRead=old.read;$('nrSite').replaceChildren(...old.siteOptions);$('nrSite').value=old.siteValue;mode.value=old.mode;$('nrType').value=old.type;filter.value=old.filter;$('ntSearch').value=old.search;$('ntTitle').textContent=old.title;nrModeIndicator();ntRender();}
+        });
+        assert.deepEqual(createPresetScope,{disabled:true,enabled:true,installation:['GP20 INSTALLATION'],locked:true,cannotOverride:['GP20 INSTALLATION'],troubleshoot:['GP20 FAULT'],title:true,reset:true});
+        console.log('PASS: '+name+' Create Report locks Premade Subject to selected mode, hides manual filter and excludes unclassified presets.');
         const retainPreset=await page.evaluate(async()=>{
           const oldRows=ntRows,oldReady=ntReady,oldSite=ntSite,oldWrite=ntWrite,oldRead=taCategoryRead,oldSearch=$('ntSearch').value,oldFilter=$('ntModeFilter').value;
           const p=ntNormalize({subject:'GP20 FAULT',mode:'DAMAGED',equipmentCategory:'GP20',action:'Checked'});let calls=0,baseline='';
