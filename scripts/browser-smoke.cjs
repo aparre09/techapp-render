@@ -1052,8 +1052,8 @@ const server=http.createServer((req,res)=>{
           if(!host.textContent.includes('Age since service'))throw new Error('Individual issue age must remain available');
           const list=()=>[...host.querySelectorAll('.ta-p7-item')],visible=el=>getComputedStyle(el).display!=='none';
           const mobile=matchMedia('(max-width:700px)').matches,initial=list().length,stats=[...host.querySelectorAll('.ta-p7-stat strong')].map(x=>x.textContent),initialDetail=visible(host.querySelector('.ta-p7-detail'));
-          const cards=[...host.querySelectorAll('.ta-p7-stat')],labels=cards.map(c=>c.querySelector('small')),values=cards.map(c=>c.querySelector('strong')),spread=els=>Math.max(...els.map(e=>e.getBoundingClientRect().top))-Math.min(...els.map(e=>e.getBoundingClientRect().top));const aligned=spread(labels)<1&&spread(values)<1&&new Set(labels.map(e=>getComputedStyle(e).fontWeight)).size===1;
-          list()[1].click();
+          const overviewDialog=host.querySelector('.ta-p7-overview-popup');$('taWorkspaceTitle').querySelector('button.ta-wc-overview-button').click();if(!overviewDialog.open)throw Error('Overview must open as a popup');const cards=[...host.querySelectorAll('.ta-p7-stat')],labels=cards.map(c=>c.querySelector('small')),values=cards.map(c=>c.querySelector('strong')),spread=els=>Math.max(...els.map(e=>e.getBoundingClientRect().top))-Math.min(...els.map(e=>e.getBoundingClientRect().top));const aligned=spread(labels)<1&&spread(values)<1&&new Set(labels.map(e=>getComputedStyle(e).fontWeight)).size===1;
+          overviewDialog.close();list()[1].click();
           const selected=host.querySelector('.ta-p7-hero h3').textContent,rec=!!host.querySelector('.ta-p7-recommendation'),afterDetail=visible(host.querySelector('.ta-p7-detail'));
           const footer=host.querySelector('.ta-p7-commands'),statusEdit=host.querySelector('.ta-p7-status-edit');
           const menuLayout={menuRemoved:!$('taPendingHeaderMenu'),statusEditRemoved:!statusEdit,viewLabel:footer.querySelector('.ta-p7-report-button').textContent,containsNav:!!host.querySelector('.ta-p7-mobile-nav'),buttons:[...footer.querySelectorAll('button')].map(b=>b.textContent)};
@@ -1064,7 +1064,7 @@ const server=http.createServer((req,res)=>{
           const search=host.querySelector('#taPendingSearch');search.value='no matching item';search.dispatchEvent(new Event('input'));const empty=list().length;
           const title=$('taWorkspaceTitle'),subtitle=$('taWorkspaceSubtitle'),overview=title.querySelector('button.ta-wc-overview-button');
           const header=title.textContent,siteHidden=subtitle.textContent==='',duplicateHeading=!!host.querySelector('.ta-p7-heading');
-          overview.click();const reset=list().length;
+          overview.click();const reset=list().length;if(!overviewDialog.open)throw Error('Overview popup did not reopen');overviewDialog.close();
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
         assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEditRemoved:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
@@ -1090,11 +1090,11 @@ const server=http.createServer((req,res)=>{
         assert.equal(pendingLayout.initialDetail,!pendingLayout.mobile);assert.equal(pendingLayout.afterDetail,true);
         assert.equal(pendingLayout.selected,'GP60 fault');assert.equal(pendingLayout.rec,false);assert.equal(pendingLayout.backVisible,true);
         assert.equal(pendingLayout.filtered,1);assert.equal(pendingLayout.filteredTitle,'UPS defective');assert.equal(pendingLayout.empty,0);
-        assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,2);
+        assert.equal(pendingLayout.header,'Overview');assert.equal(pendingLayout.siteHidden,true);assert.equal(pendingLayout.duplicateHeading,false);assert.equal(pendingLayout.reset,0);
         const trace=await page.evaluate(()=>{
           const oldOwner=taOwner,owner='trace-smoke',workspace=$('taWorkspaceDialog');
           try{taOwner=()=>owner;const host=taWorkspaceOpen('Pending Issues','MCIA'),items=[{r:{name:'missing.docx.pdf',path:'MCIA/missing.docx.pdf'},reason:'No DOCX copy available',date:'2026-12-07'},{r:{name:'unreadable.docx',path:'MCIA/unreadable.docx'},reason:'Word details could not be read'}];
-          taRenderPendingSplit(host,[],'MCIA',items,owner,()=>workspace.open);host.querySelector('button.ta-p7-stat.unread').click();const dialog=$('taUnreadReportsDialog');
+          taRenderPendingSplit(host,[],'MCIA',items,owner,()=>workspace.open);$('taWorkspaceTitle').querySelector('button.ta-wc-overview-button').click();host.querySelector('button.ta-p7-stat.unread').click();const dialog=$('taUnreadReportsDialog');
           const rows=[...dialog.querySelectorAll('.ta-unread-row')].map(r=>[r.querySelector('strong').title,r.querySelector('.ta-unread-reason').textContent]);const triggers=[...dialog.querySelectorAll('.ta-unread-more')];triggers[0].click();const menu=dialog.querySelector('.ta-unread-menu:not([hidden])'),actions=[...menu.querySelectorAll('button')].map(b=>b.textContent);triggers[1].click();const single=dialog.querySelectorAll('.ta-unread-menu:not([hidden])').length===1;dialog.querySelector('.location-close').click();const returned=workspace.open&&!dialog.open;return {rows,returned,actions,single};}
           finally{const d=$('taUnreadReportsDialog');if(d?.open)d.close();d?.remove();if(workspace.open)workspace.close();taOwner=oldOwner;}
         });
