@@ -6,7 +6,7 @@ def techAppVersion = uiVersion.group(1)
 android {
  namespace 'com.techapp.launcher'
  compileSdk 35
- defaultConfig { applicationId 'com.techapp.launcher'; minSdk 24; targetSdk 35; versionCode 9; versionName techAppVersion }
+ defaultConfig { applicationId 'com.techapp.launcher'; minSdk 24; targetSdk 35; versionCode 10; versionName techAppVersion }
  sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

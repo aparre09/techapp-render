@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.87');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.88');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1108,8 +1108,9 @@ const server=http.createServer((req,res)=>{
           try{
             taRenderPendingSplit(host,pending,'MCIA',[],'test',()=>dlg.open,null,resolved);
             const list=()=>[...host.querySelectorAll('.ta-p7-item')],tab=key=>host.querySelector('[data-pending-status="'+key+'"]');
-            const initial=list().length,labels=[tab('pending').textContent,tab('resolved').textContent];
+            const initial=list().length,labels=[tab('pending').textContent,tab('resolved').textContent];const pendingColors=[getComputedStyle(tab('pending')).backgroundColor,getComputedStyle(tab('pending')).color,getComputedStyle(tab('resolved')).color];
             tab('resolved').click();
+            const resolvedColors=[getComputedStyle(tab('resolved')).backgroundColor,getComputedStyle(tab('resolved')).color,getComputedStyle(tab('pending')).color];
             const titles=list().map(x=>x.querySelector('strong').textContent);
             const statuses=list().map(x=>x.querySelector('.ta-pending-v504-status').textContent);
             const locations=[...host.querySelector('.ta-pending-filter select').options].map(x=>x.value);
@@ -1122,10 +1123,10 @@ const server=http.createServer((req,res)=>{
             if(matchMedia('(max-width:700px)').matches)$('taWorkspaceClose').click();
             const search=$('taPendingSearch');search.value='Daily fault';search.dispatchEvent(new Event('input'));const filtered=list().length;
             search.value='';search.dispatchEvent(new Event('input'));tab('pending').click();const back=list().map(x=>x.querySelector('strong').textContent);
-            return {initial,labels,titles,statuses,locations,footer,actions,steps,hasOpenAge:detailText.includes('days open'),headerActions,filtered,back};
+            return {initial,labels,titles,statuses,locations,footer,actions,steps,pendingColors,resolvedColors,hasOpenAge:detailText.includes('days open'),headerActions,filtered,back};
           }finally{dlg.close();}
         });
-        assert.deepEqual(resolvedHistory,{initial:1,labels:['Pending (1)','Resolved (2)'],titles:['Reader repaired','Daily fault repaired'],statuses:['Resolved','Resolved'],locations:['','T1 ENTRY','T2 EXIT'],footer:'Showing 2 of 2 resolved issues.',actions:['Edit Word'],steps:['done','done'],hasOpenAge:false,headerActions:['View Word','Locate Word'],filtered:1,back:['Pending fault']});
+        assert.deepEqual(resolvedHistory,{initial:1,labels:['Pending (1)','Resolved (2)'],titles:['Reader repaired','Daily fault repaired'],statuses:['Resolved','Resolved'],locations:['','T1 ENTRY','T2 EXIT'],footer:'Showing 2 of 2 resolved issues.',actions:['Edit Word'],steps:['done','done'],pendingColors:['rgb(150, 98, 13)','rgb(255, 255, 255)','rgb(21, 128, 61)'],resolvedColors:['rgb(21, 128, 61)','rgb(255, 255, 255)','rgb(150, 98, 13)'],hasOpenAge:false,headerActions:['View Word','Locate Word'],filtered:1,back:['Pending fault']});
         console.log('PASS: '+name+' resolved issue history, status filtering, completed progress, and return to pending.');
 
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2','GP60');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Resolved',remarks:'Follow up',linked:false});
