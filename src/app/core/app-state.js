@@ -173,12 +173,13 @@ function taCommandSite(){const page=document.querySelector('[data-page="new-repo
 function taCommandFormSnapshot(){const p=document.querySelector('[data-page="new-report"]');return JSON.stringify({fields:[...p.querySelectorAll('input,select,textarea')].filter(x=>!x.readOnly&&x.type!=='hidden').map(x=>[x.id,x.type==='checkbox'||x.type==='radio'?x.checked:x.type==='file'?[...x.files].map(f=>[f.name,f.size,f.lastModified]):x.value]),location:ndLocation,technicalLocation:nrState.location,photoLayout:nrPhotoMode(),photos:Object.values(nrPhotos).map(v=>v?.url||'')});}
 function taCommandBaseline(){taCommandFormOwner=taOwner();taCommandFormBaseline=taCommandFormSnapshot();}
 function taCommandResume(){return !!taCommandFormOwner&&taCommandFormOwner===taOwner()&&taCommandFormBaseline!==taCommandFormSnapshot()&&sites.includes($('nrSite').value);}
+function taWorkspaceBrowseBlocked(){return busy&&!nrSaveInProgress();}
 function taHomeCommandControls(){
  const panel=document.getElementById('taHomeCommand');if(!panel)return;
  const hasSite=!!root&&sites.includes(taCommandSite());
  const create=document.getElementById('taHomeCreate'),active=!document.querySelector('[data-page="new-report"]').hidden;create.disabled=nrFormBlocked()||!root||!sites.length; if(active)create.setAttribute('aria-current','page');else create.removeAttribute('aria-current');
  document.getElementById('taHomeUpload').disabled=busy||!root;
- for(const b of panel.querySelectorAll('[data-home-workspace]'))b.disabled=busy||!root||(!hasSite&&!['trash','uploads'].includes(b.dataset.homeWorkspace));
+ for(const b of panel.querySelectorAll('[data-home-workspace]'))b.disabled=taWorkspaceBrowseBlocked()||!root||(!hasSite&&!['trash','uploads'].includes(b.dataset.homeWorkspace));
 }
 
 function buttons(){$('createSite').disabled=busy; $('newSite').disabled=busy; $('filter').disabled=cloudBrowseBlocked()||!root||!sites.length; const replaceTechnical=queue.length===1&&!!queue[0].existingTechnical; $('browse').disabled=busy||(queue.length>0&&!replaceTechnical); $('browse').textContent=replaceTechnical?'Upload another file':'Browse file'; $('files').disabled=busy||queue.length>0; $('singleReviewHint').hidden=!queue.length; $('singleReviewHint').textContent=replaceTechnical?'Choose another Word or PDF file to restart this upload.':'Finish saving or remove the current report to upload another.'; $('drop').classList.toggle('review-locked',queue.length>0); $('clear').disabled=busy||!queue.length; $('save').disabled=busy||!queue.length||!root; $('newReport').disabled=nrFormBlocked()||!root||!sites.length;taHomeCommandControls(); document.querySelectorAll('.delete-file,.more-action').forEach(b=>b.disabled=busy);document.querySelectorAll('.mobile-site-open').forEach(b=>b.disabled=cloudBrowseBlocked());for(const id of ['reportBack','reportCloseBottom'])$(id).disabled=cloudBrowseBlocked(); taUploadSync(); }

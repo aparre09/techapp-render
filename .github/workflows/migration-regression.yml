@@ -23,6 +23,8 @@ jobs:
         run: node scripts/regression-check.cjs
       - name: Controlled deletion queue regression
         run: node scripts/delete-queue-regression.cjs
+      - name: Workspace background save regression
+        run: node scripts/workspace-save-regression.cjs
       - name: AI Edge Function regression
         run: node scripts/ai-edge-regression.cjs
       - name: Install browser smoke-test tools
