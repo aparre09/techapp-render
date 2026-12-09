@@ -1174,6 +1174,18 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyMetric,{count:'2',filtered:'2',opened:'all',unavailable:null,empty:0,statusCards:4});
         console.log('PASS: '+name+' available warranty metric counts active and expiring-soon accepted warranties, excludes expired, opens Warranty Center and is independent of report date filters.');
+        const compactOverview=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
+          const mobile=matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)').matches;
+          if(!mobile){dlg.close();return true;}
+          const popup=element('dialog',undefined,'ta-wc-details-popup ta-p7-overview-popup'),head=element('div',undefined,'ta-wc-popup-head'),body=element('div');
+          head.append(element('h3','Overview'),element('button','×'));body.style.height='100px';popup.append(head,body);host.append(popup);popup.showModal();
+          const r=popup.getBoundingClientRect(),b=body.getBoundingClientRect(),style=getComputedStyle(popup),vh=document.documentElement.clientHeight;
+          const compact=r.height<vh-40&&r.bottom-b.bottom>=10&&r.bottom-b.bottom<35&&Math.abs((r.top+r.bottom)/2-vh/2)<4&&parseFloat(style.paddingLeft)>=12&&popup.scrollHeight<=popup.clientHeight+1;
+          body.style.height=(vh*2)+'px';const tall=popup.getBoundingClientRect(),scrolls=tall.height<=vh-26&&popup.scrollHeight>popup.clientHeight+20&&getComputedStyle(popup).overflowY==='auto';
+          popup.close();dlg.close();return compact&&scrolls;
+        });assert.equal(compactOverview,true);
+        console.log('PASS: '+name+' overview dialogs fit content, center on mobile and scroll only when needed.');
         const analyticsHeader=await page.evaluate(async()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Equipment Analytics','MCIA');
           taRenderAnalytics(host,[],'MCIA',[]);
