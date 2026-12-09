@@ -1,0 +1,52 @@
+name: Flutter prototype verification
+on:
+  push:
+    branches: [flutter/mobile]
+    paths:
+      - 'mobile_flutter/**'
+      - '.github/workflows/flutter-mobile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flutter-verify:
+    if: github.ref == 'refs/heads/flutter/mobile'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile_flutter
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter SDK
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch 3.38.5 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Restore packages
+        run: |
+          flutter --version
+          flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Widget tests
+        run: flutter test
+      - name: Generate isolated Android platform
+        run: |
+          cp -a lib "$RUNNER_TEMP/techapp-lib"
+          cp -a test "$RUNNER_TEMP/techapp-test"
+          cp pubspec.yaml "$RUNNER_TEMP/techapp-pubspec.yaml"
+          flutter create --platforms=android --org com.techapp.prototype --project-name techapp_mobile .
+          rm -rf lib test
+          cp -a "$RUNNER_TEMP/techapp-lib" lib
+          cp -a "$RUNNER_TEMP/techapp-test" test
+          cp "$RUNNER_TEMP/techapp-pubspec.yaml" pubspec.yaml
+          flutter pub get
+      - name: Build debug APK
+        run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: techapp-flutter-prototype-debug
+          path: mobile_flutter/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
