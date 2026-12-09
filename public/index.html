@@ -928,7 +928,7 @@ taGrammarAttachStatic();
 <link rel="stylesheet" href="/css/ordered-11-v570.css"><script id="techapp-workspace-script-v359" src="/js/workspace/core-v573.js?v=754"></script>
 <script src="/js/workspace/ai-review-v573.js?v=658"></script>
 <script src="/js/workspace/equipment-categories-v573.js?v=760"></script>
-<script src="/js/workspace/analytics-v573.js?v=779"></script>
+<script src="/js/workspace/analytics-v573.js?v=785"></script>
 <script src="/js/workspace/pending-issues-v573.js?v=779"></script>
 <script src="/js/workspace/warranty-v573.js?v=784"></script>
 <script src="/js/workspace/parking-checklist-v573.js"></script>
@@ -1354,6 +1354,43 @@ html body dialog.ta-confirm-compact[data-variant="danger"] .delete-confirm-foot 
  #taWorkspaceDialog[data-view="warranty"] #taWorkspaceBody .ta-wc-management .ta-wc-header-tabs>button{
   width:100%;min-width:0;min-height:40px;box-sizing:border-box;padding:7px 4px;white-space:nowrap;text-align:center
  }
+}
+</style>
+<style id="ta-analytics-compact-mobile-v785">
+.ta-analytics-compact-issues,.ta-analytics-compact-leaders,.ta-analytics-tab-label{display:none!important}
+@media(max-width:760px), (max-height:500px) and (pointer:coarse){
+ #taWorkspaceDialog[data-view=analytics] #taWorkspaceBody .ta-analytics-filter{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:center;justify-content:stretch;width:100%;box-sizing:border-box}
+ #taWorkspaceDialog[data-view=analytics] #taWorkspaceBody .ta-analytics-filter label{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #taWorkspaceDialog[data-view=analytics] #taWorkspaceBody .ta-analytics-filter select{min-width:0!important;width:100%!important;max-width:100%;height:40px;padding:7px 10px;font-size:13px;box-sizing:border-box}
+ #taWorkspaceDialog[data-view=analytics] #taWorkspaceBody .ta-analytics-compact-leaders{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-leader{display:flex;flex-direction:column;gap:4px;background:#f1f5f9;border:1px solid #e0e7ef;border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-leader small,#taWorkspaceDialog[data-view=analytics] .ta-analytics-leader span{font-size:11px;color:#52657d;line-height:1.25}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-leader strong{font-size:14px;color:#20344f;line-height:1.25}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-nav{display:block!important}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-arrow,#taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-position{display:none!important}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-dots{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border:1px solid #dce4ec;border-radius:10px;background:#edf2f6}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-dot{display:flex!important;align-items:center;justify-content:center;width:100%!important;min-width:0!important;height:36px!important;padding:4px!important;border-radius:7px;font-size:12px;font-weight:600;color:#52657d;white-space:nowrap}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-dot:after{display:none}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide-dot[aria-current=true]{background:#fff;color:#294f76;box-shadow:0 1px 4px #20344f16}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-tab-label{display:inline!important}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide .ta-analytics-bars{display:none!important}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide.ta-analytics-panel,#taWorkspaceDialog[data-view=analytics] .ta-analytics-slide.ta-eq-panel{padding:12px;min-width:0;box-sizing:border-box}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide h3{font-size:15px;line-height:1.3;margin:0 0 10px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-compact-issues{display:grid!important;gap:9px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-list{display:grid;gap:10px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-row{display:grid;grid-template-columns:23px minmax(0,1fr);align-items:center;gap:7px;min-width:0}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-row[hidden]{display:none!important}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-rank{font-size:11px;font-variant-numeric:tabular-nums;color:#64748b}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-body{display:grid;gap:5px;min-width:0}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;line-height:1.3;color:#20344f}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-head span{overflow-wrap:anywhere;min-width:0;font-weight:600}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-head strong{flex:none;font-variant-numeric:tabular-nums;font-size:13px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-track{height:6px;border-radius:8px;background:#e7edf4;overflow:hidden}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-fill{height:100%;border-radius:8px;background:#83add7}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-fill[data-rank="0"]{background:#385e80}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-fill[data-rank="1"]{background:#5086b9}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-ranked-more{width:100%;min-height:40px;border:0;border-top:1px solid #e0e7ef;border-radius:0;background:transparent;color:#385e80;font-size:13px;font-weight:600;padding:8px 4px}
+ #taWorkspaceDialog[data-view=analytics] .ta-analytics-slide.ta-eq-panel .ta-w-card{min-width:0;overflow-wrap:anywhere;padding:10px;gap:5px}
 }
 </style>
 </body></html>
