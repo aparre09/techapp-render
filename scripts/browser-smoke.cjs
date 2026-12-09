@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.63');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.64');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -113,6 +113,20 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(recBullet.installed,recBullet.created);assert.equal(recBullet.blank,null);
         assert.deepEqual(recBullet.edited,{heading:'Recommendation:',bold:'1',lines:[expectedBullet('First revised action'),expectedBullet('Second revised action')]});
         console.log('PASS: '+name+' Technical Report recommendation uses bold heading and actual circular Word bullets on create and legacy edit, including multiline and blank sections.');
+        const missingRemarksEdit=await page.evaluate(async()=>{
+          const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'UPS fault',location:'T2',status:'Pending',causes:'Inspect UPS',action:'Check connection',recommendation:'Monitor UPS',remarks:'',emptyReport:false};
+          const original=await nrBuild(data,{},null,null),zip=await JSZip.loadAsync(await original.arrayBuffer()),raw=await zip.file('word/document.xml').async('string'),xml=xmlDoc(raw),groups=fieldGroups(xml,{allowMissingRemarks:true}).groups;
+          for(const g of groups){g.label=g.field;g.input={value:g.original.slice((g.prefix||'').length),validity:{valid:true}};}
+          const remarks=groups.find(g=>g.field==='Remarks'),initial=!!remarks?.missingRemarks&&remarks.input.value==='',state={original,parts:[{path:'word/document.xml',raw,xml,groups}],tech:{mode:'DAMAGED',initialMode:'DAMAGED',photos:{},extra:{}}};
+          const unchanged=(await editedFile(state))===original;remarks.input.value='Pending supplier response\nFollow up tomorrow';
+          const result=await editedFile(snapshotLiveEditor(state)),z=await JSZip.loadAsync(await result.arrayBuffer()),after=xmlDoc(await z.file('word/document.xml').async('string')),read=fieldGroups(after).groups,rg=read.find(g=>g.field==='Remarks');
+          const actual=rg?.original.slice((rg.prefix||'').length),status=read.find(g=>g.field==='Status'),statusValue=status?.original.slice((status.prefix||'').length),head=techLabel(after,'Remarks:'),bulletCount=[head?.nextElementSibling,head?.nextElementSibling?.nextElementSibling].filter(p=>p?.getElementsByTagNameNS(WORD_NS,'numPr').length).length;
+          remarks.input.value='';const cleared=(await editedFile(state))===original;
+          const daily=await nrBuild({...data,type:'DAILY-REPORT',daily:'Routine checks',issue:'UPS fault',remarks:'',recommendation:'Monitor UPS'}, {},null,null),dz=await JSZip.loadAsync(await daily.arrayBuffer()),dx=xmlDoc(await dz.file('word/document.xml').async('string')),existing=fieldGroups(dx,{allowMissingRemarks:true}).groups.filter(g=>g.field==='Remarks');
+          return {initial,unchanged,actual,statusValue,bulletCount,cleared,daily:existing.length};
+        });
+        assert.deepEqual(missingRemarksEdit,{initial:true,unchanged:true,actual:'Pending supplier response\nFollow up tomorrow',statusValue:'Pending',bulletCount:2,cleared:true,daily:1});
+        console.log('PASS: '+name+' missing Remarks field is editable, saves as Word bullets, retains status and leaves blank document unchanged.');
         const photoLayout=await page.evaluate(async()=>{
           const data={type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-07',company:'Test',branch:'Test',subject:'UPS fault',location:'T2',status:'Pending',causes:'Inspect UPS',action:'Check connection',recommendation:'Monitor UPS',remarks:'',emptyReport:false};
           const c=document.createElement('canvas');c.width=120;c.height=80;c.getContext('2d').fillRect(0,0,120,80);const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg')),photo={blob,width:120,height:80};
