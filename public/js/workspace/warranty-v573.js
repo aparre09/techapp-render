@@ -230,6 +230,7 @@ function taWarrantyCompactCard(card,row,mark,menu,conditionLine,more,expanded,on
  const condition=element('div',undefined,'ta-wc-card-condition');if(conditionLine.textContent.trim()&&!['under troubleshooting','no linked incident'].includes(conditionLine.textContent.trim().toLowerCase())){condition.append(conditionLine);details.append(condition);}details.append(more);inner.append(details);wrapper.append(inner);
  function setOpen(open){wrapper.dataset.expanded=String(open);wrapper.inert=!open;wrapper.setAttribute('aria-hidden',String(!open));toggle.setAttribute('aria-expanded',String(open));}
  setOpen(expanded);toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';setOpen(open);onToggle(open);};
+ compact.style.cursor='pointer';compact.addEventListener('click',event=>{if(toggle.contains(event.target)||menu.contains(event.target))return;toggle.click();});
  compact.append(taWarrantyEquipmentIcon(row.equipment),identity,mark,toggle,menu);card.append(compact,wrapper);return {toggle,wrapper};
 }
 const TA_WARRANTY_PREVIEW_LIMIT=8;
