@@ -1767,6 +1767,7 @@ function taFolderNoticePaint(){
  for(const wrap of $('categoryCards').querySelectorAll('.category-shell'))paint(wrap.querySelector('.more-action'),s?.unread[taFolderNoticeKey(site,wrap.dataset.reportType)]?.length);
  for(const type of ['pending','parking','trash','warranty']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
  for(const button of document.querySelectorAll('[data-pending-notice-site]'))taPendingNoticePaint(button,s?.unread[taFolderNoticeKey(button.dataset.pendingNoticeSite,'pending')]?.length||0);
+ for(const item of document.querySelectorAll('[data-pending-notice-id]')){const active=!!s?.unread[taFolderNoticeKey(item.dataset.pendingRowSite,'pending')]?.includes(item.dataset.pendingNoticeId);const dot=item.querySelector('.ta-p7-new-pending-dot');if(dot)dot.style.display=active?'inline-block':'none';if(active)item.setAttribute('data-new-content','New pending issue');else item.removeAttribute('data-new-content');item.setAttribute('aria-label',item.dataset.pendingRowLabel+(active?' · New pending issue':''));}
  for(const button of document.querySelectorAll('[data-notice-scope]')){
   const {site,type,scope}=JSON.parse(button.dataset.noticeScope),ids=new Set(s?.unread[taFolderNoticeKey(site,type)]||[]);
   paint(button,type==='parking'?ids.has('l:'+scope.location):(type==='WEEKLY-MONITORING'&&[...ids].some(id=>id.startsWith('p:')))||library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
@@ -1798,6 +1799,10 @@ async function taFolderNoticeCheckPending(){
   taFolderNoticePersist(owner,s);taFolderNoticePaint();
  }
  }finally{taFolderNoticeScan=false;}
+}
+function taFolderNoticeAcknowledgePending(site,id){
+ const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),key=taFolderNoticeKey(site,'pending');if(!s||!id||!s.unread[key]?.includes(id))return;
+ s.unread[key]=s.unread[key].filter(x=>x!==id);if(!s.unread[key].length)delete s.unread[key];taFolderNoticePersist(owner,s);taFolderNoticePaint();
 }
 function taFolderNoticeReadPending(site,items){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
