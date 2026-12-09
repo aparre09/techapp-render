@@ -4,6 +4,7 @@ on:
     branches:
       - 'migration/phase-7-regression'
       - 'audit/**'
+      - 'stability/**'
       - main
   workflow_dispatch:
 permissions:
