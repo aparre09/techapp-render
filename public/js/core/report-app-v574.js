@@ -1129,13 +1129,13 @@ function siteTreeKeys(store,site){return idbResult(store.getAllKeys(IDBKeyRange.
 async function openDeleteSite(site){
  if(busy||taDeleteActive()||!root||!sites.includes(site)||deleteSiteWorking)return;if(taSiteLocked(site)){notice('Unlock this site before deleting.','warning');return;}
  const dlg=$('deleteSiteDialog');if(dlg.open)return;const owner=taOwner(),storage=root;if(!owner)return;const request={owner,storage,site};deleteSiteRequest=request;deleteSiteTarget=null;$('deleteSiteName').textContent=taSiteDisplayName(site);$('deleteSiteSummary').textContent='Checking site contents…';$('deleteSiteMessage').textContent='';$('deleteSiteConfirm').disabled=true;dlg.showModal();
- try{const snapshot=await browserTransaction('readonly',async store=>{const record=await idbResult(store.get(site));if(!record||record.kind!=='directory'||record.parent!=='')throw Error('Site no longer exists. Refresh and try again.');if(record.siteLocked===true)throw Error('Unlock this site before deleting.');const keys=await siteTreeKeys(store,site);return {site,id:record.id,keys};});if(!dlg.open||deleteSiteRequest!==request||owner!==taOwner()||storage!==root)return;deleteSiteTarget={...snapshot,owner,storage};const reports=snapshot.keys.filter(k=>k.split('/').length===5&&/\.(docx?|pdf|xlsx)$/i.test(k)).length;$('deleteSiteSummary').textContent=reports+' saved report file'+(reports===1?'':'s')+' will be removed from the shared library, along with the site details, premade issues, templates and any other files belonging to this site. Download anything you need before continuing.';$('deleteSiteConfirm').disabled=false;}
+ try{const snapshot=await browserTransaction('readonly',async store=>{const record=await idbResult(store.get(site));if(!record||record.kind!=='directory'||record.parent!=='')throw Error('Site no longer exists. Refresh and try again.');if(record.siteLocked===true)throw Error('Unlock this site before deleting.');const keys=await siteTreeKeys(store,site);return {site,id:record.id,keys};});if(!dlg.open||deleteSiteRequest!==request||owner!==taOwner()||storage!==root)return;deleteSiteTarget={...snapshot,owner,storage};const reports=snapshot.keys.filter(k=>k.split('/').length===5&&/\.(docx?|pdf|xlsx)$/i.test(k)).length;$('deleteSiteSummary').textContent=reports+' saved report file'+(reports===1?'':'s')+' will be removed from the shared library, along with the site details, templates and other site files. Shared premades and categories will be retained. Download anything you need before continuing.';$('deleteSiteConfirm').disabled=false;}
  catch(e){if(dlg.open&&deleteSiteRequest===request)$('deleteSiteMessage').textContent=e.message;}
 }
 function closeDeleteSite(){if(deleteSiteWorking)return;deleteSiteRequest=null;deleteSiteTarget=null;$('deleteSiteConfirm').disabled=true;$('deleteSiteDialog').close();}
 async function confirmDeleteSite(){
  const target=deleteSiteTarget;if(!target||busy||deleteSiteWorking||!$('deleteSiteDialog').open||$('deleteSiteConfirm').disabled)return;if(target.owner!==taOwner()||target.storage!==root){closeDeleteSite();notice('Account or library changed. Deletion cancelled.','warning');return;}const job=taDeleteBegin('Deleting site '+target.site+'…',[],[],target.site);if(!job)return;deleteSiteWorking=true;$('deleteSiteDialog').close();redrawPending();let removed=false;
- try{await browserTransaction('readwrite',async store=>{taDeleteCheck(job);const record=await idbResult(store.get(target.site));if(!record||record.kind!=='directory'||record.parent!==''||record.id!==target.id)throw Error('Site changed. Cancel, refresh, and try again.');if(record.siteLocked===true)throw Error('Unlock this site before deleting.');const keys=await siteTreeKeys(store,target.site);if(keys.length!==target.keys.length||keys.some((k,i)=>k!==target.keys[i]))throw Error('Site contents changed. Cancel and reopen Delete site to review the new contents.');for(const key of keys)await browserDelete(store,key);await browserDelete(store,target.site);});removed=true;taDeleteCheck(job);
+ try{await browserTransaction('readwrite',async store=>{taDeleteCheck(job);const record=await idbResult(store.get(target.site));if(!record||record.kind!=='directory'||record.parent!==''||record.id!==target.id)throw Error('Site changed. Cancel, refresh, and try again.');if(record.siteLocked===true)throw Error('Unlock this site before deleting.');const keys=await siteTreeKeys(store,target.site);if(keys.length!==target.keys.length||keys.some((k,i)=>k!==target.keys[i]))throw Error('Site contents changed. Cancel and reopen Delete site to review the new contents.');await taSharedMaterializeAll(store);for(const key of keys)await browserDelete(store,key);await browserDelete(store,target.site);});removed=true;taDeleteCheck(job);
   library=library.filter(r=>r.site!==target.site);sites=sites.filter(s=>s!==target.site);sitePresets.delete(target.site);sitePictures.delete(target.site);siteCardPictures.delete(target.site);for(const q of queue)if(q.site===target.site)q.site='';if($('nrSite').value===target.site){$('nrSite').replaceChildren(...sites.map(s=>new Option(taSiteDisplayName(s),s)));nrSiteChanged();}if(ndPresetSite===target.site){ndPresetSite='';ndPresetRows=[];ndPresetReady=false;ndPresetRoot=null;}syncSiteOptions();renderSites();renderLibrary();renderQueue();deleteSiteWorking=false;deleteSiteTarget=null;notice('Deleted site '+target.site+'. Other sites are unchanged.','ok');
  }catch(e){if(removed){deleteSiteWorking=false;closeDeleteSite();notice('Site deleted, but library refresh failed: '+e.message,'error');}else{notice('Could not delete site: '+e.message,'error');deleteSiteTarget=null;}}
  finally{deleteSiteWorking=false;taDeleteEnd(job);$('deleteSiteConfirm').disabled=!deleteSiteTarget;$('deleteSiteCancel').disabled=$('deleteSiteClose').disabled=false;}
@@ -3727,22 +3727,58 @@ function ntSame(a,b){return !!a&&!!b&&ntModeValue(a.mode)===ntModeValue(b.mode)&
 function ntFindMatch(rows,subject,original=null){const key=ntKey(subject);if(original){const found=rows.find(p=>ntKey(p.subject)===ntKey(original.subject));if(!found)throw Error('The original premade subject no longer exists. Select another preset or start a new subject.');if(!ntSame(found,original))throw Error('The original preset changed on another device. Select it again before updating.');if(rows.some(p=>p!==found&&ntKey(p.subject)===key))throw Error('Another preset already uses this subject. Choose a different subject.');return found;}return rows.find(p=>ntKey(p.subject)===key)||null;}
 function ntRememberApplied(p){ntAppliedPreset={site:$('nrSite').value,storage:root,owner:taOwner(),serial:nrToken,preset:{...ntNormalize(p),subject:String(p.subject).trim()}};}
 function ntCurrentApplied(){const a=ntAppliedPreset;return a&&a.site===$('nrSite').value&&a.storage===root&&a.owner===taOwner()&&a.serial===nrToken?a.preset:null;}
+// Account-scoped shared configuration. Legacy site files are read only during migration.
+function taSharedLibraryNames(){return [ndPresetFile,NT_PRESET_FILE,TA_CATEGORY_FILE,TA_WARRANTY_CATEGORY_FILE];}
+function taSharedMerge(name,entries){
+ if(name===TA_CATEGORY_FILE||name===TA_WARRANTY_CATEGORY_FILE){
+  const rows=new Map();for(const {rows:source} of entries)for(const row of source){const key=taCategoryKey(row.name),previous=rows.get(key);if(!previous){rows.set(key,{...row,keywords:[...(row.keywords||[])]});continue;}previous.keywords=[...new Set([...previous.keywords,...(row.keywords||[])])];if(name===TA_WARRANTY_CATEGORY_FILE){previous.installation=previous.installation!==false||row.installation!==false;previous.replacement=previous.replacement===true||row.replacement===true;}}
+  const merged=[...rows.values()];return name===TA_CATEGORY_FILE?taCategoryValidate(merged):taWarrantyValidateCategories(merged);
+ }
+ const technical=name===NT_PRESET_FILE,key=technical?ntKey:ndImportKey,field=technical?'subject':'issue',rows=[],used=new Set(),ids=new Set(),variants=new Map();
+ const comparable=p=>JSON.stringify(technical?{...ntNormalize(p),subject:key(p.subject)}:{...Object.fromEntries(Object.keys(ndPresetFields).map(k=>[k,k==='issue'?key(p.issue):p[k]])),equipmentCategory:p.equipmentCategory||''});
+ for(const {site,rows:source} of entries)for(const raw of source){
+  const signature=comparable(raw),base=key(raw[field]);if(variants.get(base)?.has(signature))continue;if(!variants.has(base))variants.set(base,new Set());variants.get(base).add(signature);
+  const p={...raw};if(used.has(base)){let i=1,label;do{const suffix=' ['+site+(i>1?' '+i:'')+']';label=technical?String(raw[field]).slice(0,Math.max(1,120-suffix.length))+suffix:String(raw[field])+suffix;i++;}while(used.has(key(label)));p[field]=label;}
+  used.add(key(p[field]));if(!technical){if(ids.has(p.id)){const baseId='shared:'+encodeURIComponent(site)+':'+p.id;let id=baseId,i=2;while(ids.has(id))id=baseId+':'+i++;p.id=id;}ids.add(p.id);}rows.push(p);
+ }
+ return technical?ntValidate(rows):ndPresetValidate(rows);
+}
+async function taSharedRecord(store,name){
+ if(!taSharedLibraryNames().includes(name))throw Error('Unknown shared library.');
+ const master=await idbResult(store.get(name));if(master){if(master.kind!=='file'||!(master.blob instanceof Blob))throw Error('Shared library is unavailable: '+name);return master;}
+ const all=await idbResult(store.index('parent').getAll('')),directories=all.filter(r=>r.kind==='directory').sort((a,b)=>a.name.localeCompare(b.name)),entries=[],revisions=[];
+ for(const dir of directories){const record=await idbResult(store.get(dir.path+'/'+name));if(!record)continue;if(record.kind!=='file'||!(record.blob instanceof Blob))throw Error('Legacy library unavailable in '+dir.name+'. Original files retained.');
+  const data=JSON.parse(await record.blob.text()),rows=name===NT_PRESET_FILE?ntValidate(data):name===ndPresetFile?ndPresetValidate(data):name===TA_CATEGORY_FILE?taCategoryValidate(data):taWarrantyValidateCategories(data);entries.push({site:dir.name,rows});revisions.push([record.path,record.id,record.modified,record.cloudId,record.hash,record.size]);
+ }
+ if(!entries.length)return null;
+ const rows=taSharedMerge(name,entries),blob=new Blob([JSON.stringify(rows)],{type:'application/json'});
+ return {path:name,parent:'',name,kind:'file',id:'legacy:'+JSON.stringify(revisions),modified:0,size:blob.size,blob,sharedLegacy:true};
+}
+async function taSharedPut(store,name,rows){
+ if(!taSharedLibraryNames().includes(name))throw Error('Unknown shared library.');
+ const old=await idbResult(store.getMeta(name));if(old&&old.kind!=='file')throw Error('Shared library path conflicts with a folder.');
+ const blob=new Blob([JSON.stringify(rows)],{type:'application/json'});if(blob.size>262144)throw Error('Shared library exceeds its safe storage limit. Existing entries retained.');
+ await idbResult(store.put({path:name,parent:'',name,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob}));
+}
+async function taSharedMaterializeAll(store){
+ for(const name of taSharedLibraryNames()){const record=await taSharedRecord(store,name);if(record?.sharedLegacy)await taSharedPut(store,name,JSON.parse(await record.blob.text()));}
+}
 async function ntRead(site){
- return browserTransaction('readonly',async store=>{const old=await idbResult(store.get(site+'/'+NT_PRESET_FILE));return old?ntValidate(JSON.parse(await old.blob.text())):[];});
+ return browserTransaction('readonly',async store=>{const old=await taSharedRecord(store,NT_PRESET_FILE);return old?ntValidate(JSON.parse(await old.blob.text())):[];});
 }
 async function ntWrite(site,entries,mode='merge',remove='',expected=null){
  const owner=taOwner();if(!owner||!navigator.onLine||window.techOfflineReadOnly?.())throw Error('Reconnect to save Premade Subjects.');
  return browserTransaction('readwrite',async store=>{
   if(owner!==taOwner())throw Error('Account changed.');const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists.');
-  const path=site+'/'+NT_PRESET_FILE,old=await idbResult(store.get(path));if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
+  const old=await taSharedRecord(store,NT_PRESET_FILE);if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
   let rows=old?ntValidate(JSON.parse(await old.blob.text())):[];
   if(expected){const found=rows.find(p=>ntKey(p.subject)===ntKey(expected.subject));if(!ntSame(found,expected))throw Error('This subject changed on another device. Reopen the list before editing.');if(entries.some(p=>ntKey(p.subject)!==ntKey(expected.subject)&&rows.some(x=>ntKey(x.subject)===ntKey(p.subject))))throw Error('Another preset already uses this subject.');}
   if(mode==='create'&&entries.some(p=>rows.some(x=>ntKey(x.subject)===ntKey(p.subject))))throw Error('This premade subject was saved on another device. Review it before updating.');
   if(remove&&(!expected||!entries.length||entries.some(p=>ntKey(p.subject)!==remove)))rows=rows.filter(p=>ntKey(p.subject)!==remove);
   for(const raw of entries){const p=ntNormalize(raw);if(!p.subject)continue;p.subject=p.subject.toUpperCase();const i=rows.findIndex(x=>ntKey(x.subject)===ntKey(p.subject));if(i<0)rows.push(p);else if(mode==='replace')rows[i]=p;else{const existing=rows[i],oldMode=ntPresetMode(existing),newMode=ntPresetMode(p);if(oldMode&&newMode&&oldMode!==newMode)continue;rows[i]={...existing,...Object.fromEntries([...NT_FIELDS,NT_CATEGORY_FIELD].filter(k=>p[k]&&!existing[k]&&!(k==='causes'&&oldMode==='INSTALLATION')).map(k=>[k,p[k]])),mode:ntModeValue(existing.mode)||p.mode};}}
   const json=JSON.stringify(rows);if(new Blob([json]).size>250000)throw Error('Premade Subjects library is full. Remove unused subjects.');
-  if(old&&await old.blob.text()===json)return rows;
-  await idbResult(store.put({path,parent:site,name:NT_PRESET_FILE,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([json],{type:'application/json'})}));return rows;
+  if(old&&!old.sharedLegacy&&await old.blob.text()===json)return rows;
+  await taSharedPut(store,NT_PRESET_FILE,rows);return rows;
  },'preset-write');
 }
 async function ntExtract(f){
@@ -3787,7 +3823,7 @@ function ntSetCreateModeScope(locked){
  filter.hidden=locked;filter.disabled=locked;
 }
 function ntRender(){
- const host=$('ntList');host.replaceChildren();const locked=$('ntPremadeDialog').dataset.createMode==='true',term=ntKey($('ntSearch').value),mode=locked?$('nrMode').value:$('ntModeFilter').value,filtered=!!(term||mode||locked);if(locked){$('ntModeFilter').value=mode;$('ntTitle').textContent=ntSite+' · '+ntModeLabel(mode)+' Premade Subjects';}const rows=ntRows.filter(p=>((!locked&&!mode)||ntModeEligible(p,mode))&&(!term||[...NT_FIELDS,NT_CATEGORY_FIELD].some(k=>ntKey(p[k]).includes(term)))).sort((a,b)=>a.subject.localeCompare(b.subject));
+ const host=$('ntList');host.replaceChildren();const locked=$('ntPremadeDialog').dataset.createMode==='true',term=ntKey($('ntSearch').value),mode=locked?$('nrMode').value:$('ntModeFilter').value,filtered=!!(term||mode||locked);if(locked){$('ntModeFilter').value=mode;$('ntTitle').textContent='All sites · '+ntModeLabel(mode)+' Premade Subjects';}const rows=ntRows.filter(p=>((!locked&&!mode)||ntModeEligible(p,mode))&&(!term||[...NT_FIELDS,NT_CATEGORY_FIELD].some(k=>ntKey(p[k]).includes(term)))).sort((a,b)=>a.subject.localeCompare(b.subject));
  $('ntCount').textContent=filtered?rows.length+' of '+ntRows.length+' saved':ntRows.length+' saved '+(ntRows.length===1?'preset':'presets');
  if(!rows.length){const empty=element('div',undefined,'nd-empty'),icon=element('span');icon.innerHTML=ND_PRESET_ICONS.list;empty.append(icon,element('strong',ntLoading?'Loading presets…':!ntReady?'Presets unavailable':filtered?'No matching presets':'No premade subjects yet'),element('span',filtered?(locked?'No saved subjects match this report mode and search.':'Try another search or mode.'):ntReady?'Use Save Premade in Technical Report.':'Check the message below.','muted'));host.append(empty);}
  for(const p of rows){const key=ntKey(p.subject),card=element('article',undefined,'nd-preset-row'+(ntEditing&&ntKey(ntEditing.subject)===key?' is-editing':'')),top=element('div',undefined,'nd-preset-top'),head=element('button',undefined,'nd-preset-head'),quick=element('button',undefined,'nd-quick-use'),chevron=element('span');head.type=quick.type='button';chevron.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';head.append(element('strong',p.subject),chevron);quick.innerHTML=ND_PRESET_ICONS.use;quick.title='Use preset';quick.setAttribute('aria-label','Quick use: '+p.subject);quick.onclick=()=>ntApply(p);top.append(head,quick);card.append(top);
@@ -3804,7 +3840,7 @@ async function ntLoad(site){
  finally{if(serial===ntEpoch){ntLoading=false;if($('ntPremadeDialog').open)ntRender();}}
 }
 function ntSuggest(){ntCreateSuggestions.close();}
-$('ntPremadeOpen').onclick=async()=>{if(nrFormBlocked()||ntModalBusy||$('nrType').value!=='TECHNICAL-REPORT'||!nrRequireMode())return;const site=$('nrSite').value;if(!sites.includes(site))return;ntSite=site;ntSuggest();ntRows=[];ntExpanded=null;ntReady=false;ntEditorClose();ntMessage();$('ntSearch').value='';ntSetCreateModeScope(true);$('ntTitle').textContent=site+' · '+ntModeLabel($('nrMode').value)+' Premade Subjects';ntLoading=true;ntRender();$('ntPremadeDialog').showModal();await ntLoad(site);};
+$('ntPremadeOpen').onclick=async()=>{if(nrFormBlocked()||ntModalBusy||$('nrType').value!=='TECHNICAL-REPORT'||!nrRequireMode())return;const site=$('nrSite').value;if(!sites.includes(site))return;ntSite=site;ntSuggest();ntRows=[];ntExpanded=null;ntReady=false;ntEditorClose();ntMessage();$('ntSearch').value='';ntSetCreateModeScope(true);$('ntTitle').textContent='All sites · '+ntModeLabel($('nrMode').value)+' Premade Subjects';ntLoading=true;ntRender();$('ntPremadeDialog').showModal();await ntLoad(site);};
 $('ntClose').onclick=()=>{if(!ntModalBusy)$('ntPremadeDialog').close();};
 $('ntPremadeDialog').addEventListener('cancel',e=>{if(ntModalBusy)e.preventDefault();});
 $('ntPremadeDialog').addEventListener('close',()=>{if($('ntPremadeDialog').open)return;ntEditorClose();ntExpanded=null;ntSetCreateModeScope(false);});
@@ -3975,7 +4011,7 @@ function ndPresetSetEditorVisible(visible){$('ndPresetEditorDialog').hidden=!vis
 function ndPresetCloseEditor(){if(ndPresetWorking)return;ndPresetSetEditorVisible(false);ndPresetReset();ndPresetMessage('');ndPresetRender();$('ndPresetSearch').focus();}
 
 function ndPresetValidate(data){if(!Array.isArray(data)||data.some(p=>!p||typeof p.id!=='string'||!p.id||Object.keys(ndPresetFields).some(k=>typeof p[k]!=='string')||!p.issue.trim()||(p.equipmentCategory!==undefined&&typeof p.equipmentCategory!=='string'))||new Set(data.map(p=>p.id)).size!==data.length)throw Error('Invalid preset storage. Your existing file has not been overwritten.');return data.map(p=>({...p,status:'',equipmentCategory:p.equipmentCategory||''}));}
-async function ndPresetRead(dir){for await(const [name,h] of dir.entries()){if(name!==ndPresetFile)continue;if(h.kind!=='file')throw Error('Preset storage path is not a file.');return ndPresetValidate(JSON.parse(await (await h.getFile()).text()));}return [];}
+async function ndPresetRead(dir){return browserTransaction('readonly',async store=>{const old=await taSharedRecord(store,ndPresetFile);return old?ndPresetValidate(JSON.parse(await old.blob.text())):[];});}
 const ndImportFields=['issue','action','status','remarks','recommendation'];
 const ndImportLabels={issue:'Issue',action:'Action Taken',status:'Status',remarks:'Remarks',recommendation:'Recommendation'};
 /* Utility extracted: ndImportKey */
@@ -4029,14 +4065,14 @@ async function ndImportSaveSelected(){
  try{
  const result=await browserTransaction('readwrite',async store=>{
   const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists. Reopen Premade Issues.');
-  const path=site+'/'+ndPresetFile,old=await idbResult(store.get(path));
+  const old=await taSharedRecord(store,ndPresetFile);
   if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
   const existing=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
   const merged=ndMergeImportedPresets(existing,selected,browserEntryId);
-  if(merged.added){const record={path,parent:site,name:ndPresetFile,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(merged.rows,null,2)],{type:'application/json'})};await idbResult(store.put(record));}
+  if(merged.added||old?.sharedLegacy)await taSharedPut(store,ndPresetFile,merged.rows);
   return merged;
  },'fast-report');
- ndPresetRows=result.rows;ndImportSaving=false;ndImportClose();$('ndPresetSearch').value='';ndPresetRender();ndPresetMessage('Imported '+result.added+' premade issue(s) to '+site+'. '+result.skipped+' duplicate(s) skipped. Existing presets preserved.');
+ ndPresetRows=result.rows;ndImportSaving=false;ndImportClose();$('ndPresetSearch').value='';ndPresetRender();ndPresetMessage('Imported '+result.added+' premade issue(s) to the shared library. '+result.skipped+' duplicate(s) skipped. Existing presets preserved.');
  }catch(e){$('ndImportStatus').textContent='Import could not be confirmed: '+e.message;techToast($('ndImportStatus').textContent,'error');ndImportSaving=false;ndImportControls();}
 }
 $('ndImportChoose').onclick=()=>{if(!ndPresetWorking&&ndPresetReady)$('ndImportFiles').click();};
@@ -4060,13 +4096,13 @@ function ndPresetRender(){
  for(const [label,icon,fn] of [['Use preset','use',()=>ndPresetApply(p)],['Edit','edit',()=>ndPresetShowEditor(p)],['Delete','delete',async()=>{if(await techConfirm({"title":"Delete premade issue?","message":"This saved preset will be removed. Existing reports will not change.","accept":"Delete preset","tone":"danger"}))ndPresetChange('delete',p.id);}]]){const b=document.createElement('button');b.type='button';b.innerHTML=ND_PRESET_ICONS[icon];b.setAttribute('aria-label',label);b.title=label;if(label==='Use preset'){b.className='primary';b.append(document.createTextNode(label));}else b.className='nd-icon-action'+(label==='Delete'?' nd-delete':'');b.onclick=fn;actions.append(b);}details.append(actions);card.append(details);list.append(card);}
  ndPresetControls();
 }
-async function ndPresetOpen(editor=null){if((editor?(busy||nrWorking):nrFormBlocked())||ndPresetWorking||$('ndPresetDialog').open)return;if(editor){if(editor!==editSession||editorWorking||!editor.dailyPresetGroups)return;}else if($('nrType').value!=='DAILY-REPORT')return;const site=editor?editor.q.savedRow.site:$('nrSite').value;if(!root||!sites.includes(site)||taDeleteJob?.site===site){if(editor)editorStatus('Select a registered site first.','error');else nrMessage('Select a registered site first.',true);return;}ndPresetEditor=editor;ndPresetSite=site;ndPresetRoot=root;taBindCategoryAuto($('ndPresetEquipmentCategory'),$('ndPresetIssue'));void taLoadCategorySelect($('ndPresetEquipmentCategory'),site,'');ndPresetReady=false;ndPresetWorking=true;ndPresetRows=[];ndExpandedPreset=null;ndPresetSetEditorVisible(false);ndPresetReset();$('ndPresetSearch').value='';$('ndPresetTitle').textContent=site+' · Premade issues';ndPresetMessage('Loading presets…');ndPresetRender();$('ndPresetDialog').showModal();try{ndPresetRows=await ndPresetRead(await ndPresetRoot.getDirectoryHandle(site));ndPresetReady=true;ndPresetMessage('');}catch(e){ndPresetMessage('Could not load presets: '+e.message,true);}finally{ndPresetWorking=false;ndPresetRender();}}
+async function ndPresetOpen(editor=null){if((editor?(busy||nrWorking):nrFormBlocked())||ndPresetWorking||$('ndPresetDialog').open)return;if(editor){if(editor!==editSession||editorWorking||!editor.dailyPresetGroups)return;}else if($('nrType').value!=='DAILY-REPORT')return;const site=editor?editor.q.savedRow.site:$('nrSite').value;if(!root||!sites.includes(site)||taDeleteJob?.site===site){if(editor)editorStatus('Select a registered site first.','error');else nrMessage('Select a registered site first.',true);return;}ndPresetEditor=editor;ndPresetSite=site;ndPresetRoot=root;taBindCategoryAuto($('ndPresetEquipmentCategory'),$('ndPresetIssue'));void taLoadCategorySelect($('ndPresetEquipmentCategory'),site,'');ndPresetReady=false;ndPresetWorking=true;ndPresetRows=[];ndExpandedPreset=null;ndPresetSetEditorVisible(false);ndPresetReset();$('ndPresetSearch').value='';$('ndPresetTitle').textContent='All sites · Premade issues';ndPresetMessage('Loading presets…');ndPresetRender();$('ndPresetDialog').showModal();try{ndPresetRows=await ndPresetRead(await ndPresetRoot.getDirectoryHandle(site));ndPresetReady=true;ndPresetMessage('');}catch(e){ndPresetMessage('Could not load presets: '+e.message,true);}finally{ndPresetWorking=false;ndPresetRender();}}
 function ndPresetSame(a,b){return !!a&&!!b&&a.id===b.id&&Object.keys(ndPresetFields).every(k=>a[k]===b[k])&&(a.equipmentCategory||'')===(b.equipmentCategory||'');}
 function ndPresetSaveError(e){return e?.network||/failed to fetch|network request|networkerror|load failed|timed out/i.test(e?.message||'')?'Connection interrupted while saving. Your draft is still here. Reconnect and retry Save Premade or Save changes.':(e?.message||'Save could not be confirmed. Your draft is still here.');}
 async function ndPresetFindMatch(site,issue,original=null){
  return browserTransaction('readwrite',async store=>{
   const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists.');
-  const old=await idbResult(store.get(site+'/'+ndPresetFile));if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
+  const old=await taSharedRecord(store,ndPresetFile);if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
   const rows=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
   if(original?.id){const found=rows.find(p=>p.id===original.id);if(!found)throw Error('The original preset no longer exists. Select another preset or start a new issue.');if(!ndPresetSame(found,original))throw Error('The original preset changed on another device. Select it again before updating.');if(rows.some(p=>p.id!==found.id&&ndImportKey(p.issue)===ndImportKey(issue)))throw Error('Another preset already uses this issue. Choose a different issue name.');return found;}
   const matches=rows.filter(p=>ndImportKey(p.issue)===ndImportKey(issue));
@@ -4077,7 +4113,7 @@ async function ndPresetFindMatch(site,issue,original=null){
 async function ndPresetWrite(site,kind,id,values,expected=null){
  return browserTransaction('readwrite',async store=>{
    const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists.');
-   const path=site+'/'+ndPresetFile,old=await idbResult(store.get(path));if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
+   const old=await taSharedRecord(store,ndPresetFile);if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
    const rows=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
    if(id!==null&&!rows.some(p=>p.id===id))throw Error('This preset no longer exists. Close and reopen the list.');
    if(expected&&!ndPresetSame(rows.find(p=>p.id===id),expected))throw Error('This preset changed on another device. Review the latest version before overwriting.');
@@ -4086,7 +4122,7 @@ async function ndPresetWrite(site,kind,id,values,expected=null){
     if(rows.some(p=>p.id!==id&&ndImportKey(p.issue)===ndImportKey(values.issue)))throw Error('An identical issue is already saved. Edit the existing preset or use a different issue.');
     if(id===null)rows.push({id:browserEntryId(),...values,status:''});else rows[rows.findIndex(p=>p.id===id)]={id,...values,status:''};
    }else rows.splice(rows.findIndex(p=>p.id===id),1);
-   await idbResult(store.put({path,parent:site,name:ndPresetFile,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(rows,null,2)],{type:'application/json'})}));return rows;
+   await taSharedPut(store,ndPresetFile,rows);return rows;
   },'preset-write');
 }
 async function ndPresetChange(kind,id=null,values=null){

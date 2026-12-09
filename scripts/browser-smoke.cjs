@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.59');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,'v7.60');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
         assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
@@ -1243,6 +1243,22 @@ const server=http.createServer((req,res)=>{
         });
         assert.deepEqual(warrantyOverviewSlide,{initial:true,opened:true,rotated:true,closed:true,preserved:true,rerender:true,states:[true,false]});
         console.log('PASS: '+name+' warranty overview slide toggle preserves management controls and expanded state.');
+        const sharedLibraries=await page.evaluate(async()=>{
+          const map=new Map(),request=fn=>{const r={};queueMicrotask(()=>{try{r.result=fn();r.onsuccess?.();}catch(e){r.error=e;r.onerror?.();}});return r;},store={get:k=>request(()=>map.get(k)),getMeta:k=>request(()=>map.get(k)),put:r=>request(()=>map.set(r.path,r)),index:()=>({getAll:p=>request(()=>[...map.values()].filter(r=>r.parent===p))})};
+          const put=(site,name,rows)=>map.set(site+'/'+name,{path:site+'/'+name,parent:site,name,kind:'file',id:site+name,modified:1,blob:new Blob([JSON.stringify(rows)])});
+          for(const site of ['MCIA','PANGLAO'])map.set(site,{path:site,parent:'',name:site,kind:'directory',id:site});
+          const base={action:'Inspect',causes:'',recommendation:'',status:'',remarks:'',equipmentCategory:'GP60'};
+          put('MCIA',NT_PRESET_FILE,[{...base,subject:'GP60 INSTALLATION',mode:'INSTALLATION'}]);put('PANGLAO',NT_PRESET_FILE,[{...base,subject:'GP60 INSTALLATION',mode:'INSTALLATION'},{...base,subject:'GP60 FAULT',mode:'DAMAGED'}]);
+          put('MCIA',ndPresetFile,[{...base,id:'same',issue:'Reader fault'}]);put('PANGLAO',ndPresetFile,[{...base,id:'same',issue:'Reader fault',action:'Replace reader'}]);
+          put('MCIA',TA_CATEGORY_FILE,[{name:'GP60',keywords:['reader']}]);put('PANGLAO',TA_CATEGORY_FILE,[{name:'GP60',keywords:['card']},{name:'UPS',keywords:[]}]);
+          put('MCIA',TA_WARRANTY_CATEGORY_FILE,[{name:'GP60',installation:false}]);put('PANGLAO',TA_WARRANTY_CATEGORY_FILE,[{name:'GP60',installation:true},{name:'UPS',installation:true}]);
+          const read=async n=>JSON.parse(await (await taSharedRecord(store,n)).blob.text()),legacy=await read(ndPresetFile),technical=await read(NT_PRESET_FILE),categories=await read(TA_CATEGORY_FILE),rules=(await taWarrantyRulesFromStore(store,'MCIA')).rows;
+          await taSharedMaterializeAll(store);const originals=map.has('MCIA/'+ndPresetFile)&&map.has('PANGLAO/'+ndPresetFile),masters=taSharedLibraryNames().every(n=>map.get(n)?.parent==='');
+          await taSharedPut(store,ndPresetFile,[]);const noResurrection=(await read(ndPresetFile)).length===0;map.delete('MCIA');for(const k of [...map.keys()])if(k.startsWith('MCIA/'))map.delete(k);
+          const survives=(await read(NT_PRESET_FILE)).length===2;return {legacy:legacy.length,uniqueIds:new Set(legacy.map(x=>x.id)).size,conflict:legacy.some(x=>x.issue.includes('PANGLAO')),technical:technical.length,keywords:categories[0].keywords.sort(),rules:rules.map(x=>[x.name,x.installation]),originals,masters,noResurrection,survives};
+        });
+        assert.deepEqual(sharedLibraries,{legacy:2,uniqueIds:2,conflict:true,technical:2,keywords:['card','reader'],rules:[['GP60',true],['UPS',true]],originals:true,masters:true,noResurrection:true,survives:true});
+        console.log('PASS: '+name+' account-wide library migration, conflict retention, root masters and no resurrection.');
         const compactWarranty=await page.evaluate(async()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';const management=element('section',undefined,'ta-wc-management');host.append(management);
           const card=element('article',undefined,'ta-warranty-card'),row={id:'compact-test',equipment:'GP60',location:'T2 EMPLOYEE EXIT'};card.dataset.state='active';card.dataset.wcSearch='gp60 t2 employee exit';

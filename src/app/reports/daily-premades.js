@@ -132,7 +132,7 @@ function ndPresetSetEditorVisible(visible){$('ndPresetEditorDialog').hidden=!vis
 function ndPresetCloseEditor(){if(ndPresetWorking)return;ndPresetSetEditorVisible(false);ndPresetReset();ndPresetMessage('');ndPresetRender();$('ndPresetSearch').focus();}
 
 function ndPresetValidate(data){if(!Array.isArray(data)||data.some(p=>!p||typeof p.id!=='string'||!p.id||Object.keys(ndPresetFields).some(k=>typeof p[k]!=='string')||!p.issue.trim()||(p.equipmentCategory!==undefined&&typeof p.equipmentCategory!=='string'))||new Set(data.map(p=>p.id)).size!==data.length)throw Error('Invalid preset storage. Your existing file has not been overwritten.');return data.map(p=>({...p,status:'',equipmentCategory:p.equipmentCategory||''}));}
-async function ndPresetRead(dir){for await(const [name,h] of dir.entries()){if(name!==ndPresetFile)continue;if(h.kind!=='file')throw Error('Preset storage path is not a file.');return ndPresetValidate(JSON.parse(await (await h.getFile()).text()));}return [];}
+async function ndPresetRead(dir){return browserTransaction('readonly',async store=>{const old=await taSharedRecord(store,ndPresetFile);return old?ndPresetValidate(JSON.parse(await old.blob.text())):[];});}
 const ndImportFields=['issue','action','status','remarks','recommendation'];
 const ndImportLabels={issue:'Issue',action:'Action Taken',status:'Status',remarks:'Remarks',recommendation:'Recommendation'};
 /* Utility extracted: ndImportKey */
@@ -186,14 +186,14 @@ async function ndImportSaveSelected(){
  try{
  const result=await browserTransaction('readwrite',async store=>{
   const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists. Reopen Premade Issues.');
-  const path=site+'/'+ndPresetFile,old=await idbResult(store.get(path));
+  const old=await taSharedRecord(store,ndPresetFile);
   if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
   const existing=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
   const merged=ndMergeImportedPresets(existing,selected,browserEntryId);
-  if(merged.added){const record={path,parent:site,name:ndPresetFile,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(merged.rows,null,2)],{type:'application/json'})};await idbResult(store.put(record));}
+  if(merged.added||old?.sharedLegacy)await taSharedPut(store,ndPresetFile,merged.rows);
   return merged;
  },'fast-report');
- ndPresetRows=result.rows;ndImportSaving=false;ndImportClose();$('ndPresetSearch').value='';ndPresetRender();ndPresetMessage('Imported '+result.added+' premade issue(s) to '+site+'. '+result.skipped+' duplicate(s) skipped. Existing presets preserved.');
+ ndPresetRows=result.rows;ndImportSaving=false;ndImportClose();$('ndPresetSearch').value='';ndPresetRender();ndPresetMessage('Imported '+result.added+' premade issue(s) to the shared library. '+result.skipped+' duplicate(s) skipped. Existing presets preserved.');
  }catch(e){$('ndImportStatus').textContent='Import could not be confirmed: '+e.message;techToast($('ndImportStatus').textContent,'error');ndImportSaving=false;ndImportControls();}
 }
 $('ndImportChoose').onclick=()=>{if(!ndPresetWorking&&ndPresetReady)$('ndImportFiles').click();};
@@ -217,13 +217,13 @@ function ndPresetRender(){
  for(const [label,icon,fn] of [['Use preset','use',()=>ndPresetApply(p)],['Edit','edit',()=>ndPresetShowEditor(p)],['Delete','delete',async()=>{if(await techConfirm({"title":"Delete premade issue?","message":"This saved preset will be removed. Existing reports will not change.","accept":"Delete preset","tone":"danger"}))ndPresetChange('delete',p.id);}]]){const b=document.createElement('button');b.type='button';b.innerHTML=ND_PRESET_ICONS[icon];b.setAttribute('aria-label',label);b.title=label;if(label==='Use preset'){b.className='primary';b.append(document.createTextNode(label));}else b.className='nd-icon-action'+(label==='Delete'?' nd-delete':'');b.onclick=fn;actions.append(b);}details.append(actions);card.append(details);list.append(card);}
  ndPresetControls();
 }
-async function ndPresetOpen(editor=null){if((editor?(busy||nrWorking):nrFormBlocked())||ndPresetWorking||$('ndPresetDialog').open)return;if(editor){if(editor!==editSession||editorWorking||!editor.dailyPresetGroups)return;}else if($('nrType').value!=='DAILY-REPORT')return;const site=editor?editor.q.savedRow.site:$('nrSite').value;if(!root||!sites.includes(site)||taDeleteJob?.site===site){if(editor)editorStatus('Select a registered site first.','error');else nrMessage('Select a registered site first.',true);return;}ndPresetEditor=editor;ndPresetSite=site;ndPresetRoot=root;taBindCategoryAuto($('ndPresetEquipmentCategory'),$('ndPresetIssue'));void taLoadCategorySelect($('ndPresetEquipmentCategory'),site,'');ndPresetReady=false;ndPresetWorking=true;ndPresetRows=[];ndExpandedPreset=null;ndPresetSetEditorVisible(false);ndPresetReset();$('ndPresetSearch').value='';$('ndPresetTitle').textContent=site+' · Premade issues';ndPresetMessage('Loading presets…');ndPresetRender();$('ndPresetDialog').showModal();try{ndPresetRows=await ndPresetRead(await ndPresetRoot.getDirectoryHandle(site));ndPresetReady=true;ndPresetMessage('');}catch(e){ndPresetMessage('Could not load presets: '+e.message,true);}finally{ndPresetWorking=false;ndPresetRender();}}
+async function ndPresetOpen(editor=null){if((editor?(busy||nrWorking):nrFormBlocked())||ndPresetWorking||$('ndPresetDialog').open)return;if(editor){if(editor!==editSession||editorWorking||!editor.dailyPresetGroups)return;}else if($('nrType').value!=='DAILY-REPORT')return;const site=editor?editor.q.savedRow.site:$('nrSite').value;if(!root||!sites.includes(site)||taDeleteJob?.site===site){if(editor)editorStatus('Select a registered site first.','error');else nrMessage('Select a registered site first.',true);return;}ndPresetEditor=editor;ndPresetSite=site;ndPresetRoot=root;taBindCategoryAuto($('ndPresetEquipmentCategory'),$('ndPresetIssue'));void taLoadCategorySelect($('ndPresetEquipmentCategory'),site,'');ndPresetReady=false;ndPresetWorking=true;ndPresetRows=[];ndExpandedPreset=null;ndPresetSetEditorVisible(false);ndPresetReset();$('ndPresetSearch').value='';$('ndPresetTitle').textContent='All sites · Premade issues';ndPresetMessage('Loading presets…');ndPresetRender();$('ndPresetDialog').showModal();try{ndPresetRows=await ndPresetRead(await ndPresetRoot.getDirectoryHandle(site));ndPresetReady=true;ndPresetMessage('');}catch(e){ndPresetMessage('Could not load presets: '+e.message,true);}finally{ndPresetWorking=false;ndPresetRender();}}
 function ndPresetSame(a,b){return !!a&&!!b&&a.id===b.id&&Object.keys(ndPresetFields).every(k=>a[k]===b[k])&&(a.equipmentCategory||'')===(b.equipmentCategory||'');}
 function ndPresetSaveError(e){return e?.network||/failed to fetch|network request|networkerror|load failed|timed out/i.test(e?.message||'')?'Connection interrupted while saving. Your draft is still here. Reconnect and retry Save Premade or Save changes.':(e?.message||'Save could not be confirmed. Your draft is still here.');}
 async function ndPresetFindMatch(site,issue,original=null){
  return browserTransaction('readwrite',async store=>{
   const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists.');
-  const old=await idbResult(store.get(site+'/'+ndPresetFile));if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
+  const old=await taSharedRecord(store,ndPresetFile);if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
   const rows=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
   if(original?.id){const found=rows.find(p=>p.id===original.id);if(!found)throw Error('The original preset no longer exists. Select another preset or start a new issue.');if(!ndPresetSame(found,original))throw Error('The original preset changed on another device. Select it again before updating.');if(rows.some(p=>p.id!==found.id&&ndImportKey(p.issue)===ndImportKey(issue)))throw Error('Another preset already uses this issue. Choose a different issue name.');return found;}
   const matches=rows.filter(p=>ndImportKey(p.issue)===ndImportKey(issue));
@@ -234,7 +234,7 @@ async function ndPresetFindMatch(site,issue,original=null){
 async function ndPresetWrite(site,kind,id,values,expected=null){
  return browserTransaction('readwrite',async store=>{
    const dir=await idbResult(store.getMeta(site));if(!dir||dir.kind!=='directory'||dir.parent!=='')throw Error('Site no longer exists.');
-   const path=site+'/'+ndPresetFile,old=await idbResult(store.get(path));if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
+   const old=await taSharedRecord(store,ndPresetFile);if(old&&old.kind!=='file')throw Error('Preset storage path is not a file.');
    const rows=old?ndPresetValidate(JSON.parse(await old.blob.text())):[];
    if(id!==null&&!rows.some(p=>p.id===id))throw Error('This preset no longer exists. Close and reopen the list.');
    if(expected&&!ndPresetSame(rows.find(p=>p.id===id),expected))throw Error('This preset changed on another device. Review the latest version before overwriting.');
@@ -243,7 +243,7 @@ async function ndPresetWrite(site,kind,id,values,expected=null){
     if(rows.some(p=>p.id!==id&&ndImportKey(p.issue)===ndImportKey(values.issue)))throw Error('An identical issue is already saved. Edit the existing preset or use a different issue.');
     if(id===null)rows.push({id:browserEntryId(),...values,status:''});else rows[rows.findIndex(p=>p.id===id)]={id,...values,status:''};
    }else rows.splice(rows.findIndex(p=>p.id===id),1);
-   await idbResult(store.put({path,parent:site,name:ndPresetFile,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(rows,null,2)],{type:'application/json'})}));return rows;
+   await taSharedPut(store,ndPresetFile,rows);return rows;
   },'preset-write');
 }
 async function ndPresetChange(kind,id=null,values=null){

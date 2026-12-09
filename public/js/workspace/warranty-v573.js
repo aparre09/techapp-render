@@ -6,7 +6,7 @@ function taWarrantyValidateCategories(rows){
 }
 async function taWarrantyReadCategories(record){if(!record)return taWarrantyDefaults();if(record.kind!=='file'||!(record.blob instanceof Blob)||record.blob.size>262144)throw Error('Warranty category settings unavailable.');return taWarrantyValidateCategories(JSON.parse(await record.blob.text()));}
 function taWarrantyMergeMasterCategories(master,configured){const enabled=new Set(configured.filter(x=>x.installation!==false).map(x=>taCategoryKey(x.name)));return master.map(x=>({name:x.name,keywords:[],installation:enabled.has(taCategoryKey(x.name)),replacement:false}));}
-async function taWarrantyRulesFromStore(store,site){const [record,masterRecord]=await Promise.all([idbResult(store.get(browserPath(site,TA_WARRANTY_CATEGORY_FILE))),idbResult(store.get(browserPath(site,TA_CATEGORY_FILE)))]);let master=taCategoryDefaults();if(masterRecord){if(masterRecord.kind!=='file'||!(masterRecord.blob instanceof Blob))throw Error('Equipment category settings unavailable.');master=taCategoryValidate(JSON.parse(await masterRecord.blob.text()));}const configured=await taWarrantyReadCategories(record);return {rows:taWarrantyMergeMasterCategories(master,configured),record:record||null,masterRecord:masterRecord||null};}
+async function taWarrantyRulesFromStore(store,site){const [record,masterRecord]=await Promise.all([taSharedRecord(store,TA_WARRANTY_CATEGORY_FILE),taSharedRecord(store,TA_CATEGORY_FILE)]);let master=taCategoryDefaults();if(masterRecord){if(masterRecord.kind!=='file'||!(masterRecord.blob instanceof Blob))throw Error('Equipment category settings unavailable.');master=taCategoryValidate(JSON.parse(await masterRecord.blob.text()));}const configured=await taWarrantyReadCategories(record);return {rows:taWarrantyMergeMasterCategories(master,configured),record:record||null,masterRecord:masterRecord||null};}
 /* Utility extracted: taWarrantyMatch */
 /* Utility extracted: taWarrantyLegacyInstallation */
 /* Utility extracted: taWarrantyLegacyReplacement */
@@ -111,10 +111,10 @@ function taWarrantyLocate(site,source,wordOnly=false,historyPopup=null){
 }
 function taWarrantyCategoryListPanel(host,site,siteId,valid){
  const panel=element('section',undefined,'ta-category-list ta-warranty-category-table'),head=element('div',undefined,'ta-category-list-head'),body=element('div',undefined,'ta-category-list-body'),list=element('div',undefined,'ta-category-list-rows'),message=element('p',undefined,'muted');
- head.append(element('h3','Warranty Category List'));message.setAttribute('role','status');body.append(element('p','Select registered equipment categories eligible for warranty. Only Resolved Installation reports qualify. Changes are saved automatically.','ta-warranty-muted'),list,message);panel.append(head,body);host.append(panel);
+ head.append(element('h3','Warranty Category List'));message.setAttribute('role','status');body.append(element('p','Select registered equipment categories eligible for warranty. Only Resolved Installation reports qualify. Changes apply to all sites and are saved automatically.','ta-warranty-muted'),list,message);panel.append(head,body);host.append(panel);
  let config=null,working=false;panel.taCanReturn=()=>!working;
  const writable=()=>valid()&&!busy&&!working&&!taDeletePathPending(site)&&navigator.onLine&&!window.techOfflineReadOnly?.();
- const path=browserPath(site,TA_WARRANTY_CATEGORY_FILE),masterPath=browserPath(site,TA_CATEGORY_FILE);
+ const path=TA_WARRANTY_CATEGORY_FILE,masterPath=TA_CATEGORY_FILE;
  function render(){
   list.replaceChildren();if(!config)return;
   if(!config.rows.length){list.append(element('p','No equipment categories registered. Add categories in Equipment Analytics first.','muted'));return;}
@@ -130,8 +130,8 @@ function taWarrantyCategoryListPanel(host,site,siteId,valid){
   if(!config||!writable())return;let clean;try{clean=taWarrantyValidateCategories(next);}catch(e){message.textContent=e.message;return;}working=true;message.textContent='Saving…';render();
   try{await browserTransaction('readwrite',async store=>{
    if(!valid()||taDeletePathPending(site))throw Error('Account or site changed.');const dir=await idbResult(store.getMeta(site));if(dir?.kind!=='directory'||dir.id!==siteId)throw Error('Site changed.');
-   const old=await idbResult(store.getMeta(path)),master=await idbResult(store.getMeta(masterPath));if(!!old!==!!config.record||(old&&!editorSameRecord(old,config.record))||!!master!==!!config.masterRecord||(master&&!editorSameRecord(master,config.masterRecord)))throw Error('Categories changed on another device. Reopen the list.');
-   await idbResult(store.put({path,parent:site,name:TA_WARRANTY_CATEGORY_FILE,kind:'file',id:old?.id||browserEntryId(),modified:Math.max(Date.now(),(old?.modified||0)+1),blob:new Blob([JSON.stringify(clean)],{type:'application/json'})}));
+   const old=await taSharedRecord(store,path),master=await taSharedRecord(store,masterPath);if(!!old!==!!config.record||(old&&!editorSameRecord(old,config.record))||!!master!==!!config.masterRecord||(master&&!editorSameRecord(master,config.masterRecord)))throw Error('Categories changed on another device. Reopen the list.');
+   await taSharedPut(store,TA_WARRANTY_CATEGORY_FILE,clean);
   });if(valid()){config=await load();message.textContent='Warranty eligibility saved.';}}
   catch(e){if(valid()){message.textContent='Could not confirm update: '+e.message;config=null;}}finally{working=false;if(valid())render();}
  }
