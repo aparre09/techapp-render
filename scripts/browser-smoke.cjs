@@ -1082,6 +1082,36 @@ const server=http.createServer((req,res)=>{
           dlg.close();return {mobile,initial,stats,aligned,initialDetail,selected,rec,afterDetail,backVisible,filtered,filteredTitle,empty,header,siteHidden,duplicateHeading,reset,menuLayout};
         });
         assert.deepEqual(pendingLayout.menuLayout,{menuRemoved:true,statusEditRemoved:true,viewLabel:'Edit Word',containsNav:false,buttons:['Edit Word','Create Troubleshoot']});
+        const resolvedHistory=await page.evaluate(()=>{
+          const dlg=$('taWorkspaceDialog'),host=$('taWorkspaceBody');
+          const base={verified:true,noIssue:false,status:'Resolved',type:'TECHNICAL-REPORT',mode:'DAMAGED',date:'2026-12-08',equipmentCategory:'GP60',r:{name:'resolved.docx'}};
+          const candidates=[{...base,issue:'Reader repaired',location:'T2 EXIT'},{...base,issue:'Daily fault repaired',location:'T1 ENTRY',type:'DAILY-REPORT',mode:''},{...base,issue:'New installation',mode:'INSTALLATION'},{...base,issue:'Pending fault',status:'Pending'},{...base,issue:'Unreadable',verified:false},{...base,issue:'No issue',noIssue:true}];
+          const resolved=taResolvedIssueItems(candidates);
+          const pending=[{...base,issue:'Pending fault',status:'Pending',location:'T3'}];
+          taWorkspaceOpen('Pending Issues','MCIA');
+          try{
+            taRenderPendingSplit(host,pending,'MCIA',[],'test',()=>dlg.open,null,resolved);
+            const list=()=>[...host.querySelectorAll('.ta-p7-item')],tab=key=>host.querySelector('[data-pending-status="'+key+'"]');
+            const initial=list().length,labels=[tab('pending').textContent,tab('resolved').textContent];
+            tab('resolved').click();
+            const titles=list().map(x=>x.querySelector('strong').textContent);
+            const statuses=list().map(x=>x.querySelector('.ta-pending-v504-status').textContent);
+            const locations=[...host.querySelector('.ta-pending-filter select').options].map(x=>x.value);
+            const footer=host.querySelector('.ta-p7-footer').textContent;
+            list()[0].click();
+            const detail=host.querySelector('.ta-p7-detail'),actions=[...detail.querySelectorAll('.ta-p7-commands button')].map(b=>b.textContent);
+            const steps=[...detail.querySelectorAll('[data-progress-state]')].map(x=>x.dataset.progressState);
+            const detailText=detail.textContent;
+            const headerActions=[...detail.querySelectorAll('.ta-p7-header-actions button')].map(b=>b.getAttribute('aria-label'));
+            if(matchMedia('(max-width:700px)').matches)$('taWorkspaceClose').click();
+            const search=$('taPendingSearch');search.value='Daily fault';search.dispatchEvent(new Event('input'));const filtered=list().length;
+            search.value='';search.dispatchEvent(new Event('input'));tab('pending').click();const back=list().map(x=>x.querySelector('strong').textContent);
+            return {initial,labels,titles,statuses,locations,footer,actions,steps,hasOpenAge:detailText.includes('days open'),headerActions,filtered,back};
+          }finally{dlg.close();}
+        });
+        assert.deepEqual(resolvedHistory,{initial:1,labels:['Pending (1)','Resolved (2)'],titles:['Reader repaired','Daily fault repaired'],statuses:['Resolved','Resolved'],locations:['','T1 ENTRY','T2 EXIT'],footer:'Showing 2 of 2 resolved issues.',actions:['Edit Word'],steps:['done','done'],hasOpenAge:false,headerActions:['View Word','Locate Word'],filtered:1,back:['Pending fault']});
+        console.log('PASS: '+name+' resolved issue history, status filtering, completed progress, and return to pending.');
+
         const pendingTroubleshootData=await page.evaluate(()=>{const q=taPendingTroubleshootData('MCIA',{date:{value:'2026-12-08'},location:{value:'OTHER LOCATION'},subject:{value:' reader fault '},equipmentCategory:{value:'GP60'},status:{value:'Pending'},remarks:{value:'Follow up'}},'T2','GP60');return {type:q.type,mode:q.mode,subject:q.subject,site:q.site,location:q.location,category:q.equipmentCategory,status:q.status,remarks:q.remarks,linked:Object.hasOwn(q,'warrantyLink')};});assert.deepEqual(pendingTroubleshootData,{type:'TECHNICAL-REPORT',mode:'DAMAGED',subject:'READER FAULT',site:'MCIA',location:'T2',category:'GP60',status:'Resolved',remarks:'Follow up',linked:false});
         const pendingAI=await page.evaluate(()=>{const parent=$('taWorkspaceDialog');taWorkspaceOpen('Pending Issues','MCIA');const popup=element('dialog',undefined,'ta-pending-troubleshoot-popup'),trigger=element('button','Generate AI');trigger.type='button';let picked='';const panel=taPendingAiChoices(trigger,[{label:'Gemini AI',run:()=>picked='gemini'},{label:'Groq AI',run:()=>picked='groq'}],()=>true);popup.append(trigger,panel);parent.append(popup);popup.showModal();try{const initial=panel.hidden;trigger.click();const providers=[...panel.querySelectorAll('button')].map(b=>b.textContent),inside=panel.closest('dialog')===popup,visible=!panel.hidden&&getComputedStyle(panel).display!=='none';panel.querySelectorAll('button')[1].click();return {initial,providers,inside,visible,picked,closed:panel.hidden,expanded:trigger.getAttribute('aria-expanded')};}finally{popup.close();popup.remove();parent.close();}});assert.deepEqual(pendingAI,{initial:true,providers:['Gemini AI','Groq AI'],inside:true,visible:true,picked:'groq',closed:true,expanded:'false'});
         if(name!=='Desktop'){
