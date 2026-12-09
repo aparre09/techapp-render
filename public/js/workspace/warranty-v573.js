@@ -107,11 +107,13 @@ function taWarrantyInstallationNotice(owner,site,row,expired=false){
 }
 function taWarrantyCompactFilterGap(tabs,toolbar,review){
  if(!document.documentElement.classList.contains('ta-mobile-installed')||!tabs?.isConnected||!toolbar?.isConnected)return;
- // The review shortcut remains available, but must not sit between the two filter rows.
- const initial=Math.max(0,toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom-(review?.getBoundingClientRect().height||0));
+ // Keep the two filter rows separated by a stable 10 CSS pixels on installed Android.
  if(review)toolbar.after(review);
+ const search=toolbar.querySelector('input');
+ if(search)search.placeholder='Search equipment…';
+ toolbar.style.marginTop='0px';
  const current=toolbar.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom;
- toolbar.style.marginTop=(initial*.2-current)+'px';
+ toolbar.style.marginTop=(10-current)+'px';
 }
 function taWarrantyActionButton(equipment,disabled,edit,remove,canView=()=>false,locate,acknowledge=null){
  const menu=moreButton('Warranty actions for '+equipment,()=>{if(acknowledge&&!menu.disabled){acknowledge();acknowledge=null;delete menu.dataset.newInstallation;menu.setAttribute('aria-label','Warranty actions for '+equipment);menu.title='Warranty actions for '+equipment;}showActionMenu(menu,[{label:'Locate file',disabled:disabled()||!canView()||!locate,run:locate},{label:'Edit Warranty',disabled:disabled(),run:edit},{label:'Delete',danger:true,disabled:disabled(),run:remove}]);});
