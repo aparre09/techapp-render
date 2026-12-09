@@ -6,6 +6,11 @@ const path=require('node:path');
 const http=require('node:http');
 const {chromium,devices}=require('playwright');
 const publicRoot=path.resolve(__dirname,'../public');
+// Compare the browser's release to the checked-out release, not an obsolete hard-coded version.
+const releaseMarkup=fs.readFileSync(path.join(publicRoot,'index.html'),'utf8');
+const releaseMatches=[...releaseMarkup.matchAll(/<span class="techapp-version">(v\d+(?:\.\d+)+)<\/span>/g)];
+assert.equal(releaseMatches.length,1,'Expected one valid release version in index.html');
+const expectedRelease=releaseMatches[0][1];
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost');
@@ -32,14 +37,14 @@ const server=http.createServer((req,res)=>{
           locked:document.body.classList.contains('ta-locked')&&document.querySelector('.layout').inert,
           version:document.querySelector('.techapp-version').textContent,loginVersion:document.getElementById('taLoginRelease').textContent,
           css:[...document.querySelectorAll('link[rel="stylesheet"]')].every(l=>!!l.sheet),
-          report:typeof nrCreate,cloud:typeof window.techCloudTransaction,warranty:typeof taWorkspaceWarranty,
+          report:typeof nrCreate,cloud:typeof window.techCloudTransaction,warranty:typeof taWorkspaceWarranty,driveCleanup:[typeof taDriveCleanupOpen,typeof window.techScanDriveCleanup,typeof window.techTrashDriveCleanup],
           name:reportBase({type:'PMS',site:'MCIA',date:'2026-12-07'}),
           search:ntSubjectScore('scanner not working','scanner working')
         }));
-        assert.equal(result.locked,true);assert.equal(result.version,'v7.93');assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
+        assert.equal(result.locked,true);assert.equal(result.version,expectedRelease);assert.equal(result.loginVersion,result.version);assert.equal(result.css,true);
         const issueLabels=await page.evaluate(()=>[document.querySelector('[data-home-workspace="pending"] span:last-child').textContent,document.querySelector('[data-workspace="pending"] strong').textContent]);assert.deepEqual(issueLabels,['Issue','Issue']);
         const workspaceOrder=await page.evaluate(()=>['data-home-workspace','data-workspace'].map(attr=>[...document.querySelectorAll('button['+attr+']')].map(b=>b.getAttribute(attr)).filter(k=>k==='parking'||k==='warranty')));assert.deepEqual(workspaceOrder,[['warranty','parking'],['warranty','parking']]);
-        assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');
+        assert.equal(result.report,'function');assert.equal(result.cloud,'function');assert.equal(result.warranty,'function');assert.deepEqual(result.driveCleanup,['function','function','function']);
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
 
 
