@@ -515,11 +515,17 @@ function taFolderNoticeClearParking(site,location){
 function taFolderNoticeBindScope(button,site,type,scope){
  button.dataset.noticeScope=JSON.stringify({site,type,scope});
 }
+function taPendingNoticePaint(button,count){
+ const marker=button.querySelector('.ta-pending-new-notice');if(!marker)return;
+ marker.style.display=count?'inline-flex':'none';marker.querySelector('span:last-child').textContent=count?String(count):'';
+ button.setAttribute('aria-label',count?'Pending — '+count+' new issue'+(count===1?'':'s'):'Pending');
+}
 function taFolderNoticePaint(){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner),site=$('filter').value,workspaceSite=$('taWorkspaceSite').value||site;
  const paint=(button,active)=>{if(!button)return;button.classList.toggle('ta-folder-unread',!!active);if(active)button.setAttribute('data-new-content','New content');else button.removeAttribute('data-new-content');};
  for(const wrap of $('categoryCards').querySelectorAll('.category-shell'))paint(wrap.querySelector('.more-action'),s?.unread[taFolderNoticeKey(site,wrap.dataset.reportType)]?.length);
  for(const type of ['pending','parking','trash','warranty']){paint($('taWorkspace').querySelector('[data-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(workspaceSite,type)]?.length);paint($('taHomeCommand').querySelector('[data-home-workspace="'+type+'"]'),s?.unread[taFolderNoticeKey(taCommandSite(),type)]?.length);}
+ for(const button of document.querySelectorAll('[data-pending-notice-site]'))taPendingNoticePaint(button,s?.unread[taFolderNoticeKey(button.dataset.pendingNoticeSite,'pending')]?.length||0);
  for(const button of document.querySelectorAll('[data-notice-scope]')){
   const {site,type,scope}=JSON.parse(button.dataset.noticeScope),ids=new Set(s?.unread[taFolderNoticeKey(site,type)]||[]);
   paint(button,type==='parking'?ids.has('l:'+scope.location):(type==='WEEKLY-MONITORING'&&[...ids].some(id=>id.startsWith('p:')))||library.some(r=>r.site===site&&savedReportType(r)===type&&ids.has('f:'+r.handle?.id)&&folderMatches(r,scope)));
@@ -554,8 +560,9 @@ async function taFolderNoticeCheckPending(){
 }
 function taFolderNoticeReadPending(site,items){
  const owner=taFolderNoticeAccount(),s=taFolderNoticeLoad(owner);if(!s)return;
- for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){const pending=/^pending$/i.test(String(x.status||'').trim())&&!x.noIssue;taFolderNoticeWeeklyPending(s,site,id,entry,pending);entry.pending=pending;entry.scan=false;entry.notifyPending=false;}}
- taFolderNoticeClear(site,'pending');
+ const key=taFolderNoticeKey(site,'pending');
+ for(const x of items){const id='f:'+x.r.handle?.id,entry=s.files[id];if(entry&&entry.site===site&&entry.modified===x.r.modified){const pending=/^pending$/i.test(String(x.status||'').trim())&&!x.noIssue;if(pending&&entry.pending!==true&&entry.notifyPending)taFolderNoticeAdd(s,site,'pending',id);if(!pending&&s.unread[key]){s.unread[key]=s.unread[key].filter(v=>v!==id);if(!s.unread[key].length)delete s.unread[key];}taFolderNoticeWeeklyPending(s,site,id,entry,pending);entry.pending=pending;entry.scan=false;entry.notifyPending=false;}}
+ taFolderNoticePersist(owner,s);taFolderNoticePaint();
 }
 
 function renderLibrary(){taExplorerIndex=null;closeActionMenu();renderLibrarySites();const site=$('filter').value,all=selectedRows(),reportCount=countLogicalReports(all),valid=sites.includes(site);$('detailTitle').textContent=valid?taSiteDisplayName(site):'Select a site';paintSiteAvatar($('siteDetailIcon'),valid?site:'');$('detailSubtitle').textContent=valid?'Site · '+reportCount+' report'+(reportCount===1?'':'s'):root?'Create or choose a site.':'Create a site to begin.';const profile=valid?profileFor(site):{company:'',branch:''};$('siteDetailsCard').hidden=!valid;$('detailCompany').textContent=profile.company||'Not set';$('detailBranch').textContent=profile.branch||'Not set';if(!valid||!Object.hasOwn(reportTypes,reportFilter))reportFilter='';const inFolder=valid&&!!reportFilter;if(!inFolder||reportSelection&&reportSelectionScope!==reportSelectionKey())reportSelectionReset();$('siteDetailHead').hidden=false;$('siteInfo').hidden=!valid;$('siteFiles').hidden=!inFolder;$('sitePlaceholder').hidden=valid;const folderActions=$('reportFolderActions');folderActions.replaceChildren();if(inFolder){$('reportDialog').dataset.type=reportFilter;$('reportFolderSite').textContent=taSiteDisplayName(site);$('reportFolderType').textContent=reportTypes[reportFilter];$('reportFileTitle').textContent=reportTypes[reportFilter]+' files';$('search').placeholder='Search '+reportTypes[reportFilter].toLowerCase()+' files…';const key=reportFilter;if(folderLeaf(key)&&!['DAILY-REPORT','PMS','TECHNICAL-REPORT','WEEKLY-MONITORING'].includes(key)){const scope=folderScope(key),settings=moreButton('Settings for '+reportTypes[key],()=>categoryMenu(settings,site,key,scope));folderActions.append(settings);}}const typeRows=inFolder?all.filter(r=>savedReportType(r)===reportFilter):all;
