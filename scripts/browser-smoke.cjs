@@ -1328,9 +1328,9 @@ const server=http.createServer((req,res)=>{
           const icons=['GP60','MINI PC','UPS','PRINTERHEAD','BARRIER ARM','IR SENSOR','OTHER'].map(x=>taWarrantyEquipmentIcon(x).dataset.kind);
           toggle.click();await new Promise(r=>setTimeout(r,430));const opened=expanded&&!wrapper.inert&&wrapper.getBoundingClientRect().height>0&&card.getBoundingClientRect().height>compactHeight;more.click();menu.click();
           toggle.click();await new Promise(r=>setTimeout(r,430));const closed=!expanded&&wrapper.inert&&wrapper.getBoundingClientRect().height===0;dlg.close();
-          return {remainingVisible,claimHidden,collapsed,fits,icons,opened,closed,detailClicks,menuClicks};
+          return {remainingVisible,claimHidden,unlinkedHidden:!card.textContent.includes('No linked incident')&&!card.querySelector('.ta-wc-card-condition'),collapsed,fits,icons,opened,closed,detailClicks,menuClicks};
         });
-        assert.deepEqual(compactWarranty,{remainingVisible:true,claimHidden:true,collapsed:true,fits:true,icons:['reader','computer','power','printer','barrier','sensor','equipment'],opened:true,closed:true,detailClicks:1,menuClicks:1});
+        assert.deepEqual(compactWarranty,{remainingVisible:true,claimHidden:true,unlinkedHidden:true,collapsed:true,fits:true,icons:['reader','computer','power','printer','barrier','sensor','equipment'],opened:true,closed:true,detailClicks:1,menuClicks:1});
         console.log('PASS: '+name+' compact warranty cards, category icons, mobile fit, expandable details and existing action controls.');
         const warrantyStatusFit=await page.evaluate(()=>{
           const dlg=$('taWorkspaceDialog'),host=taWorkspaceOpen('Warranty','MCIA');dlg.dataset.view='warranty';
