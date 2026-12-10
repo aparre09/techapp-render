@@ -185,6 +185,23 @@ async function exportBook(){
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');download(blob,filename);
 }
 $a('attExport').onclick=async()=>{try{$a('attExport').disabled=true;await exportBook();status('Original-layout Excel generated.')}catch(e){status(e.message)}finally{refresh()}};
+// Attendance is a first-class entry in Create Report, but keeps its own DTR workflow.
+const reportType=$a('nrType');
+if(reportType&&!Array.from(reportType.options).some(o=>o.value==='ATTENDANCE-REPORT')){
+ reportType.add(new Option('Attendance Report','ATTENDANCE-REPORT'));
+ reportType.addEventListener('change',e=>{
+  if(reportType.value!=='ATTENDANCE-REPORT')return;
+  e.stopImmediatePropagation();
+  // Restore the underlying report form's valid type before leaving, preserving drafts.
+  const prior=[['DAILY-REPORT','nrDaily'],['TECHNICAL-REPORT','nrTech'],['WEEKLY-MONITORING','nrWeekly'],['PMS','nrOther']].find(([,id])=>!$a(id)?.hidden)?.[0]||'DAILY-REPORT';
+  reportType.value=prior;
+  if(!owner()||nrFormBlocked())return;
+  const site=$a('nrSite')?.value;
+  showPage('attendance');
+  const select=$a('attSite');
+  if(!select.disabled&&Array.from(select.options).some(o=>o.value===site)){select.value=site;refresh();}
+ },true);
+}
 window.taAttendanceRefresh=refresh;
 window.addEventListener('storage',()=>{if(!host.closest('[hidden]'))refresh()});
 setInterval(()=>{if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
