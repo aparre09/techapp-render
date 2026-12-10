@@ -59,17 +59,6 @@ async function taDuplicateReport(r){
 /* Utility extracted: taSmartWords */
 /* Utility extracted: taSmartScore */
 
-function taAttendanceRecord(rows, action, site, now) {
-  const open = rows.find(row => row.timeOut === null);
-  if (action === 'in') {
-    if (open) throw Error('Time out of your open shift first.');
-    return [...rows, {site, timeIn: now, timeOut: null}];
-  }
-  if (!open || open.site !== site) throw Error('There is no open shift at this site.');
-  if (now < open.timeIn) throw Error('Your device clock is earlier than your time in.');
-  return rows.map(row => row === open ? {...row, timeOut: now} : row);
-}
-
 function taAttendanceStorage(owner, update, collection) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('techapp-attendance', 1);
@@ -107,107 +96,23 @@ function taAttendanceStorage(owner, update, collection) {
   });
 }
 
-let taAttendanceEpoch = 0;
-let taAttendanceSaving = false;
-
-async function taAttendanceRefresh(message = '') {
-  const page = $('attendanceTitle').closest('.page');
-  if (page.hidden) return;
-  const epoch = ++taAttendanceEpoch;
+function taAttendanceRefresh() {
+  const form = $('taManualDtr');
+  if (form.closest('.page').hidden) return;
   const owner = taOwner();
-  const dtr = $('taDtrForm');
-  if (dtr.dataset.owner !== owner) {
-    dtr.reset();
-    $('taManualDtr').reset();
+  if (form.dataset.owner !== owner) {
+    form.reset();
+    form.dataset.owner = owner;
     $('taManualStatus').textContent = '';
     $('taManualBook').textContent = '';
     $('taManualSetup').hidden = false;
     $('taManualDownload').disabled = true;
-    $('taDtrStatus').textContent = '';
-    dtr.dataset.owner = owner;
   }
-  taManualBookState();
-  const select = $('taAttendanceSite');
-  const status = $('taAttendanceStatus');
-  const history = $('taAttendanceHistory');
-  const timeIn = $('taAttendanceIn');
-  const timeOut = $('taAttendanceOut');
-  timeIn.disabled = timeOut.disabled = true;
-  select.disabled = true;
-  history.replaceChildren();
-  $('taAttendanceEmpty').hidden = true;
-  status.textContent = owner ? 'Loading attendance…' : 'Sign in to record attendance.';
-  if (!owner) {
-    select.replaceChildren();
-    return;
-  }
-
-  try {
-    const rows = await taAttendanceStorage(owner);
-    if (epoch !== taAttendanceEpoch || owner !== taOwner() || page.hidden) return;
-    const open = rows.find(row => row.timeOut === null);
-    const choices = [...new Set([...sites, ...rows.map(row => row.site)])];
-    const previous = select.dataset.owner === owner ? select.value : '';
-    const home = $('filter').value;
-    select.replaceChildren(...choices.map(site => new Option(taSiteDisplayName(site), site)));
-    select.dataset.owner = owner;
-    select.value = choices.includes(previous) ? previous :
-      open?.site || (choices.includes(home) ? home : choices[0] || '');
-    select.disabled = !choices.length || taAttendanceSaving;
-    timeIn.disabled = !sites.includes(select.value) || Boolean(open) || taAttendanceSaving;
-    timeOut.disabled = !open || open.site !== select.value || taAttendanceSaving;
-    const format = value => new Date(value).toLocaleString(undefined, {
-      dateStyle: 'medium', timeStyle: 'short'
-    });
-    status.textContent = message || (open
-      ? 'Timed in at ' + taSiteDisplayName(open.site) + ' · ' + format(open.timeIn)
-      : sites.length ? 'Ready to time in.' : 'Add a site to record attendance.');
-    const siteRows = rows.filter(row => row.site === select.value).reverse();
-    for (const row of siteRows) {
-      const item = document.createElement('li');
-      item.textContent = 'Time In: ' + format(row.timeIn) +
-        (row.timeOut === null ? ' · In progress' : ' · Time Out: ' + format(row.timeOut));
-      history.append(item);
-    }
-    $('taAttendanceEmpty').hidden = siteRows.length > 0;
-  } catch {
-    if (epoch === taAttendanceEpoch && owner === taOwner()) {
-      status.textContent = 'Attendance could not be loaded from this device.';
-    }
-  }
+  return taManualBookState();
 }
 
-async function taAttendancePunch(action) {
-  const button = $(action === 'in' ? 'taAttendanceIn' : 'taAttendanceOut');
-  const owner = taOwner();
-  const site = $('taAttendanceSite').value;
-  if (!owner || !site || button.disabled || taAttendanceSaving) return;
-  taAttendanceSaving = true;
-  $('taAttendanceIn').disabled = $('taAttendanceOut').disabled = true;
-  $('taAttendanceSite').disabled = true;
-  let message;
-  try {
-    await taAttendanceStorage(owner, rows => {
-      if (action === 'in' && !sites.includes(site)) throw Error('Select an active site.');
-      return taAttendanceRecord(rows, action, site, Date.now());
-    });
-    message = action === 'in' ? 'Time In recorded.' : 'Time Out recorded.';
-  } catch (error) {
-    message = error instanceof DOMException
-      ? 'Attendance could not be saved on this device.'
-      : error?.message || 'Attendance could not be saved on this device.';
-  } finally {
-    taAttendanceSaving = false;
-    taAttendanceRefresh(owner === taOwner() ? message : '');
-  }
-}
-
-$('taAttendanceSite').addEventListener('change', () => taAttendanceRefresh());
-$('taAttendanceIn').addEventListener('click', () => taAttendancePunch('in'));
-$('taAttendanceOut').addEventListener('click', () => taAttendancePunch('out'));
-window.addEventListener('focus', () => taAttendanceRefresh());
+window.addEventListener('focus', taAttendanceRefresh);
 taAttendanceRefresh();
-
 
 function taDtrSerial(date) {
   return (Date.parse(date + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 86400000;
@@ -225,7 +130,7 @@ function taDtrLocalTime(timestamp) {
   };
 }
 
-async function taDtrWorkbook(file, punches, date, details) {
+async function taDtrWorkbook(file, date, details) {
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const parser = new DOMParser();
   const sheetPath = 'xl/worksheets/sheet1.xml';
@@ -292,12 +197,10 @@ async function taDtrWorkbook(file, punches, date, details) {
     }
     cell.setAttribute('s', String(timeStyles.get(index)));
   }
-  let written = 0;
-  function put(row, column, input, overwrite = false) {
+  function put(row, column, input) {
     const ref = column + row.getAttribute('r');
     let cell = cells.get(ref);
-    if (overwrite && cell && get(cell, 'f').length) throw Error('The selected DTR cell contains a formula.');
-    if (cell && (get(cell, 'f').length || (!overwrite && value(cell) !== ''))) return;
+    if (cell && get(cell, 'f').length) throw Error('The selected DTR cell contains a formula.');
     if (!cell) {
       cell = sheet.createElementNS(ns, 'c');
       cell.setAttribute('r', ref);
@@ -306,43 +209,13 @@ async function taDtrWorkbook(file, punches, date, details) {
       row.insertBefore(cell, next || null);
       cells.set(ref, cell);
     }
-    if (column === 'D' || column === 'E') applyTimeStyle(cell);
-    if (typeof input === 'number') {
-      cell.removeAttribute('t');
-      const number = sheet.createElementNS(ns, 'v');
-      number.textContent = String(input);
-      cell.replaceChildren(number);
-    } else {
-      cell.setAttribute('t', 'inlineStr');
-      const inline = sheet.createElementNS(ns, 'is');
-      const content = sheet.createElementNS(ns, 't');
-      content.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-      content.textContent = input;
-      inline.append(content);
-      cell.replaceChildren(inline);
-    }
-    written++;
+    applyTimeStyle(cell);
+    cell.removeAttribute('t');
+    const number = sheet.createElementNS(ns, 'v');
+    number.textContent = String(input);
+    cell.replaceChildren(number);
   }
-
-  const daily = new Map();
-  for (const punch of punches) {
-    const start = taDtrLocalTime(punch.timeIn);
-    if (!byDate.has(start.date)) continue;
-    const shifts = daily.get(start.date) ?? [];
-    shifts.push(punch);
-    daily.set(start.date, shifts);
-  }
-  for (const [serial, shifts] of daily) {
-    const row = byDate.get(serial);
-    shifts.sort((a, b) => a.timeIn - b.timeIn);
-    const first = shifts[0];
-    const last = shifts[shifts.length - 1];
-    put(row, 'D', taDtrLocalTime(first.timeIn).time);
-    if (last.timeOut !== null) put(row, 'E', taDtrLocalTime(last.timeOut).time);
-    put(row, 'J', [...new Set(shifts.map(shift => taSiteDisplayName(shift.site)))].join(' / '));
-  }
-  for (const [column, input] of Object.entries(details)) put(chosen, column, input, true);
-  if (!written) throw Error('No blank DTR cells matched saved punches. You can enter details for a cutoff date.');
+  for (const [column, input] of Object.entries(details)) put(chosen, column, input);
 
   const serializer = new XMLSerializer();
   zip.file(sheetPath, serializer.serializeToString(sheet));
@@ -362,37 +235,6 @@ async function taDtrWorkbook(file, punches, date, details) {
   });
   return {blob, dates: [...byDate.keys()]};
 }
-
-$('taDtrForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const owner = taOwner();
-  const form = event.currentTarget;
-  const button = $('taDtrDownload');
-  const status = $('taDtrStatus');
-  if (!owner || button.disabled) return;
-  button.disabled = true;
-  status.textContent = 'Filling the DTR workbook…';
-  try {
-    const fields = new FormData(form);
-    const details = {};
-    for (const column of ['B', 'C', 'F', 'G', 'H', 'I', 'J']) {
-      const value = String(fields.get(column) ?? '').trim();
-      if (value) details[column] = ['B', 'J'].includes(column) ? value : Number(value);
-    }
-    const file = $('taDtrTemplate').files[0];
-    if (!file) throw Error('Choose your DTR workbook.');
-    if (file.size > 10 * 1024 * 1024) throw Error('Choose a workbook smaller than 10 MB.');
-    const rows = await taAttendanceStorage(owner);
-    const {blob} = await taDtrWorkbook(file, rows, String(fields.get('date') ?? ''), details);
-    if (owner !== taOwner()) return;
-    taDownloadDtr(blob, file.name);
-    status.textContent = 'DTR workbook downloaded.';
-  } catch (error) {
-    if (owner === taOwner()) status.textContent = error.message || 'Could not create the DTR workbook.';
-  } finally {
-    button.disabled = false;
-  }
-});
 
 async function taManualBookState() {
   const form = $('taManualDtr');
@@ -431,7 +273,7 @@ async function taSaveManualDtr(owner, date, details, template) {
   const source = current?.blob || template;
   if (!source) throw Error('Choose a DTR workbook that includes this date.');
   if (source.size > 10 * 1024 * 1024) throw Error('Choose a workbook smaller than 10 MB.');
-  const updated = await taDtrWorkbook(source, [], date, details);
+  const updated = await taDtrWorkbook(source, date, details);
   const name = current?.name || template.name;
   await taAttendanceStorage(owner, latest => {
     const index = latest.findIndex(book => book.dates.some(day => updated.dates.includes(day)));

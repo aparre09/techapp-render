@@ -49,6 +49,8 @@ const server=http.createServer((req,res)=>{
 
 
 
+        assert.deepEqual(await page.locator('[data-page="attendance"] form').evaluateAll(forms => forms.map(form => form.id)), ['taManualDtr']);
+        assert.equal(await page.locator('#taAttendanceSite, #taAttendanceHistory, #taDtrForm').count(), 0);
         const attendance = await page.evaluate(async () => {
           const originalOwner = taOwner;
           let owner = 'attendance-test-a';
