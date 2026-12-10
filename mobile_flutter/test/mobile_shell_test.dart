@@ -2,9 +2,62 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:techapp_mobile/main.dart';
 
+Future<void> openDemo(WidgetTester tester) async {
+  await tester.pumpWidget(const TechApp());
+  await tester.tap(find.text('Demo Account A'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> choose(
+  WidgetTester tester,
+  String field,
+  String option,
+) async {
+  await tester.tap(find.text(field));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('drafts follow demo account and site and clear on sign-out',
+      (tester) async {
+    await openDemo(tester);
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+
+    final draft = find.byType(EditableText);
+    String draftText() => tester.widget<EditableText>(draft).controller.text;
+
+    await tester.enterText(draft, 'Account A, Site 1');
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(draftText(), isEmpty);
+    await tester.enterText(draft, 'Account A, Site 2');
+    await choose(tester, 'Demo Account A', 'Demo Account B');
+    expect(draftText(), isEmpty);
+    expect(find.text('Demo Site 1'), findsOneWidget);
+    await tester.enterText(draft, 'Account B, Site 1');
+    await choose(tester, 'Demo Account B', 'Demo Account A');
+    expect(draftText(), 'Account A, Site 1');
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(draftText(), 'Account A, Site 2');
+
+    await tester.tap(find.byTooltip('Sign out of demo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a demo account'), findsOneWidget);
+    expect(find.text('Reports'), findsNothing);
+    await tester.tap(find.text('Demo Account A'));
+    await tester.pumpAndSettle();
+    expect(find.text('TechApp | Home'), findsOneWidget);
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    expect(draftText(), isEmpty);
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(draftText(), isEmpty);
+  });
+
   testWidgets('workspace detail returns to workspace', (tester) async {
-    await tester.pumpWidget(const TechApp());
+    await openDemo(tester);
     await tester.tap(find.text('Workspace'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Issue'));
@@ -17,7 +70,7 @@ void main() {
   });
 
   testWidgets('report navigation exposes existing report types', (tester) async {
-    await tester.pumpWidget(const TechApp());
+    await openDemo(tester);
     await tester.tap(find.text('Reports'));
     await tester.pumpAndSettle();
     for (final title in ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS']) {
