@@ -192,6 +192,7 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
    const id=Number(xf?.getAttribute('numFmtId')||0),fmt=numFormats.get(id)||'';
    const isDate=[14,15,16,17,22].includes(id)||(/y/i.test(fmt.replace(/"[^"]*"/g,''))&&/d/i.test(fmt.replace(/"[^"]*"/g,'')));
    const value=Number(raw);if(raw!==''&&isDate&&Number.isFinite(value)&&value>=0&&value<2958466){const epoch=Date.UTC(1899,11,31)+(date1904?1461:0)*86400000;const d=new Date(epoch+(Math.floor(value)-(date1904?0:value>=60?1:0))*86400000);return d.toISOString().slice(0,10);}
+   if(raw!==''&&Number.isFinite(value)&&([18,19,20,21,45,46,47].includes(id)||/^h{1,2}:m{1,2}(?::s{1,2})?$/i.test(fmt))){const minutes=Math.round(value*1440),hh=Math.floor(minutes/60)%24,mm=((minutes%60)+60)%60;return [18,19].includes(id)?(hh%12||12)+':'+String(mm).padStart(2,'0')+' '+(hh>=12?'PM':'AM'):String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
    if(raw!==''&&[9,10].includes(id)&&Number.isFinite(value))return (value*100).toFixed(id===10?2:0)+'%';
   }
   return raw;
@@ -233,6 +234,15 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
    const target=sheets[index].target,path=new URL(target,'https://workbook.invalid/xl/workbook.xml');
    if(path.origin!=='https://workbook.invalid'||!path.pathname.startsWith('/xl/')||path.search||path.hash)throw Error('Unsupported worksheet path.');
    const doc=await read(path.pathname.slice(1));if(!active()||turn!==generation)return;if(editing&&excelSimpleWorkbook(zip)&&excelCompactPlan(doc)?.changed){editing.compactPaths??=new Set();editing.compactPaths.add(path.pathname.slice(1));editing.save.disabled=false;}const gridlines=child(child(doc.documentElement,'sheetViews'),'sheetView')?.getAttribute('showGridLines')!=='0';const defaults=child(doc.documentElement,'sheetFormatPr'),defaultWidth=Number(defaults?.getAttribute('defaultColWidth')||8.71),defaultHeight=Number(defaults?.getAttribute('defaultRowHeight')||15);
+   let dtrSignature=null;
+   if(!editing&&/^DTR_\d{8}-\d{8}_.+\.xlsx$/i.test(f.name||'')&&sheets[index].name==='DTR'&&path.pathname==='/xl/worksheets/sheet1.xml'&&child(doc.documentElement,'drawing')){
+    const part=zip.file('xl/media/employee-signature.png');
+    if(part&&part._data?.uncompressedSize<=4*1024*1024){
+     const drawing=await read('xl/drawings/drawing1.xml',true),anchor=descendants(drawing,'oneCellAnchor')[0],from=child(anchor,'from'),r=Number(child(from,'row')?.textContent)+1,c=Number(child(from,'col')?.textContent)+1;
+     if(Number.isInteger(r)&&r>=1&&r<=300&&c===3){const img64=await part.async('base64');if(img64.length<=6*1024*1024&&img64.startsWith('iVBORw0KGgo'))dtrSignature={r,c,src:'data:image/png;base64,'+img64};}
+    }
+   }
+   if(!active()||turn!==generation)return;
    const data=child(doc.documentElement,'sheetData'),cells=new Map(),rowHeights=new Map(),widths=new Map(),MAX_ROWS=300,MAX_COLS=40;let maxR=1,maxC=1,limited=false;
    for(const row of children(data,'row')){
     const rowNumber=Number(row.getAttribute('r')),height=Number(row.getAttribute('ht'));if(rowNumber>=1&&rowNumber<=MAX_ROWS&&height>0)rowHeights.set(rowNumber,Math.min(420,height));
@@ -248,7 +258,7 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
      td.tabIndex=0;td.style.cursor='pointer';td.title='Edit '+ref;td.setAttribute('aria-label','Edit cell '+ref);
      const select=()=>{if(editing.saving||editing.owner!==taOwner())return;const sheet=sheets[index].name,rowValues=Array.from({length:sheet==='Weekly Monitoring'?7:sheet==='Pending Issues'?5:maxC},(_,j)=>{const cell=cells.get(ri+':'+(j+1));return cell?formatValue(cell,xfs[Number(cell.getAttribute('s')||0)]):'';});selected={path:part,ref,original,td,sheet,row:ri,col:ci-1,rowValues};cellLabel.textContent=sheet+' · '+ref;input.disabled=false;input.value=editing.changes.get(key)?.value??original;input.focus();};
      td.onclick=select;td.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};
-    }tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell to edit or clear it. Save below. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
+    }if(dtrSignature&&ri===dtrSignature.r&&ci===dtrSignature.c){const img=element('img');img.src=dtrSignature.src;img.alt="Employee's signature";img.style.cssText='display:block;max-width:150px;max-height:38px;width:auto;height:auto;object-fit:contain;';td.append(img);}tr.append(td);}body.append(tr);}table.append(body);stage.replaceChildren(table);if(exportSheet){if(limited)throw Error('Workbook exceeds PDF export limit of 300 rows and 40 columns per sheet.');await exportSheet(table,sheets[index].name);return;}applyExcelZoom();stage.scrollTop=stage.scrollLeft=0;info.textContent=maxR+' rows · '+maxC+' columns'+(limited?' · preview limited to 300 rows and 40 columns':'');status.textContent=editing?'Edit Excel · Select a data cell to edit or clear it. Save below. Formula and numeric cells are protected.':'Excel preview · read-only. Scroll to view cells; formulas show saved results. Advanced formatting may differ from Excel.';
   }catch(e){if(exportSheet)throw e;if(active()&&turn===generation){info.textContent='Preview unavailable';stage.replaceChildren(element('p',e.message,'excel-preview-error'));}}
  }
  if(exportSheet){for(let i=0;i<sheets.length;i++)await draw(i);return;}picker.onchange=()=>void draw(Number(picker.value));const chosen=Number.isInteger(editing?.view?.sheet)&&sheets[editing.view.sheet]?editing.view.sheet:initialSheet;picker.value=String(chosen);await draw(chosen);if(editing?.view&&active()){stage.scrollTop=editing.view.top;stage.scrollLeft=editing.view.left;delete editing.view;}
