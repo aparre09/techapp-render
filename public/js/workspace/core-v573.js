@@ -58,3 +58,139 @@ async function taDuplicateReport(r){
 }
 /* Utility extracted: taSmartWords */
 /* Utility extracted: taSmartScore */
+
+function taAttendanceRecord(rows, action, site, now) {
+  const open = rows.find(row => row.timeOut === null);
+  if (action === 'in') {
+    if (open) throw Error('Time out of your open shift first.');
+    return [...rows, {site, timeIn: now, timeOut: null}];
+  }
+  if (!open || open.site !== site) throw Error('There is no open shift at this site.');
+  if (now < open.timeIn) throw Error('Your device clock is earlier than your time in.');
+  return rows.map(row => row === open ? {...row, timeOut: now} : row);
+}
+
+function taAttendanceStorage(owner, update) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('techapp-attendance', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('accounts');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      let rows;
+      let failure;
+      try {
+        const tx = db.transaction('accounts', update ? 'readwrite' : 'readonly');
+        tx.oncomplete = () => { db.close(); resolve(rows); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error); };
+        const store = tx.objectStore('accounts');
+        const get = store.get(owner);
+        get.onsuccess = () => {
+          try {
+            if (owner !== taOwner()) throw Error('Your account changed.');
+            rows = get.result ?? [];
+            if (update) {
+              rows = update(rows);
+              store.put(rows, owner);
+            }
+          } catch (error) {
+            failure = error;
+            tx.abort();
+          }
+        };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
+  });
+}
+
+let taAttendanceEpoch = 0;
+let taAttendanceSaving = false;
+
+async function taAttendanceRefresh(message = '') {
+  const page = $('attendanceTitle').closest('.page');
+  if (page.hidden) return;
+  const epoch = ++taAttendanceEpoch;
+  const owner = taOwner();
+  const select = $('taAttendanceSite');
+  const status = $('taAttendanceStatus');
+  const history = $('taAttendanceHistory');
+  const timeIn = $('taAttendanceIn');
+  const timeOut = $('taAttendanceOut');
+  timeIn.disabled = timeOut.disabled = true;
+  select.disabled = true;
+  history.replaceChildren();
+  $('taAttendanceEmpty').hidden = true;
+  status.textContent = owner ? 'Loading attendance…' : 'Sign in to record attendance.';
+  if (!owner) {
+    select.replaceChildren();
+    return;
+  }
+
+  try {
+    const rows = await taAttendanceStorage(owner);
+    if (epoch !== taAttendanceEpoch || owner !== taOwner() || page.hidden) return;
+    const open = rows.find(row => row.timeOut === null);
+    const choices = [...new Set([...sites, ...rows.map(row => row.site)])];
+    const previous = select.dataset.owner === owner ? select.value : '';
+    const home = $('filter').value;
+    select.replaceChildren(...choices.map(site => new Option(taSiteDisplayName(site), site)));
+    select.dataset.owner = owner;
+    select.value = choices.includes(previous) ? previous :
+      open?.site || (choices.includes(home) ? home : choices[0] || '');
+    select.disabled = !choices.length || taAttendanceSaving;
+    timeIn.disabled = !sites.includes(select.value) || Boolean(open) || taAttendanceSaving;
+    timeOut.disabled = !open || open.site !== select.value || taAttendanceSaving;
+    const format = value => new Date(value).toLocaleString(undefined, {
+      dateStyle: 'medium', timeStyle: 'short'
+    });
+    status.textContent = message || (open
+      ? 'Timed in at ' + taSiteDisplayName(open.site) + ' · ' + format(open.timeIn)
+      : sites.length ? 'Ready to time in.' : 'Add a site to record attendance.');
+    const siteRows = rows.filter(row => row.site === select.value).reverse();
+    for (const row of siteRows) {
+      const item = document.createElement('li');
+      item.textContent = 'Time In: ' + format(row.timeIn) +
+        (row.timeOut === null ? ' · In progress' : ' · Time Out: ' + format(row.timeOut));
+      history.append(item);
+    }
+    $('taAttendanceEmpty').hidden = siteRows.length > 0;
+  } catch {
+    if (epoch === taAttendanceEpoch && owner === taOwner()) {
+      status.textContent = 'Attendance could not be loaded from this device.';
+    }
+  }
+}
+
+async function taAttendancePunch(action) {
+  const button = $(action === 'in' ? 'taAttendanceIn' : 'taAttendanceOut');
+  const owner = taOwner();
+  const site = $('taAttendanceSite').value;
+  if (!owner || !site || button.disabled || taAttendanceSaving) return;
+  taAttendanceSaving = true;
+  $('taAttendanceIn').disabled = $('taAttendanceOut').disabled = true;
+  $('taAttendanceSite').disabled = true;
+  let message;
+  try {
+    await taAttendanceStorage(owner, rows => {
+      if (action === 'in' && !sites.includes(site)) throw Error('Select an active site.');
+      return taAttendanceRecord(rows, action, site, Date.now());
+    });
+    message = action === 'in' ? 'Time In recorded.' : 'Time Out recorded.';
+  } catch (error) {
+    message = error instanceof DOMException
+      ? 'Attendance could not be saved on this device.'
+      : error?.message || 'Attendance could not be saved on this device.';
+  } finally {
+    taAttendanceSaving = false;
+    taAttendanceRefresh(owner === taOwner() ? message : '');
+  }
+}
+
+$('taAttendanceSite').addEventListener('change', () => taAttendanceRefresh());
+$('taAttendanceIn').addEventListener('click', () => taAttendancePunch('in'));
+$('taAttendanceOut').addEventListener('click', () => taAttendancePunch('out'));
+window.addEventListener('focus', () => taAttendanceRefresh());
+taAttendanceRefresh();

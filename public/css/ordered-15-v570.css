@@ -84,7 +84,7 @@ html.ta-mobile-installed .layout>.sidebar>.brand{min-width:0}
 html.ta-mobile-installed .layout>.sidebar>.brand .brandmark{width:36px;height:36px;flex:none}
 html.ta-mobile-installed .layout>.sidebar>#techAccountMenu>.ta-profile-trigger{min-height:40px;padding:5px 9px}
 html.ta-mobile-installed #techAccountMenu .ta-menu-panel{max-width:calc(100vw - 24px);max-height:calc(100dvh - 85px);overflow:auto;padding:14px}
-html.ta-mobile-installed #taMobileNav{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding-top:6px;padding-bottom:calc(6px + env(safe-area-inset-bottom));min-height:var(--ta-m-nav)}
+html.ta-mobile-installed #taMobileNav{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding-top:6px;padding-bottom:calc(6px + env(safe-area-inset-bottom));min-height:var(--ta-m-nav)}
 html.ta-mobile-installed #taMobileNav button{min-height:52px;padding:4px 2px;gap:4px;font-size:11px;line-height:1.2;border-radius:10px}
 html.ta-mobile-installed #taMobileNav button .icon{width:21px;height:21px;flex:none}
 html.ta-mobile-installed .layout .main{padding-left:var(--ta-m-gutter);padding-right:var(--ta-m-gutter);padding-top:12px}
