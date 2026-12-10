@@ -53,7 +53,7 @@ const status=s=>$a('attStatus').textContent=s;
 const templateKey=o=>key(o)+'.template';
 function templateLabel(o){$a('attTemplateStatus').textContent=o&&localStorage.getItem(templateKey(o))?'Original layout saved on this device.':'Choose your original DTR workbook once to preserve its exact layout.';}
 let previousOwner='';
-function refresh(){
+function renderAttendance(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite'),period=$a('attPeriod');
  $a('attClock').textContent=clock(now);$a('attDate').textContent=today+' · Philippine time';
  if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();$a('attExportName').value=o?(localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||''):'';$a('attTemplate').value='';$a('attPosition').value=o?(localStorage.getItem(key(o)+'.position')||'IT STAFF'):'';templateLabel(o);}
@@ -71,6 +71,11 @@ function refresh(){
  const c=cutoff(period.value);$a('attRange').textContent=c.from+' – '+c.to;
  const body=$a('attHistory');body.replaceChildren();
  for(const d of c.dates){const x=rows[d],v=x?.end?calc(x.start,x.end):null;if(!x)continue;const tr=document.createElement('tr');for(const value of [d,x.site,x.start?clock(Date.parse(x.start)):'',x.end?clock(Date.parse(x.end)):'',v?duration(v.minutes):'',v?duration(v.ot):'',v?duration(v.otNight):'',v?duration(v.night):'']){const td=document.createElement('td');td.textContent=value;tr.append(td)}body.append(tr)}
+}
+// Attendance is optional to the report library; never propagate rendering failures into sign-in.
+function refresh(){
+ if(!host.isConnected||host.closest('[hidden]'))return;
+ try{renderAttendance()}catch(e){console.error('Attendance refresh:',e);status('Attendance could not refresh: '+(e.message||e));for(const id of ['attIn','attOut','attExport','attReset']){const el=$a(id);if(el)el.disabled=true;}}
 }
 function punch(isIn){try{const o=owner(),rows=read(o),now=new Date(),d=dateOf(now.getTime()),site=$a('attSite'),open=active(rows);if(isIn){if(open||rows[d])throw Error('Attendance already exists.');if(!site.value||!sites.includes(site.value))throw Error('Select a duty site.');rows[d]={date:d,start:now.toISOString(),end:null,siteId:site.value,site:site.selectedOptions[0].textContent}}else{if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());rows[open.date]={...open,end:now.toISOString()}}write(o,rows);refresh();status(isIn?'Time In recorded.':'Time Out recorded.')}catch(e){status(e.message)}}
 $a('attIn').onclick=()=>punch(true);$a('attOut').onclick=()=>punch(false);$a('attSite').onchange=refresh;$a('attPeriod').onchange=refresh;

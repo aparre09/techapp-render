@@ -98,7 +98,7 @@ function taAttendanceStorage(owner, update, collection) {
 
 function taAttendanceRefresh() {
   const form = $('taManualDtr');
-  if (form.closest('.page').hidden) return;
+  if (!form || form.hidden || form.closest('.page')?.hidden || !form.isConnected) return;
   const owner = taOwner();
   if (form.dataset.owner !== owner) {
     form.reset();
@@ -239,8 +239,9 @@ async function taDtrWorkbook(file, date, details) {
 async function taManualBookState() {
   const form = $('taManualDtr');
   const owner = taOwner();
-  if (!owner) return;
+  if (!owner || !form || form.hidden) return;
   const dateField = form.elements.namedItem('date');
+  if (!dateField) return;
   if (!dateField.value) {
     const day = taDtrLocalTime(Date.now()).date;
     dateField.value = new Date((day - 25569) * 86400000).toISOString().slice(0, 10);
@@ -288,7 +289,7 @@ async function taSaveManualDtr(owner, date, details, template) {
   }, collection);
 }
 
-$('taManualDtr').elements.namedItem('date').addEventListener('change', () => {
+$('taManualDtr')?.elements.namedItem('date')?.addEventListener('change', () => {
   const form = $('taManualDtr');
   form.elements.namedItem('start').value = '';
   form.elements.namedItem('end').value = '';
@@ -296,7 +297,7 @@ $('taManualDtr').elements.namedItem('date').addEventListener('change', () => {
   taManualBookState();
 });
 
-$('taManualDtr').addEventListener('submit', async event => {
+$('taManualDtr')?.addEventListener('submit', async event => {
   event.preventDefault();
   const owner = taOwner();
   const button = $('taManualSave');
@@ -323,7 +324,7 @@ $('taManualDtr').addEventListener('submit', async event => {
   }
 });
 
-$('taManualDownload').addEventListener('click', async () => {
+$('taManualDownload')?.addEventListener('click', async () => {
   const owner = taOwner();
   if (!owner) return;
   const serial = taDtrSerial($('taManualDtr').elements.namedItem('date').value);
