@@ -48,6 +48,39 @@ const server=http.createServer((req,res)=>{
         assert.equal(result.name,'TR-2026-12-07-MCIA-PMS');assert.equal(result.search,0);
 
 
+
+        const attendance = await page.evaluate(async () => {
+          const originalOwner = taOwner;
+          let owner = 'attendance-test-a';
+          taOwner = () => owner;
+          try {
+            const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+            const label = (ref, text) => '<c r="' + ref + '" t="inlineStr"><is><t>' + text + '</t></is></c>';
+            const zip = new JSZip();
+            zip.file('xl/worksheets/sheet1.xml', '<worksheet xmlns="' + ns + '"><sheetData>' +
+              '<row r="1">' + label('A1','Daily Time Record') + '</row><row r="6">' +
+              label('A6','DATE') + label('D6','TIME IN') + label('E6','TIME OUT') + label('J6','REMARKS') +
+              '</row><row r="8"><c r="A8"><v>46365</v></c></row><row r="9"><c r="A9"><v>46366</v></c></row>' +
+              '<row r="10">' + label('A10','TOTAL') + '<c r="C10"><f>SUM(C8:C9)</f></c></row></sheetData></worksheet>');
+            zip.file('xl/styles.xml','<styleSheet xmlns="' + ns + '"><cellXfs count="1"><xf numFmtId="0"/></cellXfs></styleSheet>');
+            const file = new File([await zip.generateAsync({type:'blob'})], 'Test DTR.xlsx');
+            await taSaveManualDtr(owner, '2026-12-09', {D:taDtrClockValue('09:00')}, file);
+            await taSaveManualDtr(owner, '2026-12-09', {E:taDtrClockValue('18:00')}, null);
+            await taSaveManualDtr(owner, '2026-12-10', {D:taDtrClockValue('00:00')}, null);
+            const books = await taAttendanceStorage(owner, null, 'dtr-workbooks');
+            const saved = await JSZip.loadAsync(await books[0].blob.arrayBuffer());
+            const sheet = new DOMParser().parseFromString(await saved.file('xl/worksheets/sheet1.xml').async('string'), 'application/xml');
+            const values = ['D8','E8','D9','C10'].map(ref => sheet.querySelector('c[r="' + ref + '"]').textContent);
+            owner = 'attendance-test-b';
+            const other = await taAttendanceStorage(owner, null, 'dtr-workbooks');
+            return {values, books:books.length, other:other.length};
+          } finally {
+            taOwner = originalOwner;
+          }
+        });
+        assert.deepEqual(attendance, {values:['0.375','0.75','0','SUM(C8:C9)'], books:1, other:0});
+        console.log('PASS: '+name+' DTR Excel saves time in and out on the same row and retains earlier dates.');
+
         const uploadToolbar=await page.evaluate(()=>{const prev=taUploadStep;try{taUploadStep=2;upFileActions({wordFile:{name:'test.docx'}});const word=[...$('taUploadActions').querySelectorAll('button')].map(b=>[b.getAttribute('aria-label'),!!b.querySelector('svg'),b.textContent.trim()]);upFileActions({pdfFile:{name:'test.pdf'}});const pdf=[...$('taUploadActions').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));return {word,pdf};}finally{taUploadStep=prev;upFileActions(null);}});
         assert.deepEqual(uploadToolbar,{word:[['View document',true,'']],pdf:['View document']});
         console.log('PASS: '+name+' upload review toolbar contains only the eye icon.');

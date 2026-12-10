@@ -70,7 +70,7 @@ function taAttendanceRecord(rows, action, site, now) {
   return rows.map(row => row === open ? {...row, timeOut: now} : row);
 }
 
-function taAttendanceStorage(owner, update) {
+function taAttendanceStorage(owner, update, collection) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('techapp-attendance', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('accounts');
@@ -84,14 +84,15 @@ function taAttendanceStorage(owner, update) {
         tx.oncomplete = () => { db.close(); resolve(rows); };
         tx.onabort = () => { db.close(); reject(failure || tx.error); };
         const store = tx.objectStore('accounts');
-        const get = store.get(owner);
+        const key = collection ? [owner, collection] : owner;
+        const get = store.get(key);
         get.onsuccess = () => {
           try {
             if (owner !== taOwner()) throw Error('Your account changed.');
             rows = get.result ?? [];
             if (update) {
               rows = update(rows);
-              store.put(rows, owner);
+              store.put(rows, key);
             }
           } catch (error) {
             failure = error;
@@ -117,9 +118,15 @@ async function taAttendanceRefresh(message = '') {
   const dtr = $('taDtrForm');
   if (dtr.dataset.owner !== owner) {
     dtr.reset();
+    $('taManualDtr').reset();
+    $('taManualStatus').textContent = '';
+    $('taManualBook').textContent = '';
+    $('taManualSetup').hidden = false;
+    $('taManualDownload').disabled = true;
     $('taDtrStatus').textContent = '';
     dtr.dataset.owner = owner;
   }
+  taManualBookState();
   const select = $('taAttendanceSite');
   const status = $('taAttendanceStatus');
   const history = $('taAttendanceHistory');
@@ -259,10 +266,37 @@ async function taDtrWorkbook(file, punches, date, details) {
     throw Error('Choose a detail date within the workbook cutoff.');
   }
 
+  const stylesPart = zip.file('xl/styles.xml');
+  let styles;
+  let formats;
+  const timeStyles = new Map();
+  if (stylesPart && ('D' in details || 'E' in details)) {
+    styles = parser.parseFromString(await stylesPart.async('string'), 'application/xml');
+    formats = get(styles, 'cellXfs')[0];
+  }
+  function applyTimeStyle(cell) {
+    if (!formats) return;
+    const index = Number(cell.getAttribute('s') || 0);
+    const style = formats.children[index];
+    if (!style) return;
+    const id = Number(style.getAttribute('numFmtId'));
+    const custom = [...get(styles, 'numFmt')].find(fmt => Number(fmt.getAttribute('numFmtId')) === id);
+    if ([18, 19, 20, 21, 22, 45, 47].includes(id) || /h/i.test(custom?.getAttribute('formatCode') || '')) return;
+    if (!timeStyles.has(index)) {
+      const copy = style.cloneNode(true);
+      copy.setAttribute('numFmtId', '18');
+      copy.setAttribute('applyNumberFormat', '1');
+      timeStyles.set(index, formats.children.length);
+      formats.append(copy);
+      formats.setAttribute('count', String(formats.children.length));
+    }
+    cell.setAttribute('s', String(timeStyles.get(index)));
+  }
   let written = 0;
   function put(row, column, input, overwrite = false) {
     const ref = column + row.getAttribute('r');
     let cell = cells.get(ref);
+    if (overwrite && cell && get(cell, 'f').length) throw Error('The selected DTR cell contains a formula.');
     if (cell && (get(cell, 'f').length || (!overwrite && value(cell) !== ''))) return;
     if (!cell) {
       cell = sheet.createElementNS(ns, 'c');
@@ -272,6 +306,7 @@ async function taDtrWorkbook(file, punches, date, details) {
       row.insertBefore(cell, next || null);
       cells.set(ref, cell);
     }
+    if (column === 'D' || column === 'E') applyTimeStyle(cell);
     if (typeof input === 'number') {
       cell.removeAttribute('t');
       const number = sheet.createElementNS(ns, 'v');
@@ -311,6 +346,7 @@ async function taDtrWorkbook(file, punches, date, details) {
 
   const serializer = new XMLSerializer();
   zip.file(sheetPath, serializer.serializeToString(sheet));
+  if (timeStyles.size) zip.file('xl/styles.xml', serializer.serializeToString(styles));
   const workbookPart = zip.file('xl/workbook.xml');
   if (workbookPart) {
     const workbook = parser.parseFromString(await workbookPart.async('string'), 'application/xml');
@@ -320,10 +356,11 @@ async function taDtrWorkbook(file, punches, date, details) {
       zip.file('xl/workbook.xml', serializer.serializeToString(workbook));
     }
   }
-  return zip.generateAsync({
+  const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
+  return {blob, dates: [...byDate.keys()]};
 }
 
 $('taDtrForm').addEventListener('submit', async event => {
@@ -346,16 +383,9 @@ $('taDtrForm').addEventListener('submit', async event => {
     if (!file) throw Error('Choose your DTR workbook.');
     if (file.size > 10 * 1024 * 1024) throw Error('Choose a workbook smaller than 10 MB.');
     const rows = await taAttendanceStorage(owner);
-    const blob = await taDtrWorkbook(file, rows, String(fields.get('date') ?? ''), details);
+    const {blob} = await taDtrWorkbook(file, rows, String(fields.get('date') ?? ''), details);
     if (owner !== taOwner()) return;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.name.replace(/\.xlsx$/i, '') + ' - TechApp.xlsx';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    taDownloadDtr(blob, file.name);
     status.textContent = 'DTR workbook downloaded.';
   } catch (error) {
     if (owner === taOwner()) status.textContent = error.message || 'Could not create the DTR workbook.';
@@ -363,3 +393,115 @@ $('taDtrForm').addEventListener('submit', async event => {
     button.disabled = false;
   }
 });
+
+async function taManualBookState() {
+  const form = $('taManualDtr');
+  const owner = taOwner();
+  if (!owner) return;
+  const dateField = form.elements.namedItem('date');
+  if (!dateField.value) {
+    const day = taDtrLocalTime(Date.now()).date;
+    dateField.value = new Date((day - 25569) * 86400000).toISOString().slice(0, 10);
+  }
+  const date = dateField.value;
+  $('taManualDownload').disabled = true;
+  try {
+    const books = await taAttendanceStorage(owner, null, 'dtr-workbooks');
+    if (owner !== taOwner() || date !== dateField.value) return;
+    const book = books.find(item => item.dates.includes(taDtrSerial(date)));
+    $('taManualSetup').hidden = Boolean(book);
+    $('taManualDownload').disabled = !book;
+    $('taManualBook').textContent = book ? 'Workbook on this device: ' + book.name : '';
+  } catch {
+    if (owner === taOwner()) $('taManualStatus').textContent = 'Could not read saved DTR workbooks.';
+  }
+}
+
+function taDtrClockValue(time) {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) throw Error('Enter a valid time.');
+  const [hours, minutes] = time.split(':').map(Number);
+  return (hours * 60 + minutes) / 1440;
+}
+
+async function taSaveManualDtr(owner, date, details, template) {
+  const collection = 'dtr-workbooks';
+  const serial = taDtrSerial(date);
+  const books = await taAttendanceStorage(owner, null, collection);
+  const current = books.find(item => item.dates.includes(serial));
+  const source = current?.blob || template;
+  if (!source) throw Error('Choose a DTR workbook that includes this date.');
+  if (source.size > 10 * 1024 * 1024) throw Error('Choose a workbook smaller than 10 MB.');
+  const updated = await taDtrWorkbook(source, [], date, details);
+  const name = current?.name || template.name;
+  await taAttendanceStorage(owner, latest => {
+    const index = latest.findIndex(book => book.dates.some(day => updated.dates.includes(day)));
+    const existing = latest[index];
+    if (existing?.revision !== current?.revision) {
+      throw Error('Another tab updated this cutoff. Save again to apply your entry.');
+    }
+    const book = {...updated, name, revision: (current?.revision || 0) + 1};
+    if (index === -1) latest.push(book);
+    else latest[index] = book;
+    return latest;
+  }, collection);
+}
+
+$('taManualDtr').elements.namedItem('date').addEventListener('change', () => {
+  const form = $('taManualDtr');
+  form.elements.namedItem('start').value = '';
+  form.elements.namedItem('end').value = '';
+  $('taManualStatus').textContent = '';
+  taManualBookState();
+});
+
+$('taManualDtr').addEventListener('submit', async event => {
+  event.preventDefault();
+  const owner = taOwner();
+  const button = $('taManualSave');
+  if (!owner || button.disabled) return;
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const date = data.get('date');
+  button.disabled = true;
+  try {
+    const details = {};
+    if (data.get('start')) details.D = taDtrClockValue(data.get('start'));
+    if (data.get('end')) details.E = taDtrClockValue(data.get('end'));
+    if (!Object.keys(details).length) throw Error('Enter Time In, Time Out, or both.');
+    $('taManualStatus').textContent = 'Saving to Excel…';
+    await taSaveManualDtr(owner, date, details, $('taManualFile').files[0]);
+    if (owner !== taOwner()) return;
+    $('taManualFile').value = '';
+    $('taManualStatus').textContent = 'Saved to your Excel DTR for ' + date + '.';
+    await taManualBookState();
+  } catch (error) {
+    if (owner === taOwner()) $('taManualStatus').textContent = error.message || 'Could not save the entry.';
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('taManualDownload').addEventListener('click', async () => {
+  const owner = taOwner();
+  if (!owner) return;
+  const serial = taDtrSerial($('taManualDtr').elements.namedItem('date').value);
+  try {
+    const books = await taAttendanceStorage(owner, null, 'dtr-workbooks');
+    const book = books.find(item => item.dates.includes(serial));
+    if (!book || owner !== taOwner()) return;
+    taDownloadDtr(book.blob, book.name);
+  } catch {
+    if (owner === taOwner()) $('taManualStatus').textContent = 'Could not download the saved workbook.';
+  }
+});
+
+function taDownloadDtr(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name.replace(/\.xlsx$/i, '') + ' - TechApp.xlsx';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
