@@ -796,7 +796,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 <script src="/js/utils/location-v572.js"></script>
 <script src="/js/utils/formatting-v572.js"></script>
 <script src="/js/utils/classification-v572.js"></script>
-<script src="/js/core/report-app-v574.js?v=797"></script><link rel="stylesheet" href="/css/ordered-03-v570.css?v=attendance"><script src="config.js?v=274"></script><script src="https://accounts.google.com/gsi/client" async></script><script src="cloud.js?v=795" onerror="document.body.dataset.taAuthView='login';document.getElementById('taLoginStatus').textContent='TechApp could not load. Refresh and try again.';"></script><link rel="stylesheet" href="/css/ordered-04-v570.css"><script>
+<script src="/js/core/report-app-v574.js?v=797"></script><link rel="stylesheet" href="/css/ordered-03-v570.css"><script src="config.js?v=274"></script><script src="https://accounts.google.com/gsi/client" async></script><script src="cloud.js?v=795" onerror="document.body.dataset.taAuthView='login';document.getElementById('taLoginStatus').textContent='TechApp could not load. Refresh and try again.';"></script><link rel="stylesheet" href="/css/ordered-04-v570.css"><script>
 (()=>{const monitor=document.getElementById('taDatabaseMonitor'),profile=document.getElementById('techAccountMenu'),refresh=document.getElementById('taDbUsageRefresh'),label=document.getElementById('taDbUsageText'),bar=document.getElementById('taDbUsageBar'),remaining=document.getElementById('taDbUsageRemaining'),checked=document.getElementById('taDbUsageChecked');let active=false,epoch=0;
 function clear(){epoch++;label.textContent='Not checked yet';bar.hidden=true;remaining.textContent=checked.textContent='';}
 async function load(){if(active)return;active=true;const ticket=++epoch;refresh.disabled=true;label.textContent='Checking database usage…';bar.hidden=true;remaining.textContent=checked.textContent='';
@@ -1069,7 +1069,7 @@ taHomeCommandControls();
  },true);
 })();
 </script>
-<link rel="stylesheet" href="/css/ordered-15-v570.css?v=589"><script id="techapp-android-interface-zoom">
+<link rel="stylesheet" href="/css/ordered-15-v570.css?v=588"><script id="techapp-android-interface-zoom">
 (function(){
  const android=/Android/i.test(navigator.userAgent);
  // The APK is a Trusted Web Activity. Keep its marker through same-session reloads,
@@ -1457,6 +1457,11 @@ html.ta-mobile-installed #taWorkspaceDialog[data-view=warranty] #taWorkspaceBody
  html body #taWorkspaceDialog dialog.ta-p7-overview-popup[open]>.ta-analytics-metrics{
   width:100%;min-width:0;box-sizing:border-box;margin:0!important;
  }
+}
+</style>
+<style id="taAttendanceNavigation">
+#taMobileNav:has([data-mobile-page="attendance"]) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 </style>
 </body></html>
