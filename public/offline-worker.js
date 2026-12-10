@@ -1,5 +1,5 @@
 /* TechApp offline shell: public static assets only; never cache Google or Supabase APIs. */
-const CACHE='techapp-shell-v793-attendance-clean-ui';
+const CACHE='techapp-shell-v793-five-tab-nav';
 const origin=self.location.origin;
 const LIBS=['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js','https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs','https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs'];
 const CSS_ASSETS=["/css/main-v570.css","/css/ordered-01-v570.css","/css/ordered-02-v570.css","/css/ordered-03-v570.css","/css/ordered-04-v570.css","/css/ordered-05-v570.css","/css/ordered-06-v570.css","/css/ordered-07-v570.css","/css/ordered-08-v570.css","/css/ordered-09-v570.css","/css/ordered-10-v570.css","/css/ordered-11-v570.css","/css/ordered-12-v570.css","/css/ordered-13-v570.css","/css/ordered-14-v570.css","/css/ordered-15-v570.css"];
