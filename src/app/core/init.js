@@ -1,6 +1,6 @@
 // Restore only safe top-level routes; never reconstruct an unsaved report after a full reload.
 function taReleaseStartPage(href,pending=null,expected='',current=''){
- const url=new URL(href),allowed=['saved','sites','workspace'],hash=url.hash.slice(1);
+ const url=new URL(href),allowed=['saved','sites','workspace','attendance'],hash=url.hash.slice(1);
  const page=url.searchParams.get('_ta_page');
  if(url.searchParams.has('_ta_release')&&allowed.includes(page))return page;
  if(expected&&expected===current&&pending?.release===expected&&allowed.includes(pending.page)&&Number.isFinite(pending.at)&&Date.now()-pending.at>=0&&Date.now()-pending.at<300000)return pending.page;
