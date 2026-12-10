@@ -119,8 +119,9 @@ async function punch(isIn){
 $a('attIn').onclick=()=>void punch(true);$a('attOut').onclick=()=>void punch(false);$a('attSite').onchange=refresh;
 const dialog=document.createElement('dialog');dialog.id='attFolderDialog';dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2>Attendance Report</h2><button type="button" id="attFolderClose" aria-label="Close">×</button></div><p class="muted">Daily Time Record · Cutoff files on this device</p><p id="attFolderStatus" role="status"></p><div id="attFolderList"></div>';document.body.append(dialog);
 $a('attFolderClose').onclick=()=>dialog.close();
+let folderOwner='';
 function openFolder(){
- const o=owner();if(!o)return;const list=$a('attFolderList');list.replaceChildren();$a('attFolderStatus').textContent='';
+ const o=owner();if(!o)return;folderOwner=o;const list=$a('attFolderList');list.replaceChildren();$a('attFolderStatus').textContent='';
  try{const rows=read(o),ps=periods(rows);if(!ps.length)list.textContent='No cutoff records yet. Time In to create your first DTR.';
  for(const c of ps){const folder=document.createElement('details');folder.className='att-file';const summary=document.createElement('summary');summary.textContent=c.from+' – '+c.to;folder.append(summary);const name=document.createElement('strong');name.textContent=dtrFilename(c,employee(o));const btn=document.createElement('button');btn.type='button';btn.textContent='Download Excel';btn.onclick=async()=>{btn.disabled=true;try{if(owner()!==o)throw Error('Account changed.');const book=await saveCutoff(o,c,read(o));if(owner()!==o)throw Error('Account changed.');download(book.blob,book.name);$a('attFolderStatus').textContent='Excel downloaded.'}catch(e){$a('attFolderStatus').textContent=e.message}finally{btn.disabled=false}};const row=document.createElement('div');row.className='att-file';row.append(name,btn);folder.append(row);list.append(folder)}
  if(ps.length===1)list.firstElementChild.open=true;
@@ -135,7 +136,7 @@ function paintFolder(){
 }
 const cards=$a('categoryCards');if(cards)new MutationObserver(()=>paintFolder()).observe(cards,{childList:true});
 window.taAttendanceRefresh=()=>{refresh();paintFolder()};
-window.addEventListener('storage',()=>{refresh();paintFolder();if(dialog.open&&owner()!==previousOwner)dialog.close()});
-setInterval(()=>{if(dialog.open&&!owner())dialog.close();if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
+window.addEventListener('storage',()=>{refresh();paintFolder();if(dialog.open&&owner()!==folderOwner){dialog.close();$a('attFolderList').replaceChildren();folderOwner=''}});
+setInterval(()=>{if(dialog.open&&owner()!==folderOwner){dialog.close();$a('attFolderList').replaceChildren();folderOwner=''};if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
 refresh();paintFolder();
 })();
