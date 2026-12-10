@@ -35,7 +35,10 @@ host.innerHTML=`<style>#taAttendanceBeta{padding:12px;display:grid;gap:12px}#taA
 <label>View cutoff <input id="attPeriod" type="date"></label>
 <div id="attRange"></div><div class="att-history"><table><thead><tr><th>Date</th><th>Site</th><th>In</th><th>Out</th><th>Hours</th><th>OT</th><th>OT night</th><th>Night</th></tr></thead><tbody id="attHistory"></tbody></table></div>
 <label>Name on DTR <input id="attExportName" maxlength="100" autocomplete="name"></label>
-<button type="button" id="attExport">Download DTR Excel (test format)</button>
+<label>Original DTR Excel template <input id="attTemplate" type="file" accept=".xlsx"></label>
+<p class="muted" id="attTemplateStatus"></p>
+<label>Position <input id="attPosition" maxlength="100" value="IT STAFF"></label>
+<button type="button" id="attExport">Download DTR Excel</button>
 <button type="button" id="attReset">Delete today's test record</button>`;
 form.before(host);form.hidden=true;
 const owner=()=>{try{return taOwner()||''}catch{return ''}};
@@ -47,11 +50,13 @@ function read(o){if(!o)throw Error('Sign in first.');const raw=JSON.parse(localS
 function write(o,r){if(!o||owner()!==o)throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
 function active(rows){return Object.values(rows).find(r=>r.start&&!r.end)}
 const status=s=>$a('attStatus').textContent=s;
+const templateKey=o=>key(o)+'.template';
+function templateLabel(o){$a('attTemplateStatus').textContent=o&&localStorage.getItem(templateKey(o))?'Original layout saved on this device.':'Choose your original DTR workbook once to preserve its exact layout.';}
 let previousOwner='';
 function refresh(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite'),period=$a('attPeriod');
  $a('attClock').textContent=clock(now);$a('attDate').textContent=today+' · Philippine time';
- if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();$a('attExportName').value=o?(localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||''):'';}
+ if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();$a('attExportName').value=o?(localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||''):'';$a('attTemplate').value='';$a('attPosition').value=o?(localStorage.getItem(key(o)+'.position')||'IT STAFF'):'';templateLabel(o);}
  if(!period.value)period.value=today;
  let rows={};try{if(o)rows=read(o)}catch(e){status(e.message)}
  let options=[];try{options=sites.map(s=>[s,taSiteDisplayName(s)])}catch{}
@@ -78,24 +83,108 @@ function dtrFilename(c,name){
  return 'DTR_'+compact(c.from)+'-'+compact(c.to)+'_'+clean+'.xlsx';
 }
 const mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const all=(doc,tag)=>Array.from(doc.getElementsByTagNameNS(ns,tag));
+async function partDoc(zip,path){
+ const part=zip.file(path);if(!part||part._data?.uncompressedSize>16*1024*1024)throw Error('Template part missing or too large: '+path);
+ const raw=await part.async('string');if(raw.length>16*1024*1024||/<!DOCTYPE/i.test(raw))throw Error('Unsupported template XML.');
+ const doc=new DOMParser().parseFromString(raw,'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('Invalid Excel template.');return doc;
+}
+const savePart=(zip,path,doc)=>zip.file(path,new XMLSerializer().serializeToString(doc));
+const zipLibrary=()=>loadLibrary('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',()=>!!globalThis.JSZip);
+async function parts(zip){
+ const sheet=await partDoc(zip,'xl/worksheets/sheet1.xml'),book=await partDoc(zip,'xl/workbook.xml'),strings=await partDoc(zip,'xl/sharedStrings.xml'),styles=await partDoc(zip,'xl/styles.xml');
+ const ss=all(strings,'si'),cells=new Map(all(sheet,'c').map(c=>[c.getAttribute('r'),c]));
+ const val=ref=>{const c=cells.get(ref),v=c&&all(c,'v')[0]?.textContent;return c?.getAttribute('t')==='s'?all(ss[Number(v)],'t').map(t=>t.textContent).join(''):v||''};
+ if(all(book,'sheet').length!==1||val('A1')!=='Daily Time Record'||val('A6')!=='DATE'||val('D6')!=='TIME IN'||val('E6')!=='TIME OUT'||val('A23')!=='TOTAL'||!cells.has('C34')||!cells.has('A40'))throw Error('Choose the original 15-row DTR workbook.');
+ return {sheet,book,strings,styles,ss};
+}
+$a('attTemplate').onchange=async()=>{
+ const o=owner(),file=$a('attTemplate').files[0];if(!file||!o)return;
+ try{
+  if(file.size>2*1024*1024)throw Error('Template must be under 2 MB.');
+  await zipLibrary();const buf=await file.arrayBuffer(),zip=await JSZip.loadAsync(buf);await parts(zip);
+  if(owner()!==o)throw Error('Account changed.');
+  const bytes=new Uint8Array(buf);let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  localStorage.setItem(templateKey(o),btoa(binary));templateLabel(o);status('Original layout saved. Old attendance is not imported.');
+ }catch(e){status(e.message)}finally{$a('attTemplate').value=''}
+};
+function put(cell,value,formula){
+ if(!cell)throw Error('Missing template cell.');
+ cell.replaceChildren();cell.removeAttribute('t');const doc=cell.ownerDocument;
+ if(formula){const f=doc.createElementNS(ns,'f');f.textContent=formula;cell.append(f);return}
+ if(value===''||value==null)return;
+ if(typeof value==='number'){const v=doc.createElementNS(ns,'v');v.textContent=String(value);cell.append(v);return}
+ cell.setAttribute('t','inlineStr');const inline=doc.createElementNS(ns,'is'),t=doc.createElementNS(ns,'t');t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');t.textContent=String(value);inline.append(t);cell.append(inline);
+}
 async function exportBook(){
- const o=owner(),rows=read(o),c=cutoff($a('attPeriod').value),name=$a('attExportName').value,filename=dtrFilename(c,name);
- localStorage.setItem(key(o)+'.name',name.trim());
- await loadLibrary('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',()=>!!globalThis.JSZip);
+ const o=owner(),rows=read(o),c=cutoff($a('attPeriod').value),name=$a('attExportName').value.trim(),filename=dtrFilename(c,name),position=$a('attPosition').value.trim();
+ const template=localStorage.getItem(templateKey(o));if(!template)throw Error('Choose your original Excel DTR template first.');
+ localStorage.setItem(key(o)+'.name',name);localStorage.setItem(key(o)+'.position',position);
+ await zipLibrary();const zip=await JSZip.loadAsync(template,{base64:true}),{sheet,book,strings,styles,ss}=await parts(zip);
  if(owner()!==o)throw Error('Account changed.');
- const zip=new JSZip(), ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/package/2006/relationships', off='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
- const data=[['Daily Time Record'],['Cut off Period: '+c.from+' – '+c.to],['Test export – provisional calculations'],[],[],['DATE','REGULAR TIME SCHEDULE','NO. OF HOURS / MINUTES','TIME IN','TIME OUT','NO. OF DAYS','OVERTIME HRS','O.T NIGHT DIFF.','NIGHT DIFF','REMARKS'],[]];
- for(const d of c.dates){const r=rows[d],v=r?.end?calc(r.start,r.end):null;data.push([d,'9:00 AM - 6:00 PM',v?v.minutes/60:'',r?clock(Date.parse(r.start)):'',r?.end?clock(Date.parse(r.end)):'',v?1:'',v?v.ot/60:'',v?v.otNight/60:'',v?v.night/60:'',r?.site||''])}
- const last=data.length,total=last+1;data.push(['TOTAL','',{f:'SUM(C8:C'+last+')'},'','',{f:'SUM(F8:F'+last+')'},{f:'SUM(G8:G'+last+')'},{f:'SUM(H8:H'+last+')'},{f:'SUM(I8:I'+last+')'}]);data.push([],['Summary'],['No. of Days','',{f:'F'+total}],['Overtime Offset Current','',{f:'G'+total}],['O.T NIGHT DIFF','',{f:'H'+total}],['NIGHT DIFF','',{f:'I'+total}]);
- const xml=data.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>{const r=String.fromCharCode(65+j)+(i+1);return typeof v==='number'?'<c r="'+r+'"><v>'+v+'</v></c>':v&&typeof v==='object'?'<c r="'+r+'"><f>'+esc(v.f)+'</f></c>':'<c r="'+r+'" t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}).join('')+'</row>').join('');
- zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
- zip.file('_rels/.rels','<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+off+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
- zip.file('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+off+'"><sheets><sheet name="DTR" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>');
- zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+off+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
- zip.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ns+'"><cols>'+[15,25,24,15,15,14,16,18,16,35].map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+xml+'</sheetData></worksheet>');
+ // Keep rich text formatting in retained labels, but remove the old shared-string values.
+ for(const cell of all(sheet,'c'))if(cell.getAttribute('t')==='s'){
+  const si=ss[Number(all(cell,'v')[0]?.textContent)];cell.replaceChildren();cell.setAttribute('t','inlineStr');const inline=sheet.createElementNS(ns,'is');if(si)for(const child of Array.from(si.children))inline.append(sheet.importNode(child,true));cell.append(inline);
+ }
+ strings.documentElement.replaceChildren();strings.documentElement.setAttribute('count','0');strings.documentElement.setAttribute('uniqueCount','0');
+ const data=all(sheet,'sheetData')[0],oldRows=all(sheet,'row'),rowMap=new Map(oldRows.map(row=>[Number(row.getAttribute('r')),row]));
+ const regular=rowMap.get(13),delta=c.dates.length-15,last=7+c.dates.length,total=last+1;
+ const shiftRef=(ref,n)=>ref.replace(/([A-Z]+)(\d+)/g,(_,col,r)=>col+(Number(r)+n));
+ function renumber(row,n){const old=Number(row.getAttribute('r'));row.setAttribute('r',n);for(const cell of all(row,'c'))cell.setAttribute('r',shiftRef(cell.getAttribute('r'),n-old))}
+ for(let n=8;n<=22;n++)rowMap.get(n).remove();
+ for(const row of oldRows){const n=Number(row.getAttribute('r'));if(n>40)row.remove();else if(n>=23)renumber(row,n+delta)}
+ for(let i=0;i<c.dates.length;i++){const row=regular.cloneNode(true);renumber(row,8+i);for(const cell of all(row,'c'))put(cell,null);data.insertBefore(row,rowMap.get(23))}
+ for(const merge of all(sheet,'mergeCell')){const ref=merge.getAttribute('ref');if(Number(ref.match(/\d+/)[0])>=23)merge.setAttribute('ref',shiftRef(ref,delta))}
+ all(sheet,'dimension')[0]?.setAttribute('ref','A1:W'+(40+delta));
+ const cells=new Map(all(sheet,'c').map(cell=>[cell.getAttribute('r'),cell]));
+ const set=(ref,val,f)=>put(cells.get(ref),val,f);
+ const monthDay=d=>new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
+ set('A2','Cut off Period: '+monthDay(c.from)+' – '+monthDay(c.to)+', '+c.to.slice(0,4));set('B3',name.toUpperCase());set('B4',position.toUpperCase());
+ const serial=d=>Date.parse(d+'T00:00:00Z')/86400000+25569;
+ const time=t=>((Date.parse(t)+8*3600000)%86400000)/86400000;
+ for(let i=0;i<c.dates.length;i++){
+  const d=c.dates[i],n=8+i,r=rows[d],v=r?.end?calc(r.start,r.end):null;
+  const vals=[serial(d),'9:00 AM - 6:00 PM',v?v.minutes/60:null,r?.start?time(r.start):null,r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,r?.site||null];
+  vals.forEach((value,j)=>set(String.fromCharCode(65+j)+n,value));
+ }
+ for(const col of ['C','F','G','H','I'])set(col+total,null,'SUM('+col+'8:'+col+last+')');
+ const footer=(col,n)=>col+(n+delta);
+ for(const [n,f] of [[26,'F'+total],[28,'G'+total],[30,footer('C',27)+'+'+footer('C',28)+'-'+footer('C',29)],[31,'H'+total],[32,'G'+total]])set(footer('C',n),null,f);
+ // Do not silently transfer offset, holiday, or signature approval values to another period.
+ for(const n of [27,29,33,34])set(footer('C',n),null);
+ for(const n of [37,40])set(footer('A',n),'Date: __________________');
+ set(footer('A',39),'Verified by: __________________');
+ // Center the attendance table, headings, employee values and numeric summary cells,
+ // while keeping the original fonts, fills, borders, number formats and label alignment.
+ const xfs=all(styles,'cellXfs')[0],original=Array.from(xfs.children),centered=new Map();
+ function center(cell){
+  if(!cell)return;const id=Number(cell.getAttribute('s')||0);if(!original[id])throw Error('Invalid cell style.');
+  if(!centered.has(id)){const xf=original[id].cloneNode(true);let al=all(xf,'alignment')[0];if(!al){al=styles.createElementNS(ns,'alignment');xf.insertBefore(al,Array.from(xf.children).find(x=>x.localName==='protection'||x.localName==='extLst')||null)}al.setAttribute('horizontal','center');al.setAttribute('vertical','center');xf.setAttribute('applyAlignment','1');centered.set(id,xfs.children.length);xfs.append(xf)}
+  cell.setAttribute('s',centered.get(id));
+ }
+ for(const [ref,cell] of cells){const m=ref.match(/^([A-Z]+)(\d+)$/);if(!m)continue;const n=Number(m[2]);if((m[1].length===1&&m[1]<='J'&&n>=6&&n<=total)||['A1','A2','B3','B4'].includes(ref)||(m[1]==='C'&&n>=26+delta&&n<=34+delta))center(cell)}
+ xfs.setAttribute('count',String(xfs.children.length));
+ // Strip the source's embedded signature image, old cached formula chain, and document properties.
+ for(const d of all(sheet,'drawing'))d.remove();
+ const relPath='xl/worksheets/_rels/sheet1.xml.rels',rels=await partDoc(zip,relPath);
+ for(const rel of Array.from(rels.documentElement.children))if(/\/drawing$/.test(rel.getAttribute('Type')||''))rel.remove();
+ savePart(zip,relPath,rels);
+ for(const p of Object.keys(zip.files))if(/^xl\/(drawings|media)\//.test(p))zip.remove(p);
+ const bookRels=await partDoc(zip,'xl/_rels/workbook.xml.rels');for(const rel of Array.from(bookRels.documentElement.children))if(/\/calcChain$/.test(rel.getAttribute('Type')||''))rel.remove();savePart(zip,'xl/_rels/workbook.xml.rels',bookRels);zip.remove('xl/calcChain.xml');
+ const rootRels=await partDoc(zip,'_rels/.rels');for(const rel of Array.from(rootRels.documentElement.children))if(/(core-properties|extended-properties)$/.test(rel.getAttribute('Type')||''))rel.remove();savePart(zip,'_rels/.rels',rootRels);zip.remove('docProps/core.xml');zip.remove('docProps/app.xml');
+ const types=await partDoc(zip,'[Content_Types].xml');for(const node of Array.from(types.documentElement.children))if(/^\/(xl\/(drawings\/|calcChain\.xml)|docProps\/)/.test(node.getAttribute('PartName')||''))node.remove();savePart(zip,'[Content_Types].xml',types);
+ for(const node of Array.from(book.documentElement.children))if(['AlternateContent','revisionPtr'].includes(node.localName))node.remove();
+ all(book,'sheet')[0].setAttribute('name',filename.split('_').slice(0,2).join('_'));const cp=all(book,'calcPr')[0];if(cp){cp.setAttribute('fullCalcOnLoad','1');cp.setAttribute('forceFullCalc','1')}
+ // Keep landscape page settings; restrict print area to the actual form.
+ let names=all(book,'definedNames')[0];if(!names){names=book.createElementNS(ns,'definedNames');book.documentElement.insertBefore(names,cp||null)}
+ for(const n of all(names,'definedName'))if(n.getAttribute('name')==='_xlnm.Print_Area')n.remove();
+ const area=book.createElementNS(ns,'definedName');area.setAttribute('name','_xlnm.Print_Area');area.setAttribute('localSheetId','0');area.textContent="'"+all(book,'sheet')[0].getAttribute('name')+"'!$A$1:$J$"+(40+delta);names.append(area);
+ const print=all(sheet,'printOptions')[0];if(print)print.setAttribute('horizontalCentered','1');
+ savePart(zip,'xl/worksheets/sheet1.xml',sheet);savePart(zip,'xl/styles.xml',styles);savePart(zip,'xl/sharedStrings.xml',strings);savePart(zip,'xl/workbook.xml',book);
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');download(blob,filename);
 }
-$a('attExport').onclick=async()=>{try{$a('attExport').disabled=true;await exportBook();status('Excel test file generated.')}catch(e){status(e.message)}finally{refresh()}};
+$a('attExport').onclick=async()=>{try{$a('attExport').disabled=true;await exportBook();status('Original-layout Excel generated.')}catch(e){status(e.message)}finally{refresh()}};
 window.taAttendanceRefresh=refresh;
 window.addEventListener('storage',()=>{if(!host.closest('[hidden]'))refresh()});
 setInterval(()=>{if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
