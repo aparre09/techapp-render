@@ -19,196 +19,123 @@ function cutoff(date){
  const dates=[];for(let t=from.getTime();t<=to.getTime();t+=86400000)dates.push(fmt(new Date(t)));
  return {from:fmt(from),to:fmt(to),dates};
 }
-const $a=id=>document.getElementById(id), form=$a('taManualDtr');
-if(!form)return;
-const host=document.createElement('section');
-host.id='taAttendanceBeta';
-host.innerHTML=`<style>#taAttendanceBeta{padding:12px;display:grid;gap:12px}#taAttendanceBeta .att-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#taAttendanceBeta .att-grid>div{background:#f1f5f9;border-radius:10px;padding:12px;min-width:0}#taAttendanceBeta .att-grid strong{display:block;font-size:19px;overflow-wrap:anywhere}#taAttendanceBeta .att-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}#taAttendanceBeta button{min-height:44px;white-space:normal}#taAttendanceBeta select{width:100%;min-width:0}#taAttendanceBeta .att-clock{text-align:center;font-size:28px;font-weight:700}#taAttendanceBeta .att-history{overflow:auto}#taAttendanceBeta table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}#taAttendanceBeta td,#taAttendanceBeta th{padding:8px;border-bottom:1px solid #ddd;text-align:left}</style>
-<p class="muted">Test mode · saved in this browser under your signed-in account. Not yet synced or payroll-approved.</p>
-<div class="att-clock" id="attClock"></div><div id="attDate" style="text-align:center"></div>
-<label>Duty site<select id="attSite"></select></label>
-<div>Regular schedule: <strong>9:00 AM – 6:00 PM</strong></div>
-<div class="att-buttons"><button type="button" id="attIn" class="primary" style="background:#16834d;color:white">Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white">Time Out</button></div>
-<div class="att-grid" id="attStats"></div>
-<p class="muted">Trial rules: actual elapsed minutes less overlap with 12–1 PM lunch; OT after 6 PM; night window 10 PM–6 AM; OT night is included in OT, not counted twice as regular night.</p>
-<p id="attStatus" role="status" aria-live="polite"></p>
-<label>View cutoff <input id="attPeriod" type="date"></label>
-<div id="attRange"></div><div class="att-history"><table><thead><tr><th>Date</th><th>Site</th><th>In</th><th>Out</th><th>Hours</th><th>OT</th><th>OT night</th><th>Night</th></tr></thead><tbody id="attHistory"></tbody></table></div>
-<label>Name on DTR <input id="attExportName" maxlength="100" autocomplete="name"></label>
-<label>Original DTR Excel template <input id="attTemplate" type="file" accept=".xlsx"></label>
-<p class="muted" id="attTemplateStatus"></p>
-<label>Position <input id="attPosition" maxlength="100" value="IT STAFF"></label>
-<button type="button" id="attExport">Download DTR Excel</button>
-<button type="button" id="attReset">Delete today's test record</button>`;
-form.before(host);form.hidden=true;
-const owner=()=>{try{return taOwner()||''}catch{return ''}};
-const dateOf=t=>new Date(t+8*3600000).toISOString().slice(0,10);
-const clock=t=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(t));
-const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
-const key=o=>'techapp.attendance.beta.v1.'+o;
-function read(o){if(!o)throw Error('Sign in first.');const raw=JSON.parse(localStorage.getItem(key(o))||'{}');if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Attendance storage invalid.');return raw}
-function write(o,r){if(!o||owner()!==o)throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
-function active(rows){return Object.values(rows).find(r=>r.start&&!r.end)}
-const status=s=>$a('attStatus').textContent=s;
-const templateKey=o=>key(o)+'.template';
-function templateLabel(o){$a('attTemplateStatus').textContent=o&&localStorage.getItem(templateKey(o))?'Original layout saved on this device.':'Choose your original DTR workbook once to preserve its exact layout.';}
-let previousOwner='';
-function renderAttendance(){
- const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite'),period=$a('attPeriod');
- $a('attClock').textContent=clock(now);$a('attDate').textContent=today+' · Philippine time';
- if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();$a('attExportName').value=o?(localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||''):'';$a('attTemplate').value='';$a('attPosition').value=o?(localStorage.getItem(key(o)+'.position')||'IT STAFF'):'';templateLabel(o);}
- if(!period.value)period.value=today;
- let rows={};try{if(o)rows=read(o)}catch(e){status(e.message)}
- let options=[];try{options=sites.map(s=>[s,taSiteDisplayName(s)])}catch{}
- const selected=site.value;site.replaceChildren(new Option('Select duty site',''),...options.map(([id,label])=>new Option(label,id)));
- if(options.some(x=>x[0]===selected))site.value=selected;else if(options.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
- const open=active(rows),r=open||rows[today],v=r?.end?calc(r.start,r.end):null;
- if(open){site.value=open.siteId;site.disabled=true}else site.disabled=!o;
- $a('attIn').disabled=!o||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||!open;
- $a('attReset').disabled=!o||!rows[today];$a('attExport').disabled=!o;
- const stats=$a('attStats');stats.replaceChildren();
- for(const [label,value] of [['Time In',r?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
- const c=cutoff(period.value);$a('attRange').textContent=c.from+' – '+c.to;
- const body=$a('attHistory');body.replaceChildren();
- for(const d of c.dates){const x=rows[d],v=x?.end?calc(x.start,x.end):null;if(!x)continue;const tr=document.createElement('tr');for(const value of [d,x.site,x.start?clock(Date.parse(x.start)):'',x.end?clock(Date.parse(x.end)):'',v?duration(v.minutes):'',v?duration(v.ot):'',v?duration(v.otNight):'',v?duration(v.night):'']){const td=document.createElement('td');td.textContent=value;tr.append(td)}body.append(tr)}
-}
-// Attendance is optional to the report library; never propagate rendering failures into sign-in.
-function refresh(){
- if(!host.isConnected||host.closest('[hidden]'))return;
- try{renderAttendance()}catch(e){console.error('Attendance refresh:',e);status('Attendance could not refresh: '+(e.message||e));for(const id of ['attIn','attOut','attExport','attReset']){const el=$a(id);if(el)el.disabled=true;}}
-}
-function punch(isIn){try{const o=owner(),rows=read(o),now=new Date(),d=dateOf(now.getTime()),site=$a('attSite'),open=active(rows);if(isIn){if(open||rows[d])throw Error('Attendance already exists.');if(!site.value||!sites.includes(site.value))throw Error('Select a duty site.');rows[d]={date:d,start:now.toISOString(),end:null,siteId:site.value,site:site.selectedOptions[0].textContent}}else{if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());rows[open.date]={...open,end:now.toISOString()}}write(o,rows);refresh();status(isIn?'Time In recorded.':'Time Out recorded.')}catch(e){status(e.message)}}
-$a('attIn').onclick=()=>punch(true);$a('attOut').onclick=()=>punch(false);$a('attSite').onchange=refresh;$a('attPeriod').onchange=refresh;
-$a('attReset').onclick=()=>{try{const o=owner(),rows=read(o),d=dateOf(Date.now());if(!rows[d]||!confirm('Delete today’s test attendance?'))return;delete rows[d];write(o,rows);refresh();status('Test record deleted.')}catch(e){status(e.message)}};
-const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function dtrFilename(c,name){
  const compact=d=>d.slice(5,7)+d.slice(8,10)+d.slice(0,4);
  const clean=String(name||'').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
  if(!clean)throw Error('Enter your name for the DTR filename.');
  return 'DTR_'+compact(c.from)+'-'+compact(c.to)+'_'+clean+'.xlsx';
 }
-const mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const all=(doc,tag)=>Array.from(doc.getElementsByTagNameNS(ns,tag));
-async function partDoc(zip,path){
- const part=zip.file(path);if(!part||part._data?.uncompressedSize>16*1024*1024)throw Error('Template part missing or too large: '+path);
- const raw=await part.async('string');if(raw.length>16*1024*1024||/<!DOCTYPE/i.test(raw))throw Error('Unsupported template XML.');
- const doc=new DOMParser().parseFromString(raw,'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('Invalid Excel template.');return doc;
+
+const $a=id=>document.getElementById(id),form=$a('taManualDtr');if(!form)return;
+const host=document.createElement('section');host.id='taAttendanceBeta';
+host.innerHTML='<style>#taAttendanceBeta{padding:14px;display:grid;gap:14px}#taAttendanceBeta .att-clock{text-align:center;font-size:32px;font-weight:700}#taAttendanceBeta .att-buttons,#taAttendanceBeta .att-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#taAttendanceBeta .att-stats>div{background:#f1f5f9;border-radius:10px;padding:12px;min-width:0}#taAttendanceBeta .att-stats strong{display:block;font-size:18px}#taAttendanceBeta button{min-height:44px}#taAttendanceBeta select{width:100%;min-width:0}#attFolderDialog{width:min(680px,94vw);max-height:85dvh;overflow:auto;padding:18px;border:0;border-radius:14px}#attFolderDialog .att-file{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;border:1px solid #dce4ef;border-radius:10px;margin:8px 0}#attFolderDialog .att-file strong{overflow-wrap:anywhere;flex:1;min-width:140px}</style><div id="attClock" class="att-clock"></div><div id="attDate" style="text-align:center"></div><label>Duty site <select id="attSite"></select></label><div>Regular schedule: <strong>9:00 AM – 6:00 PM</strong></div><div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white">Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white">Time Out</button></div><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>';
+form.before(host);form.hidden=true;
+const owner=()=>{try{return taOwner()||''}catch{return ''}};
+const key=o=>'techapp.attendance.beta.v1.'+o, dateOf=t=>new Date(t+8*3600000).toISOString().slice(0,10);
+const clock=t=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(t));
+const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
+const status=s=>$a('attStatus').textContent=s;
+function read(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localStorage.getItem(key(o))||'{}');if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Attendance storage invalid.');return r}
+function write(o,r){if(!o||o!==owner())throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
+const active=r=>Object.values(r).find(x=>x.start&&!x.end);
+const employee=o=>localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||'';
+const position=o=>localStorage.getItem(key(o)+'.position')||'IT STAFF';
+let pending=false,previousOwner='';
+function renderAttendance(){
+ const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite');
+ $a('attClock').textContent=clock(now);$a('attDate').textContent=today+' · Philippine time';
+ if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('')}
+ const rows=o?read(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
+ site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
+ if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
+ const open=active(rows),r=open||rows[today],v=r?.end?calc(r.start,r.end):null;
+ if(open)site.value=open.siteId;site.disabled=!o||!!open||pending;
+ $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||pending||!open;
+ const stats=$a('attStats');stats.replaceChildren();
+ for(const [label,value] of [['Time In',r?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
-const savePart=(zip,path,doc)=>zip.file(path,new XMLSerializer().serializeToString(doc));
-const zipLibrary=()=>loadLibrary('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',()=>!!globalThis.JSZip);
-async function parts(zip){
- const sheet=await partDoc(zip,'xl/worksheets/sheet1.xml'),book=await partDoc(zip,'xl/workbook.xml'),strings=await partDoc(zip,'xl/sharedStrings.xml'),styles=await partDoc(zip,'xl/styles.xml');
- const ss=all(strings,'si'),cells=new Map(all(sheet,'c').map(c=>[c.getAttribute('r'),c]));
- const val=ref=>{const c=cells.get(ref),v=c&&all(c,'v')[0]?.textContent;return c?.getAttribute('t')==='s'?all(ss[Number(v)],'t').map(t=>t.textContent).join(''):v||''};
- if(all(book,'sheet').length!==1||val('A1')!=='Daily Time Record'||val('A6')!=='DATE'||val('D6')!=='TIME IN'||val('E6')!=='TIME OUT'||val('A23')!=='TOTAL'||!cells.has('C34')||!cells.has('A40'))throw Error('Choose the original 15-row DTR workbook.');
- return {sheet,book,strings,styles,ss};
+function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut'])$a(id).disabled=true}}
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/package/2006/relationships',off='http://schemas.openxmlformats.org/officeDocument/2006/relationships',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Layout constants transcribed from the supplied DTR workbook. No historical punches,
+// employee signature image, verifier identity, or source document metadata are embedded.
+const fonts=[['Arial',10,'','000000'],['Calibri',14,'b','000000'],['Arial',10,'','000000'],['Arial',9,'','000000'],['Calibri',9,'b','000000'],['Calibri',9,'','000000'],['Calibri',9,'','000000'],['Calibri',9,'b','000000'],['Arial',9,'b','000000'],['Calibri',9,'','FF0000'],['Calibri',9,'i','000000'],['Arial',9,'b','333333'],['Calibri',9,'b','000000'],['Calibri',9,'','000000'],['Calibri',9,'','000000'],['Calibri',9,'u','000000'],['Calibri',11,'','000000']];
+const fills=['none','gray125','8FABDB','FFFFFF','FFFF00','00B050','F2F2F2','EDEDED','D9D9D9','FFFF00','D9D9D9'];
+const borders=['','LT','T','RT','L','R','LRT','LRB','RB','LRTB','B','LRTB','LB','LTB','TB','RTB'];
+const xfs=[[0,0,0,0],[0,3,0,0],[0,4,0,4],[0,5,0,0],[0,4,0,0],[0,6,0,0],[0,5,0,5],[0,5,0,4],[0,7,2,3],[0,7,2,8],[0,8,0,0],[0,4,6,12],[0,4,6,10],[0,4,6,10],[0,4,7,11],[0,5,3,0],[0,4,0,15],[0,4,0,9],[0,4,6,9],[0,11,0,0],[0,4,0,9],[0,4,5,9],[0,4,4,9],[0,4,0,0],[0,5,0,0],[0,7,0,0],[0,9,0,0],[0,6,8,8],[0,5,8,8],[164,5,8,9],[164,5,8,10],[0,6,8,7],[0,6,8,9],[0,5,8,7],[0,12,0,0],[0,13,0,0],[0,6,0,8],[0,5,0,8],[164,5,0,9],[164,5,0,10],[0,6,0,7],[0,6,0,9],[0,5,0,7],[0,5,0,10],[14,6,0,7],[14,6,9,7],[0,6,9,8],[0,5,9,8],[164,5,9,9],[164,5,9,10],[0,6,9,7],[0,6,9,9],[14,6,10,7],[0,5,9,7],[0,5,9,10],[0,6,0,0],[0,0,0,0],[0,10,0,0],[0,4,0,13],[0,2,0,14],[0,1,0,1],[0,2,0,2],[0,2,0,3],[0,16,0,4],[0,2,0,5],[0,14,0,0],[0,7,2,6],[0,2,0,7],[0,7,2,6]];
+const center=new Set([8,9,11,13,14,16,18,20,23,24,27,28,29,30,31,32,33,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,60,63,65,66,68]);
+function stylesXml(){
+ const f=fonts.map(([name,size,flag,color])=>'<font>'+(flag?'<'+flag+'/>':'')+'<sz val="'+size+'"/><color rgb="FF'+color+'"/><name val="'+name+'"/><family val="2"/></font>').join('');
+ const fl=fills.map((c,i)=>i<2?'<fill><patternFill patternType="'+c+'"/></fill>':'<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/><bgColor indexed="64"/></patternFill></fill>').join('');
+ const b=borders.map(s=>'<border>'+[['left','L'],['right','R'],['top','T'],['bottom','B']].map(([tag,l])=>s.includes(l)?'<'+tag+' style="thin"><color rgb="FF000000"/></'+tag+'>':'<'+tag+'/>').join('')+'<diagonal/></border>').join('');
+ const x=xfs.map(([num,font,fill,border],i)=>'<xf numFmtId="'+num+'" fontId="'+font+'" fillId="'+fill+'" borderId="'+border+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" horizontal="'+(center.has(i)?'center':'left')+'"'+(i===68?' wrapText="1"':'')+'/></xf>').join('');
+ return '<styleSheet xmlns="'+ns+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="hh:mm"/></numFmts><fonts count="'+fonts.length+'">'+f+'</fonts><fills count="'+fills.length+'">'+fl+'</fills><borders count="'+borders.length+'">'+b+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+xfs.length+'">'+x+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 }
-$a('attTemplate').onchange=async()=>{
- const o=owner(),file=$a('attTemplate').files[0];if(!file||!o)return;
- try{
-  if(file.size>2*1024*1024)throw Error('Template must be under 2 MB.');
-  await zipLibrary();const buf=await file.arrayBuffer(),zip=await JSZip.loadAsync(buf);await parts(zip);
-  if(owner()!==o)throw Error('Account changed.');
-  const bytes=new Uint8Array(buf);let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-  localStorage.setItem(templateKey(o),btoa(binary));templateLabel(o);status('Original layout saved. Old attendance is not imported.');
- }catch(e){status(e.message)}finally{$a('attTemplate').value=''}
-};
-function put(cell,value,formula){
- if(!cell)throw Error('Missing template cell.');
- cell.replaceChildren();cell.removeAttribute('t');const doc=cell.ownerDocument;
- if(formula){const f=doc.createElementNS(ns,'f');f.textContent=formula;cell.append(f);return}
- if(value===''||value==null)return;
- if(typeof value==='number'){const v=doc.createElementNS(ns,'v');v.textContent=String(value);cell.append(v);return}
- cell.setAttribute('t','inlineStr');const inline=doc.createElementNS(ns,'is'),t=doc.createElementNS(ns,'t');t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');t.textContent=String(value);inline.append(t);cell.append(inline);
-}
-async function exportBook(){
- const o=owner(),rows=read(o),c=cutoff($a('attPeriod').value),name=$a('attExportName').value.trim(),filename=dtrFilename(c,name),position=$a('attPosition').value.trim();
- const template=localStorage.getItem(templateKey(o));if(!template)throw Error('Choose your original Excel DTR template first.');
- localStorage.setItem(key(o)+'.name',name);localStorage.setItem(key(o)+'.position',position);
- await zipLibrary();const zip=await JSZip.loadAsync(template,{base64:true}),{sheet,book,strings,styles,ss}=await parts(zip);
- if(owner()!==o)throw Error('Account changed.');
- // Keep rich text formatting in retained labels, but remove the old shared-string values.
- for(const cell of all(sheet,'c'))if(cell.getAttribute('t')==='s'){
-  const si=ss[Number(all(cell,'v')[0]?.textContent)];cell.replaceChildren();cell.setAttribute('t','inlineStr');const inline=sheet.createElementNS(ns,'is');if(si)for(const child of Array.from(si.children))inline.append(sheet.importNode(child,true));cell.append(inline);
- }
- strings.documentElement.replaceChildren();strings.documentElement.setAttribute('count','0');strings.documentElement.setAttribute('uniqueCount','0');
- const data=all(sheet,'sheetData')[0],oldRows=all(sheet,'row'),rowMap=new Map(oldRows.map(row=>[Number(row.getAttribute('r')),row]));
- const regular=rowMap.get(13),delta=c.dates.length-15,last=7+c.dates.length,total=last+1;
- const shiftRef=(ref,n)=>ref.replace(/([A-Z]+)(\d+)/g,(_,col,r)=>col+(Number(r)+n));
- function renumber(row,n){const old=Number(row.getAttribute('r'));row.setAttribute('r',n);for(const cell of all(row,'c'))cell.setAttribute('r',shiftRef(cell.getAttribute('r'),n-old))}
- for(let n=8;n<=22;n++)rowMap.get(n).remove();
- for(const row of oldRows){const n=Number(row.getAttribute('r'));if(n>40)row.remove();else if(n>=23)renumber(row,n+delta)}
- for(let i=0;i<c.dates.length;i++){const row=regular.cloneNode(true);renumber(row,8+i);for(const cell of all(row,'c'))put(cell,null);data.insertBefore(row,rowMap.get(23))}
- for(const merge of all(sheet,'mergeCell')){const ref=merge.getAttribute('ref');if(Number(ref.match(/\d+/)[0])>=23)merge.setAttribute('ref',shiftRef(ref,delta))}
- all(sheet,'dimension')[0]?.setAttribute('ref','A1:W'+(40+delta));
- const cells=new Map(all(sheet,'c').map(cell=>[cell.getAttribute('r'),cell]));
- const set=(ref,val,f)=>put(cells.get(ref),val,f);
- const monthDay=d=>new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
- set('A2','Cut off Period: '+monthDay(c.from)+' – '+monthDay(c.to)+', '+c.to.slice(0,4));set('B3',name.toUpperCase());set('B4',position.toUpperCase());
+const topStyles=[[60,61,61,61,61,61,61,61,61,62],[63,56,56,56,56,56,56,56,56,64],[2,65,56,3,4,4,5,5,5,6],[2,65,56,3,4,4,5,5,5,6],[7,5,5,5,5,5,5,5,5,6],[66,68,68,66,66,68,68,68,8,66],[67,67,67,67,67,67,67,67,9,67]];
+const normal=[44,36,37,38,39,40,41,36,36,42];
+const summaryStyles=[[11,12,13,12,12,13,14,14,14,15],[5,5,55,56,5,5,5,5,5,5],[57,56,5,5,5,5,5,5,5,5],[58,59,16,5,4,4,4,4,4,5],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,20,5,5,5,5,5,5,5],[17,17,20,5,5,5,5,5,5,19],[21,17,20,3,5,5,5,5,5,19],[22,17,20,5,5,5,5,5,5,19],[4,4,23,5,5,5,5,5,5,19],[34,5,19,5,24,24,5,5,5,25],[5,5,5,5,5,5,5,5,5,26],[1,1,1,1,1,1,1,1,1,1],[35,5,19,5,24,24,5,5,5,25],[5,5,5,5,5,5,5,5,5,26]];
+function sheetXml(c,rows,name,pos){
+ const fmt=d=>new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
  const serial=d=>Date.parse(d+'T00:00:00Z')/86400000+25569;
  const time=t=>((Date.parse(t)+8*3600000)%86400000)/86400000;
- for(let i=0;i<c.dates.length;i++){
-  const d=c.dates[i],n=8+i,r=rows[d],v=r?.end?calc(r.start,r.end):null;
-  const vals=[serial(d),'9:00 AM - 6:00 PM',v?v.minutes/60:null,r?.start?time(r.start):null,r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,r?.site||null];
-  vals.forEach((value,j)=>set(String.fromCharCode(65+j)+n,value));
- }
- for(const col of ['C','F','G','H','I'])set(col+total,null,'SUM('+col+'8:'+col+last+')');
- const footer=(col,n)=>col+(n+delta);
- for(const [n,f] of [[26,'F'+total],[28,'G'+total],[30,footer('C',27)+'+'+footer('C',28)+'-'+footer('C',29)],[31,'H'+total],[32,'G'+total]])set(footer('C',n),null,f);
- // Do not silently transfer offset, holiday, or signature approval values to another period.
- for(const n of [27,29,33,34])set(footer('C',n),null);
- for(const n of [37,40])set(footer('A',n),'Date: __________________');
- set(footer('A',39),'Verified by: __________________');
- // Center the attendance table, headings, employee values and numeric summary cells,
- // while keeping the original fonts, fills, borders, number formats and label alignment.
- const xfs=all(styles,'cellXfs')[0],original=Array.from(xfs.children),centered=new Map();
- function center(cell){
-  if(!cell)return;const id=Number(cell.getAttribute('s')||0);if(!original[id])throw Error('Invalid cell style.');
-  if(!centered.has(id)){const xf=original[id].cloneNode(true);let al=all(xf,'alignment')[0];if(!al){al=styles.createElementNS(ns,'alignment');xf.insertBefore(al,Array.from(xf.children).find(x=>x.localName==='protection'||x.localName==='extLst')||null)}al.setAttribute('horizontal','center');al.setAttribute('vertical','center');xf.setAttribute('applyAlignment','1');centered.set(id,xfs.children.length);xfs.append(xf)}
-  cell.setAttribute('s',centered.get(id));
- }
- for(const [ref,cell] of cells){const m=ref.match(/^([A-Z]+)(\d+)$/);if(!m)continue;const n=Number(m[2]);if((m[1].length===1&&m[1]<='J'&&n>=6&&n<=total)||['A1','A2','B3','B4'].includes(ref)||(m[1]==='C'&&n>=26+delta&&n<=34+delta))center(cell)}
- xfs.setAttribute('count',String(xfs.children.length));
- // Strip the source's embedded signature image, old cached formula chain, and document properties.
- for(const d of all(sheet,'drawing'))d.remove();
- const relPath='xl/worksheets/_rels/sheet1.xml.rels',rels=await partDoc(zip,relPath);
- for(const rel of Array.from(rels.documentElement.children))if(/\/drawing$/.test(rel.getAttribute('Type')||''))rel.remove();
- savePart(zip,relPath,rels);
- for(const p of Object.keys(zip.files))if(/^xl\/(drawings|media)\//.test(p))zip.remove(p);
- const bookRels=await partDoc(zip,'xl/_rels/workbook.xml.rels');for(const rel of Array.from(bookRels.documentElement.children))if(/\/calcChain$/.test(rel.getAttribute('Type')||''))rel.remove();savePart(zip,'xl/_rels/workbook.xml.rels',bookRels);zip.remove('xl/calcChain.xml');
- const rootRels=await partDoc(zip,'_rels/.rels');for(const rel of Array.from(rootRels.documentElement.children))if(/(core-properties|extended-properties)$/.test(rel.getAttribute('Type')||''))rel.remove();savePart(zip,'_rels/.rels',rootRels);zip.remove('docProps/core.xml');zip.remove('docProps/app.xml');
- const types=await partDoc(zip,'[Content_Types].xml');for(const node of Array.from(types.documentElement.children))if(/^\/(xl\/(drawings\/|calcChain\.xml)|docProps\/)/.test(node.getAttribute('PartName')||''))node.remove();savePart(zip,'[Content_Types].xml',types);
- for(const node of Array.from(book.documentElement.children))if(['AlternateContent','revisionPtr'].includes(node.localName))node.remove();
- all(book,'sheet')[0].setAttribute('name',filename.split('_').slice(0,2).join('_'));const cp=all(book,'calcPr')[0];if(cp){cp.setAttribute('fullCalcOnLoad','1');cp.setAttribute('forceFullCalc','1')}
- // Keep landscape page settings; restrict print area to the actual form.
- let names=all(book,'definedNames')[0];if(!names){names=book.createElementNS(ns,'definedNames');book.documentElement.insertBefore(names,cp||null)}
- for(const n of all(names,'definedName'))if(n.getAttribute('name')==='_xlnm.Print_Area')n.remove();
- const area=book.createElementNS(ns,'definedName');area.setAttribute('name','_xlnm.Print_Area');area.setAttribute('localSheetId','0');area.textContent="'"+all(book,'sheet')[0].getAttribute('name')+"'!$A$1:$J$"+(40+delta);names.append(area);
- const print=all(sheet,'printOptions')[0];if(print)print.setAttribute('horizontalCentered','1');
- savePart(zip,'xl/worksheets/sheet1.xml',sheet);savePart(zip,'xl/styles.xml',styles);savePart(zip,'xl/sharedStrings.xml',strings);savePart(zip,'xl/workbook.xml',book);
- const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');download(blob,filename);
+ const t=8+c.dates.length, end=t+17, f=s=>({f:s});
+ const headers=[['Daily Time Record'],['Cut off Period: '+fmt(c.from)+'- '+fmt(c.to)+', '+c.to.slice(0,4)],['Employee Name:',name.toUpperCase()],['Position:',pos.toUpperCase()],[],['DATE','REGULAR TIME SCHEDULE','NO. OF HOURS / MINUTES','TIME IN','TIME OUT','NO. OF DAYS','OVERTIME HRS ','O.T NIGHT DIFF.','','REMARKS'],['','','','','','','','','NIGHT DIFF']];
+ const data=headers.map((r,i)=>[r,topStyles[i],[19.05,19.2,12.9,12.9,5.95,12.9,12.9][i]]);
+ for(const d of c.dates){const r=rows[d],v=r?.end?calc(r.start,r.end):null;data.push([[serial(d),'9:00 AM - 6:00 PM',v?v.minutes/60:null,r?.start?time(r.start):null,r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,r?.site||null],normal,12.9])}
+ const sum=col=>f('SUM('+col+'8:'+col+(t-1)+')');
+ const foot=[['TOTAL',null,sum('C'),null,null,sum('F'),sum('G'),sum('H'),sum('I')],[null,null,'HRS/Mins:Sec'],['*Summary'],['No. of Days:',null,f('F'+t)],['Overtime Offset Previous:',null,0],['Overtime Offset Current:',null,f('G'+t)],['Overtime Offset Used',null,0],['Overtime Offset Total:',null,f('C'+(t+4)+'+C'+(t+5)+'-C'+(t+6))],['O.T NIGHT DIFF',null,f('H'+t)],['OVERTIME HRS',null,f('G'+t)],['R. HOLIDAY',null,0],['S. HOLIDAY',null,0],[],["Employee's Signature: _______________"],['Date: __________________'],[],['Verified by: __________________'],['Date: __________________']];
+ foot.forEach((r,i)=>data.push([r,summaryStyles[i],12.9]));
+ const xml=data.map(([values,styles,height],i)=>'<row r="'+(i+1)+'" ht="'+height+'" customHeight="1">'+styles.map((style,j)=>{const r=String.fromCharCode(65+j)+(i+1),v=values[j],p='<c r="'+r+'" s="'+style+'"';if(v==null||v==='')return p+'/>';if(typeof v==='number')return p+'><v>'+v+'</v></c>';if(typeof v==='object')return p+'><f>'+esc(v.f)+'</f></c>';return p+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}).join('')+'</row>').join('');
+ const merges=['A1:J1','A2:J2','B3:C3','B4:C4','A6:A7','B6:B7','C6:C7','D6:D7','E6:E7','F6:F7','G6:G7','H6:H7','J6:J7','C'+(t+1)+':D'+(t+1),'A'+(t+2)+':B'+(t+2),'A'+(t+3)+':B'+(t+3)];
+ return '<worksheet xmlns="'+ns+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:J'+end+'"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="12.75" defaultRowHeight="15.8"/><cols>'+[13.25,15.125,10.25,7.75,8.25,6.25,9.25,8.875,9.375,46.25].map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+xml+'</sheetData><mergeCells count="'+merges.length+'">'+merges.map(m=>'<mergeCell ref="'+m+'"/>').join('')+'</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.590551181102362" right="0.590551181102362" top="0.393700787401575" bottom="0.393700787401575" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/></worksheet>';
 }
-$a('attExport').onclick=async()=>{try{$a('attExport').disabled=true;await exportBook();status('Original-layout Excel generated.')}catch(e){status(e.message)}finally{refresh()}};
-// Attendance is a first-class entry in Create Report, but keeps its own DTR workflow.
-const reportType=$a('nrType');
-if(reportType&&!Array.from(reportType.options).some(o=>o.value==='ATTENDANCE-REPORT')){
- reportType.add(new Option('Attendance Report','ATTENDANCE-REPORT'));
- reportType.addEventListener('change',e=>{
-  if(reportType.value!=='ATTENDANCE-REPORT')return;
-  e.stopImmediatePropagation();
-  // Restore the underlying report form's valid type before leaving, preserving drafts.
-  const prior=[['DAILY-REPORT','nrDaily'],['TECHNICAL-REPORT','nrTech'],['WEEKLY-MONITORING','nrWeekly'],['PMS','nrOther']].find(([,id])=>!$a(id)?.hidden)?.[0]||'DAILY-REPORT';
-  reportType.value=prior;
-  if(!owner()||nrFormBlocked())return;
-  const site=$a('nrSite')?.value;
-  showPage('attendance');
-  const select=$a('attSite');
-  if(!select.disabled&&Array.from(select.options).some(o=>o.value===site)){select.value=site;refresh();}
- },true);
+async function makeBook(o,c,rows){
+ const name=employee(o),filename=dtrFilename(c,name),pos=position(o);
+ await loadLibrary('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',()=>!!globalThis.JSZip);
+ if(owner()!==o)throw Error('Account changed.');
+ const zip=new JSZip(),sheet=sheetXml(c,rows,name,pos);
+ zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+ zip.file('_rels/.rels','<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+off+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+ zip.file('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+off+'"><sheets><sheet name="DTR" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">DTR!$A$1:$J$'+(25+c.dates.length)+'</definedName></definedNames><calcPr fullCalcOnLoad="1" forceFullCalc="1"/></workbook>');
+ zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+off+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+off+'/styles" Target="styles.xml"/></Relationships>');
+ zip.file('xl/styles.xml',stylesXml());zip.file('xl/worksheets/sheet1.xml',sheet);
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');return {from:c.from,to:c.to,name:filename,blob};
 }
-window.taAttendanceRefresh=refresh;
-window.addEventListener('storage',()=>{if(!host.closest('[hidden]'))refresh()});
-setInterval(()=>{if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
-refresh();
+async function saveCutoff(o,c,rows){
+ const book=await makeBook(o,c,rows);
+ await taAttendanceStorage(o,latest=>{if(owner()!==o)throw Error('Account changed.');return [...latest.filter(x=>x.from!==c.from),book]},'attendance-cutoff-v2');return book;
+}
+function periods(rows){return [...new Map(Object.keys(rows).map(d=>{const c=cutoff(d);return [c.from,c]})).values()].sort((a,b)=>b.from.localeCompare(a.from))}
+async function punch(isIn){
+ if(pending)return;let o,rows,d;
+ try{o=owner();rows=read(o);const now=new Date(),today=dateOf(now.getTime()),site=$a('attSite'),open=active(rows);
+ if(isIn){if(open||rows[today])throw Error('Attendance already exists.');if(!site.value||!sites.includes(site.value))throw Error('Select a duty site.');d=today;rows[d]={date:d,start:now.toISOString(),end:null,siteId:site.value,site:site.selectedOptions[0].textContent}}
+ else{if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());d=open.date;rows[d]={...open,end:now.toISOString()}}
+ pending=true;write(o,rows);refresh();status('Attendance recorded. Creating cutoff Excel…');
+ try{await saveCutoff(o,cutoff(d),rows);if(owner()===o)status((isIn?'Time In':'Time Out')+' recorded. DTR saved in Attendance Report.')}
+ catch(e){if(owner()===o)status('Attendance saved; Excel not yet saved. Open Attendance Report to retry. '+e.message)}
+ }catch(e){status(e.message)}finally{pending=false;refresh();paintFolder()}
+}
+$a('attIn').onclick=()=>void punch(true);$a('attOut').onclick=()=>void punch(false);$a('attSite').onchange=refresh;
+const dialog=document.createElement('dialog');dialog.id='attFolderDialog';dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2>Attendance Report</h2><button type="button" id="attFolderClose" aria-label="Close">×</button></div><p class="muted">Daily Time Record · Cutoff files on this device</p><p id="attFolderStatus" role="status"></p><div id="attFolderList"></div>';document.body.append(dialog);
+$a('attFolderClose').onclick=()=>dialog.close();
+function openFolder(){
+ const o=owner();if(!o)return;const list=$a('attFolderList');list.replaceChildren();$a('attFolderStatus').textContent='';
+ try{const rows=read(o),ps=periods(rows);if(!ps.length)list.textContent='No cutoff records yet. Time In to create your first DTR.';
+ for(const c of ps){const folder=document.createElement('details');folder.className='att-file';const summary=document.createElement('summary');summary.textContent=c.from+' – '+c.to;folder.append(summary);const name=document.createElement('strong');name.textContent=dtrFilename(c,employee(o));const btn=document.createElement('button');btn.type='button';btn.textContent='Download Excel';btn.onclick=async()=>{btn.disabled=true;try{if(owner()!==o)throw Error('Account changed.');const book=await saveCutoff(o,c,read(o));if(owner()!==o)throw Error('Account changed.');download(book.blob,book.name);$a('attFolderStatus').textContent='Excel downloaded.'}catch(e){$a('attFolderStatus').textContent=e.message}finally{btn.disabled=false}};const row=document.createElement('div');row.className='att-file';row.append(name,btn);folder.append(row);list.append(folder)}
+ if(ps.length===1)list.firstElementChild.open=true;
+ if(!dialog.open)dialog.showModal();
+ }catch(e){$a('attFolderStatus').textContent=e.message;if(!dialog.open)dialog.showModal()}
+}
+function paintFolder(){
+ try{const cards=$a('categoryCards'),o=owner();if(!cards||!o)return;
+ let wrap=cards.querySelector('[data-attendance-folder]');if(!wrap){wrap=document.createElement('div');wrap.className='category-shell';wrap.dataset.attendanceFolder='true';const button=document.createElement('button');button.className='category-card';button.type='button';button.setAttribute('aria-label','Open Attendance Report files');button.setAttribute('aria-haspopup','dialog');button.append(reportTypeFolderIcon('DAILY-REPORT'));const title=document.createElement('strong');title.textContent='Attendance Report';const count=document.createElement('span');count.className='att-count';const link=document.createElement('span');link.className='category-open';link.textContent='Browse files →';button.append(title,count,link);button.onclick=openFolder;wrap.append(button);cards.append(wrap)}
+ const count=wrap.querySelector('.att-count'),n=periods(read(o)).length,label=n+' cutoff'+(n===1?'':'s');if(count.textContent!==label)count.textContent=label;
+ }catch(e){console.warn('Attendance folder:',e)}
+}
+const cards=$a('categoryCards');if(cards)new MutationObserver(()=>paintFolder()).observe(cards,{childList:true});
+window.taAttendanceRefresh=()=>{refresh();paintFolder()};
+window.addEventListener('storage',()=>{refresh();paintFolder();if(dialog.open&&owner()!==previousOwner)dialog.close()});
+setInterval(()=>{if(dialog.open&&!owner())dialog.close();if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||$a('attDate').textContent.slice(0,10)!==dateOf(Date.now()))refresh()}},1000);
+refresh();paintFolder();
 })();
