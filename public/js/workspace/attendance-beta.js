@@ -34,6 +34,7 @@ host.innerHTML=`<style>#taAttendanceBeta{padding:12px;display:grid;gap:12px}#taA
 <p id="attStatus" role="status" aria-live="polite"></p>
 <label>View cutoff <input id="attPeriod" type="date"></label>
 <div id="attRange"></div><div class="att-history"><table><thead><tr><th>Date</th><th>Site</th><th>In</th><th>Out</th><th>Hours</th><th>OT</th><th>OT night</th><th>Night</th></tr></thead><tbody id="attHistory"></tbody></table></div>
+<label>Name on DTR <input id="attExportName" maxlength="100" autocomplete="name"></label>
 <button type="button" id="attExport">Download DTR Excel (test format)</button>
 <button type="button" id="attReset">Delete today's test record</button>`;
 form.before(host);form.hidden=true;
@@ -50,7 +51,7 @@ let previousOwner='';
 function refresh(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite'),period=$a('attPeriod');
  $a('attClock').textContent=clock(now);$a('attDate').textContent=today+' · Philippine time';
- if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();}
+ if(previousOwner!==o){previousOwner=o;period.value=today;status('');site.replaceChildren();$a('attExportName').value=o?(localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||''):'';}
  if(!period.value)period.value=today;
  let rows={};try{if(o)rows=read(o)}catch(e){status(e.message)}
  let options=[];try{options=sites.map(s=>[s,taSiteDisplayName(s)])}catch{}
@@ -70,9 +71,16 @@ function punch(isIn){try{const o=owner(),rows=read(o),now=new Date(),d=dateOf(no
 $a('attIn').onclick=()=>punch(true);$a('attOut').onclick=()=>punch(false);$a('attSite').onchange=refresh;$a('attPeriod').onchange=refresh;
 $a('attReset').onclick=()=>{try{const o=owner(),rows=read(o),d=dateOf(Date.now());if(!rows[d]||!confirm('Delete today’s test attendance?'))return;delete rows[d];write(o,rows);refresh();status('Test record deleted.')}catch(e){status(e.message)}};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function dtrFilename(c,name){
+ const compact=d=>d.slice(5,7)+d.slice(8,10)+d.slice(0,4);
+ const clean=String(name||'').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
+ if(!clean)throw Error('Enter your name for the DTR filename.');
+ return 'DTR_'+compact(c.from)+'-'+compact(c.to)+'_'+clean+'.xlsx';
+}
 const mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 async function exportBook(){
- const o=owner(),rows=read(o),c=cutoff($a('attPeriod').value);
+ const o=owner(),rows=read(o),c=cutoff($a('attPeriod').value),name=$a('attExportName').value,filename=dtrFilename(c,name);
+ localStorage.setItem(key(o)+'.name',name.trim());
  await loadLibrary('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',()=>!!globalThis.JSZip);
  if(owner()!==o)throw Error('Account changed.');
  const zip=new JSZip(), ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/package/2006/relationships', off='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -85,7 +93,7 @@ async function exportBook(){
  zip.file('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+off+'"><sheets><sheet name="DTR" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>');
  zip.file('xl/_rels/workbook.xml.rels','<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+off+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
  zip.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ns+'"><cols>'+[15,25,24,15,15,14,16,18,16,35].map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+xml+'</sheetData></worksheet>');
- const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');download(blob,'DTR_'+c.from+'_'+c.to+'_TEST.xlsx');
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:mime});if(owner()!==o)throw Error('Account changed.');download(blob,filename);
 }
 $a('attExport').onclick=async()=>{try{$a('attExport').disabled=true;await exportBook();status('Excel test file generated.')}catch(e){status(e.message)}finally{refresh()}};
 window.taAttendanceRefresh=refresh;
