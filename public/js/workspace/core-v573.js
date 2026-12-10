@@ -114,6 +114,12 @@ async function taAttendanceRefresh(message = '') {
   if (page.hidden) return;
   const epoch = ++taAttendanceEpoch;
   const owner = taOwner();
+  const dtr = $('taDtrForm');
+  if (dtr.dataset.owner !== owner) {
+    dtr.reset();
+    $('taDtrStatus').textContent = '';
+    dtr.dataset.owner = owner;
+  }
   const select = $('taAttendanceSite');
   const status = $('taAttendanceStatus');
   const history = $('taAttendanceHistory');
@@ -194,3 +200,166 @@ $('taAttendanceIn').addEventListener('click', () => taAttendancePunch('in'));
 $('taAttendanceOut').addEventListener('click', () => taAttendancePunch('out'));
 window.addEventListener('focus', () => taAttendanceRefresh());
 taAttendanceRefresh();
+
+
+function taDtrSerial(date) {
+  return (Date.parse(date + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 86400000;
+}
+
+function taDtrLocalTime(timestamp) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(timestamp);
+  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return {
+    date: taDtrSerial(p.year + '-' + p.month + '-' + p.day),
+    time: (+p.hour * 3600 + +p.minute * 60 + +p.second) / 86400
+  };
+}
+
+async function taDtrWorkbook(file, punches, date, details) {
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const parser = new DOMParser();
+  const sheetPath = 'xl/worksheets/sheet1.xml';
+  const part = zip.file(sheetPath);
+  if (!part) throw Error('Choose your Daily Time Record .xlsx template.');
+  const sheet = parser.parseFromString(await part.async('string'), 'application/xml');
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const get = (node, tag) => node.getElementsByTagNameNS(ns, tag);
+  const sharedPart = zip.file('xl/sharedStrings.xml');
+  const shared = sharedPart ? [...get(parser.parseFromString(
+    await sharedPart.async('string'), 'application/xml'), 'si')] : [];
+  const cells = new Map([...get(sheet, 'c')].map(cell => [cell.getAttribute('r'), cell]));
+  const value = cell => {
+    if (!cell) return '';
+    const raw = get(cell, 'v')[0]?.textContent ?? '';
+    const type = cell.getAttribute('t');
+    if (type === 's') return shared[Number(raw)]?.textContent ?? '';
+    if (type === 'inlineStr') return [...get(cell, 't')].map(t => t.textContent).join('');
+    return raw;
+  };
+  const label = ref => value(cells.get(ref)).trim().toUpperCase();
+  if (label('A1') !== 'DAILY TIME RECORD' || label('A6') !== 'DATE' ||
+      label('D6') !== 'TIME IN' || label('E6') !== 'TIME OUT' || label('J6') !== 'REMARKS') {
+    throw Error('This workbook does not match your Daily Time Record template.');
+  }
+  const byDate = new Map();
+  for (const row of get(sheet, 'row')) {
+    const n = Number(row.getAttribute('r'));
+    if (n < 8) continue;
+    const raw = value(cells.get('A' + n));
+    if (raw.trim().toUpperCase() === 'TOTAL') break;
+    const serial = Number(raw);
+    if (Number.isInteger(serial) && serial > 0) byDate.set(serial, row);
+  }
+  if (!byDate.size) throw Error('The template has no Excel dates in its cutoff rows.');
+  const chosen = date ? byDate.get(taDtrSerial(date)) : null;
+  if (Object.keys(details).length && !chosen) {
+    throw Error('Choose a detail date within the workbook cutoff.');
+  }
+
+  let written = 0;
+  function put(row, column, input, overwrite = false) {
+    const ref = column + row.getAttribute('r');
+    let cell = cells.get(ref);
+    if (cell && (get(cell, 'f').length || (!overwrite && value(cell) !== ''))) return;
+    if (!cell) {
+      cell = sheet.createElementNS(ns, 'c');
+      cell.setAttribute('r', ref);
+      const next = [...row.children].find(child =>
+        child.localName === 'c' && child.getAttribute('r').replace(/\d+$/, '') > column);
+      row.insertBefore(cell, next || null);
+      cells.set(ref, cell);
+    }
+    if (typeof input === 'number') {
+      cell.removeAttribute('t');
+      const number = sheet.createElementNS(ns, 'v');
+      number.textContent = String(input);
+      cell.replaceChildren(number);
+    } else {
+      cell.setAttribute('t', 'inlineStr');
+      const inline = sheet.createElementNS(ns, 'is');
+      const content = sheet.createElementNS(ns, 't');
+      content.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+      content.textContent = input;
+      inline.append(content);
+      cell.replaceChildren(inline);
+    }
+    written++;
+  }
+
+  const daily = new Map();
+  for (const punch of punches) {
+    const start = taDtrLocalTime(punch.timeIn);
+    if (!byDate.has(start.date)) continue;
+    const shifts = daily.get(start.date) ?? [];
+    shifts.push(punch);
+    daily.set(start.date, shifts);
+  }
+  for (const [serial, shifts] of daily) {
+    const row = byDate.get(serial);
+    shifts.sort((a, b) => a.timeIn - b.timeIn);
+    const first = shifts[0];
+    const last = shifts[shifts.length - 1];
+    put(row, 'D', taDtrLocalTime(first.timeIn).time);
+    if (last.timeOut !== null) put(row, 'E', taDtrLocalTime(last.timeOut).time);
+    put(row, 'J', [...new Set(shifts.map(shift => taSiteDisplayName(shift.site)))].join(' / '));
+  }
+  for (const [column, input] of Object.entries(details)) put(chosen, column, input, true);
+  if (!written) throw Error('No blank DTR cells matched saved punches. You can enter details for a cutoff date.');
+
+  const serializer = new XMLSerializer();
+  zip.file(sheetPath, serializer.serializeToString(sheet));
+  const workbookPart = zip.file('xl/workbook.xml');
+  if (workbookPart) {
+    const workbook = parser.parseFromString(await workbookPart.async('string'), 'application/xml');
+    const calc = get(workbook, 'calcPr')[0];
+    if (calc) {
+      calc.setAttribute('fullCalcOnLoad', '1');
+      zip.file('xl/workbook.xml', serializer.serializeToString(workbook));
+    }
+  }
+  return zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+}
+
+$('taDtrForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const owner = taOwner();
+  const form = event.currentTarget;
+  const button = $('taDtrDownload');
+  const status = $('taDtrStatus');
+  if (!owner || button.disabled) return;
+  button.disabled = true;
+  status.textContent = 'Filling the DTR workbook…';
+  try {
+    const fields = new FormData(form);
+    const details = {};
+    for (const column of ['B', 'C', 'F', 'G', 'H', 'I', 'J']) {
+      const value = String(fields.get(column) ?? '').trim();
+      if (value) details[column] = ['B', 'J'].includes(column) ? value : Number(value);
+    }
+    const file = $('taDtrTemplate').files[0];
+    if (!file) throw Error('Choose your DTR workbook.');
+    if (file.size > 10 * 1024 * 1024) throw Error('Choose a workbook smaller than 10 MB.');
+    const rows = await taAttendanceStorage(owner);
+    const blob = await taDtrWorkbook(file, rows, String(fields.get('date') ?? ''), details);
+    if (owner !== taOwner()) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name.replace(/\.xlsx$/i, '') + ' - TechApp.xlsx';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status.textContent = 'DTR workbook downloaded.';
+  } catch (error) {
+    if (owner === taOwner()) status.textContent = error.message || 'Could not create the DTR workbook.';
+  } finally {
+    button.disabled = false;
+  }
+});
