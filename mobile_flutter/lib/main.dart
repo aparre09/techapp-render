@@ -12,7 +12,12 @@ class TechApp extends StatelessWidget {
     return MaterialApp(
       title: 'TechApp',
       theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF155E75),
+        colorSchemeSeed: const Color(0xFF2563EB),
+        scaffoldBackgroundColor: const Color(0xFFF5F8FC),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF5F8FC),
+          foregroundColor: Color(0xFF2563EB),
+        ),
         useMaterial3: true,
       ),
       home: const MobileShell(),
@@ -50,11 +55,13 @@ class _MobileShellState extends State<MobileShell> {
       selected = 0;
     });
   }
-  static const titles = ['Home', 'Reports', 'Workspace'];
+  static const titles = ['Home', 'Reports', 'Create', 'Workspace', 'Analytics'];
   static const sections = [
     ['Overview', 'Warranty', 'Analytics'],
     ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
+    ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
     ['Issue', 'Checklist', 'Recycle Bin'],
+    ['Analytics overview'],
   ];
 
   @override
@@ -123,7 +130,7 @@ class _MobileShellState extends State<MobileShell> {
                 if (name != null && name != _site) _activate(account, name);
               },
             ),
-            if (selected == 1)
+            if (selected == 1 || selected == 2)
               TextFormField(
                 key: ValueKey(scope),
                 initialValue: _drafts.read('sample-draft'),
@@ -151,12 +158,22 @@ class _MobileShellState extends State<MobileShell> {
         ),
       ),
       bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
         selectedIndex: selected,
         onDestinationSelected: (index) => setState(() => selected = index),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.description_outlined), label: 'Reports'),
+          NavigationDestination(
+            icon: CircleAvatar(
+              backgroundColor: Color(0xFF2563EB),
+              foregroundColor: Colors.white,
+              child: Icon(Icons.add),
+            ),
+            label: 'Create',
+          ),
           NavigationDestination(icon: Icon(Icons.workspaces_outline), label: 'Workspace'),
+          NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Analytics'),
         ],
       ),
     );

@@ -20,6 +20,25 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('Bright Modern navigation and shared scoped draft', (tester) async {
+    await openDemo(tester);
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor ?? Theme.of(tester.element(find.byType(Scaffold))).scaffoldBackgroundColor, const Color(0xFFF5F8FC));
+    final nav = find.byType(NavigationBar);
+    for (final label in ['Home', 'Reports', 'Create', 'Workspace', 'Analytics']) {
+      expect(find.descendant(of: nav, matching: find.text(label)), findsOneWidget);
+    }
+    await tester.tap(find.descendant(of: nav, matching: find.text('Create')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Scoped draft');
+    await tester.tap(find.descendant(of: nav, matching: find.text('Reports')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'Scoped draft');
+    await tester.tap(find.descendant(of: nav, matching: find.text('Analytics')));
+    await tester.pumpAndSettle();
+    expect(find.text('Analytics overview'), findsOneWidget);
+  });
+
   testWidgets('drafts follow demo account and site and clear on sign-out',
       (tester) async {
     await openDemo(tester);
