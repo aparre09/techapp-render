@@ -102,12 +102,14 @@ const server=http.createServer((req,res)=>{
             if(!menu.hidden||more.getAttribute('aria-expanded')!=='false')throw Error('Attendance options not collapsed by default');
             const fixedGeometry=()=>['.att-hero','#attClock','#attDate','#attSite','#attIn'].map(sel=>{const r=document.querySelector('#taAttendanceBeta '+sel).getBoundingClientRect();return [r.x,r.y,r.width,r.height]});
             const closedGeometry=JSON.stringify(fixedGeometry());
-            more.click();if(menu.hidden||more.getAttribute('aria-expanded')!=='true'||!menu.contains($('attEditToggle'))||!menu.contains($('attOpenRecords'))||!more.querySelector('svg'))throw Error('Attendance three-dot menu missing actions');
-            if(JSON.stringify(fixedGeometry())!==closedGeometry||getComputedStyle(menu).position!=='absolute')throw Error('Attendance menu stretched or shifted the layout');
-            const menuRect=menu.getBoundingClientRect(),heroRect=document.querySelector('#taAttendanceBeta .att-hero').getBoundingClientRect();
-            if(menuRect.right>heroRect.right||menuRect.left<heroRect.left||menuRect.top<more.getBoundingClientRect().bottom)throw Error('Attendance menu outside anchored card bounds');
-            document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!menu.hidden)throw Error('Attendance menu did not close on Escape');
-            more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden)throw Error('Edit / Add action failed');
+            more.click();if(menu.hidden||!menu.open||!menu.matches(':modal')||more.getAttribute('aria-expanded')!=='true'||!menu.contains($('attEditToggle'))||!menu.contains($('attAddEntry'))||!menu.contains($('attOpenRecords'))||!more.querySelector('svg'))throw Error('Attendance popup missing actions');
+            if([...menu.querySelectorAll('.att-option')].map(b=>b.textContent).join('|')!=='Edit|Add|Attendance Record')throw Error('Attendance popup labels incorrect');
+            if(JSON.stringify(fixedGeometry())!==closedGeometry||getComputedStyle(menu).position!=='fixed')throw Error('Attendance menu stretched or shifted the layout');
+            const menuRect=menu.getBoundingClientRect();
+            if(menuRect.left<0||menuRect.top<0||menuRect.right>innerWidth||menuRect.bottom>innerHeight||Math.abs((menuRect.left+menuRect.right)/2-innerWidth/2)>2)throw Error('Attendance popup is not centered within viewport');
+            menu.dispatchEvent(new Event('cancel',{cancelable:true}));if(!menu.hidden||menu.open)throw Error('Attendance popup did not close on Escape');
+            more.click();$('attAddEntry').click();if(!menu.hidden||$('attEdit').hidden||$('attEditTitle').textContent!=='Add attendance'||$('attEditStart').value||$('attEditEnd').value)throw Error('Add attendance action failed');$('attEditClose').click();
+            more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden||$('attEditSave').textContent!=='Update'||$('attEdit').textContent.includes('Enter actual or planned working times'))throw Error('Edit action or updated form failed');
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             if($('attEditPeriod').value!=='AM')throw Error('New Time In did not default to AM');
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
@@ -217,7 +219,7 @@ const server=http.createServer((req,res)=>{
              if($('attState').textContent!=='Completed'||$('attOut').disabled||more.disabled)throw Error('Completed Time Out locked Attendance actions');
              if($('attEditEnd').value!==new Date(Date.parse(actual.end)+28800000).toISOString().slice(11,16))throw Error('Open editor did not refresh after checkout');
              more.click();folder.click();if(!$('attFolderDialog').open)throw Error('Completed checkout prevented attendance records');$('attFolderClose').click();
-             more.click();$('attEditToggle').click();more.click();$('attEditToggle').click();if($('attEdit').hidden)throw Error('Completed checkout prevented edit/add');
+             $('attEditClose').click();more.click();$('attEditToggle').click();if($('attEdit').hidden||$('attEditTitle').textContent!=='Edit attendance')throw Error('Completed checkout prevented Edit');
              if(!$('attIn').disabled)throw Error('Duplicate Time In unexpectedly enabled');
             }finally{window.confirm=originalConfirm}
             // The calendar uses verified national dates, while manual overrides are allowed.
@@ -237,7 +239,7 @@ const server=http.createServer((req,res)=>{
             if(planDoc.querySelector('c[r="J'+planRow+'"]').textContent!=='MCIA - REGULAR HOLIDAY')throw Error('Planned DTR remarks missing');
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
-            if(!$('attEdit').hidden)$('attEditToggle').click();
+            if(!$('attEdit').hidden)$('attEditClose').click();if($('attMoreMenu').open)$('attMoreClose').click();
             if($('attActionsPopup')?.open)$('attActionsPopup').close();if($('attFolderDialog')?.open)$('attFolderDialog').close();localStorage.removeItem(key+'.removed-cutoffs');localStorage.removeItem(key+'.cloud-imported-v1');localStorage.removeItem(key+'.migration-backup');localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.techCloudTransaction=originalCloud;window.taAttendanceRefresh();
           }
         });
