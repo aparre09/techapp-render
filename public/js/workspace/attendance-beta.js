@@ -34,14 +34,14 @@ host.innerHTML=`<style>
 [data-page="attendance"]>.panel>h2{display:none}
 #taAttendanceBeta{display:grid;gap:12px;padding:16px;color:#24384d;min-width:0}
 #taAttendanceBeta .att-hero{position:relative;padding:16px;background:#edf3f9;border:1px solid #dce6f1;border-radius:14px;display:grid;gap:7px;text-align:center}
-#taAttendanceBeta .att-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:12px;font-weight:650;color:#52677d}
+#taAttendanceBeta .att-hero-top{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:12px;font-weight:650;color:#52677d}
 #taAttendanceBeta .att-state{border-radius:20px;padding:5px 9px;background:#e0e7ef;color:#43586b;font-size:11px;white-space:normal;overflow-wrap:anywhere;text-align:center;min-width:0}
 #taAttendanceBeta .att-state[data-state="open"]{background:#d9f3e5;color:#16633c}
 #taAttendanceBeta .att-state[data-state="done"]{background:#dbe8f8;color:#294f76}
 #taAttendanceBeta .att-menu-wrap{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:66%}
 #taAttendanceBeta #attMore{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;display:grid;place-items:center;border:1px solid #d5e0eb;border-radius:9px;background:#fff;color:#31465a}
 #taAttendanceBeta #attMore svg{width:20px;height:20px}
-#taAttendanceBeta #attMoreMenu{position:absolute;top:58px;right:16px;z-index:30;width:min(220px,calc(100% - 32px));min-width:0;box-sizing:border-box;display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
+#taAttendanceBeta #attMoreMenu{position:absolute;top:calc(100% + 8px);right:0;z-index:30;width:min(220px,100%);min-width:0;box-sizing:border-box;display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
 #taAttendanceBeta #attMoreMenu[hidden]{display:none!important}
 #taAttendanceBeta #attMoreMenu button{display:block;min-height:42px;padding:9px 10px;text-align:left;border:0;border-radius:6px;background:#fff;color:#24384d;font-weight:600;white-space:normal}
 #taAttendanceBeta #attMoreMenu button:hover,#taAttendanceBeta #attMoreMenu button:focus-visible{background:#edf3f9}
@@ -63,9 +63,9 @@ host.innerHTML=`<style>
 #taAttendanceBeta #attStatus:empty{display:none}
 #attFolderDialog .att-date-filter{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:#52677d}
 #attFolderDialog .att-date-filter input{min-width:0;max-width:100%;min-height:36px}
-@media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta #attMoreMenu{top:55px;right:13px;width:min(220px,calc(100% - 26px))}#taAttendanceBeta .att-clock{font-size:34px}}
+@media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
-<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div></div><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
+<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
 <label>Duty site<select id="attSite"></select></label>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
