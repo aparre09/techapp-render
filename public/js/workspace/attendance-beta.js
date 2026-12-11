@@ -66,14 +66,14 @@ host.innerHTML=`<style>
 @media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
 <div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
-<div class="att-buttons"><label>Duty site<select id="attSite"></select></label><label>Holiday<select id="attHoliday"><option value="">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option></select></label></div>
+<div class="att-buttons"><label>Duty site<select id="attSite"></select></label><label>Holiday<select id="attHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
-<div class="att-buttons"><label>Duty site<select id="attEditSite"></select></label><label>Holiday<select id="attEditHoliday"><option value="">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option></select></label></div>
+<div class="att-buttons"><label>Duty site<select id="attEditSite"></select></label><label>Holiday<select id="attEditHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
-<small>Enter actual working times. Excel updates automatically after both times are valid.</small>
+<small>Enter actual or planned working times. Advance entries are labeled PLANNED in Excel; confirm actual times on the duty date.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
 <p id="attCloudStatus" role="status" style="margin:0;font-size:12px;color:#52677d">Checking shared attendance…</p><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
@@ -142,13 +142,24 @@ function syncAttendance(force=false){
  syncTask=task;return task;
 }
 const isRest=r=>r?.kind==='restday';
-const holidayValue=value=>['regular','special'].includes(value)?value:'';
-const holidayLabel=value=>value==='regular'?'REGULAR HOLIDAY':value==='special'?'SPECIAL HOLIDAY':'';
-function attendanceRemarks(r){return [isRest(r)?'':r?.site||'',holidayLabel(r?.holiday)].filter(Boolean).join(' - ')||null;}
-function withHoliday(row,value){const next={...row};if(holidayValue(value))next.holiday=value;else delete next.holiday;return next;}
-const active=r=>Object.values(r).find(x=>!isRest(x)&&x.start&&!x.end);
+// National dates from Proclamations 1006 (2026), 1189, 1264 and 1427 (2027).
+// Source: https://www.lawphil.net/executive/proc/proc2025/proc_1006_2025.html
+// https://www.lawphil.net/executive/proc/proc2026/proc_1427_2026.html
+// 2027 Eid dates await separate official proclamations; regional dates are manual.
+const phHolidayCalendar=Object.freeze({
+ '2026':{regular:'01-01 03-20 04-02 04-03 04-09 05-01 05-27 06-12 08-31 11-30 12-25 12-30',special:'02-17 04-04 08-21 11-01 11-02 12-08 12-24 12-31',working:'02-25'},
+ '2027':{regular:'01-01 03-25 03-26 04-09 05-01 06-12 08-30 11-30 12-25 12-30',special:'02-06 03-27 08-21 11-01 11-02 12-08 12-24 12-31',working:'02-25'}
+});
+function calendarHoliday(date){const calendar=phHolidayCalendar[String(date).slice(0,4)],day=String(date).slice(5);return calendar?Object.keys(calendar).find(k=>calendar[k].split(' ').includes(day))||'none':'none';}
+const holidayValue=value=>['regular','special','working','none'].includes(value)?value:'auto';
+const holidayLabel=value=>value==='regular'?'REGULAR HOLIDAY':value==='special'?'SPECIAL HOLIDAY':value==='working'?'SPECIAL WORKING DAY':'';
+const effectiveHoliday=(date,value)=>holidayValue(value)==='auto'?calendarHoliday(date):holidayValue(value);
+function showHoliday(select,date,value){const mode=holidayValue(value),known=Object.hasOwn(phHolidayCalendar,String(date).slice(0,4));select.options[0].textContent='Auto · '+(known?(holidayLabel(calendarHoliday(date))||'No holiday'):'Year not loaded');select.value=mode;}
+function attendanceRemarks(r,date){return [isRest(r)?'':r?.site||'',holidayLabel(effectiveHoliday(date,r?.holiday)),r?.planned?'PLANNED':''].filter(Boolean).join(' - ')||null;}
+function withHoliday(row,value){const next={...row};if(holidayValue(value)!=='auto')next.holiday=value;else delete next.holiday;return next;}
+const active=r=>Object.values(r).find(x=>!isRest(x)&&!x.planned&&x.start&&!x.end);
 const futureOut=(r,now)=>!!(r?.start&&r.end&&Date.parse(r.end)>now);
-function checkoutTarget(rows,now){const today=dateOf(now);return active(rows)||(!isRest(rows[today])&&rows[today]?.start?rows[today]:null)||Object.values(rows).find(r=>!isRest(r)&&futureOut(r,now)&&Date.parse(r.start)<=now)||null;}
+function checkoutTarget(rows,now){const today=dateOf(now);return active(rows)||(!isRest(rows[today])&&!rows[today]?.planned&&rows[today]?.start?rows[today]:null)||Object.values(rows).find(r=>!isRest(r)&&!r.planned&&futureOut(r,now)&&Date.parse(r.start)<=now)||null;}
 function toggleRestday(rows,today,now,holiday=''){
  if(active(rows)||futureOut(checkoutTarget(rows,Date.parse(now)),Date.parse(now)))throw Error('Time Out first before marking a Restday.');
  const existing=rows[today];
@@ -165,19 +176,19 @@ function writeTest(o,r){if(!o||o!==owner())throw Error('Account changed.');local
 function currentRows(o){return read(o)}
 function renderAttendance(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite'),holiday=$a('attHoliday');
- if(o!==previousOwner||lastRenderedDate!==today)holiday.value='';
+ if(o!==previousOwner||lastRenderedDate!==today)holiday.value='auto';
  $a('attClock').textContent=clock(now);lastRenderedDate=today;$a('attDate').dateTime=today;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(now));
  if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('');closeAttendanceMenu();closeEdit()}
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
  const open=active(rows),target=checkoutTarget(rows,now),r=target||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
- nextStateRefresh=futureOut(r,now)?Date.parse(r.end):0;
+ nextStateRefresh=!r?.planned&&futureOut(r,now)?Date.parse(r.end):0;
  if(r?.start&&r.date!==today){$a('attDate').dateTime=r.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(r.date+'T00:00:00Z'))+' · shift start';}
- const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?(futureOut(r,now)?'Future Time Out entered':'Completed'):'Ready to time in';
- if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!r||pending;
- if(r)holiday.value=holidayValue(r.holiday);holiday.disabled=!o||pending;eh.disabled=!o||pending;
- $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today]||futureOut(target,now);$a('attOut').disabled=!o||pending||!target;$a('attOut').title=target?.end?'Update the saved Time Out to the current time':'Record Time Out';
+ const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.planned?'planned':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.planned?'Planned attendance':r?.end?(futureOut(r,now)?'Future Time Out entered':'Completed'):'Ready to time in';
+ if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!(r&&!r.planned)||pending;
+ showHoliday(holiday,r?.date||today,r?r.holiday:holiday.value);holiday.disabled=!o||pending;eh.disabled=!o||pending;
+ $a('attIn').disabled=!o||pending||!site.value||!!open||!!(rows[today]&&!rows[today].planned)||futureOut(target,now);$a('attOut').disabled=!o||pending||!target;$a('attOut').title=target?.end?'Update the saved Time Out to the current time':'Record Time Out';
  $a('attRest').disabled=!o||pending||!!open||futureOut(target,now)||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
  const stats=$a('attStats');stats.replaceChildren();
  for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?militaryClock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?wholeHours(v.minutes)+'h':'—'],['Overtime',v?wholeHours(v.ot)+'h':'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
@@ -189,14 +200,14 @@ function closeAttendanceMenu(focus=false){const menu=$a("attMoreMenu"),trigger=$
 $a("attMore").onclick=()=>{const menu=$a("attMoreMenu");if(!menu.hidden)return closeAttendanceMenu();if(!owner())return;menu.hidden=false;$a("attMore").setAttribute("aria-expanded","true");};
 document.addEventListener("click",e=>{if(!$a("attMoreMenu").hidden&&!e.target.closest("#attMore,#attMoreMenu"))closeAttendanceMenu();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$a("attMoreMenu").hidden){e.preventDefault();closeAttendanceMenu(true);}});
-function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();eh.value='';editStatus('')}
+function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();eh.value='auto';editStatus('')}
 function loadEdit(){
  const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
  const r=read(o)[ed.value];editBaseline=JSON.stringify(r||null);const hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
  ei.replaceChildren(new Option('Select duty site',''),...sites.map(s=>new Option(taSiteDisplayName(s),s)));
- ei.value=r?.siteId||$a('attSite').value||'';eh.value=holidayValue(r?.holiday);es.value=r?.start?hm(r.start):'';ee.value=r?.end?hm(r.end):'';
+ ei.value=r?.siteId||$a('attSite').value||'';showHoliday(eh,ed.value,r?.holiday);es.value=r?.start?hm(r.start):'';ee.value=r?.end?hm(r.end):'';
  en.value=r?.end&&dateOf(Date.parse(r.end))!==ed.value?'1':'0';
- editStatus(isRest(r)?'Undo Restday before editing.':r?'Saved times loaded.':'No attendance recorded.');
+ editStatus(isRest(r)?'Undo Restday before editing.':r?.planned?'Planned attendance loaded. Confirm actual times on the duty date.':r?'Saved times loaded.':'No attendance recorded.');
 }
 function queueEdit(){
  const o=editOwner,d=ed.value,a=es.value,b=ee.value,next=Number(en.value),siteId=ei.value,site=ei.selectedOptions[0]?.textContent||'',holiday=holidayValue(eh.value),v=++editVersion;
@@ -212,20 +223,20 @@ function queueEdit(){
    const now=Date.now();
    const result=await sharedAttendance(o,rows=>{
    if(JSON.stringify(rows[d]||null)!==editBaseline)throw Error('Attendance changed on another device. Reselect the date before editing.');
-   if(!d||d>dateOf(now)||!sites.includes(siteId))throw Error('Select a past or current date and duty site.');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d+'T00:00:00Z'))||new Date(d+'T00:00:00Z').toISOString().slice(0,10)!==d||!sites.includes(siteId))throw Error('Select a valid attendance date and duty site.');
    if(isRest(rows[d]))throw Error('Undo Restday before editing.');
    const start=new Date(d+'T'+a+':00+08:00').toISOString(),end=new Date(Date.parse(d+'T'+b+':00+08:00')+next*86400000).toISOString();
-   if(Date.parse(start)>now)throw Error('Time In cannot be in the future.');
+   const planned=Date.parse(start)>now;
    calc(start,end);
-   for(const [day,r] of Object.entries(rows)){if(day!==d&&!isRest(r)&&r.start&&Date.parse(start)<(r.end?Date.parse(r.end):Infinity)&&Date.parse(end)>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
-   rows[d]=withHoliday({...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString(),manualTimeOut:true},holiday);
+   for(const [day,r] of Object.entries(rows)){if(day!==d&&!isRest(r)&&r.start&&!(planned&&!r.end&&day<d)&&Date.parse(start)<(r.end?Date.parse(r.end):Infinity)&&Date.parse(end)>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
+   rows[d]=withHoliday({...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString(),manualTimeOut:true,planned},holiday);
    });const rows=result.rows;if(o===editOwner&&ed.value===d)editBaseline=JSON.stringify(rows[d]||null);refresh();
-   try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+(Date.parse(rows[d].end)>Date.now()?'Future Time Out entered manually. Confirm actual time after your shift. ':'')+book.warning)}
+   try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+(rows[d].planned?'Planned attendance saved in advance. Confirm actual times on the duty date. ':Date.parse(rows[d].end)>Date.now()?'Future Time Out entered manually. Confirm actual time after your shift. ':'')+book.warning)}
    catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Save to retry. '+e.message)}
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
 }
-$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=checkoutTarget(read(editOwner),Date.now())?.date||ed.max;loadEdit()};
+$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.removeAttribute('max');ed.value=checkoutTarget(read(editOwner),Date.now())?.date||dateOf(Date.now());loadEdit()};
 ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.value;if(!o||o!==owner())return;const current=read(o)[d];if(!current){if(es.value&&ee.value)queueEdit();return;}void saveHoliday(o,d,value,editBaseline,true);};for(const field of [es,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 async function saveHoliday(o,d,value,expected,fromEditor=false){
  if(!o||o!==owner()||pending)return;
@@ -266,7 +277,7 @@ function sheetXml(c,rows,name,pos,signature=false,testing=false){
  const totals={C:0,F:0,G:0,H:0,I:0};
  const headers=[[testing?'Daily Time Record — TEST / NOT FOR SUBMISSION':'Daily Time Record'],['Cut off Period: '+fmt(c.from)+'- '+fmt(c.to)+', '+c.to.slice(0,4)],['Employee Name:',name.toUpperCase()],['Position:',pos.toUpperCase()],[],['DATE','REGULAR TIME SCHEDULE','NO. OF HOURS / MINUTES','TIME IN','TIME OUT','NO. OF DAYS','OVERTIME HRS ','O.T NIGHT DIFF.','','REMARKS'],['','','','','','','','','NIGHT DIFF']];
  const data=headers.map((r,i)=>[r,topStyles[i],[19.05,19.2,12.9,12.9,5.95,12.9,12.9][i]]);
- for(const d of c.dates){const r=rows[d],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;if(v){totals.C+=wholeHours(v.minutes);totals.F+=1;totals.G+=wholeHours(v.ot);totals.H+=v.otNight/1440;totals.I+=v.night/1440;}data.push([[serial(d),rest?null:'9:00 AM - 6:00 PM',rest?'Restday':v?wholeHours(v.minutes):null,!rest&&r?.start?time(r.start):null,!rest&&r?.end?time(r.end):null,v?1:null,v?wholeHours(v.ot):null,v?v.otNight/1440:null,v?v.night/1440:null,attendanceRemarks(r)],normal,12.9])}
+ for(const d of c.dates){const r=rows[d],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;if(v){totals.C+=wholeHours(v.minutes);totals.F+=1;totals.G+=wholeHours(v.ot);totals.H+=v.otNight/1440;totals.I+=v.night/1440;}data.push([[serial(d),rest?null:'9:00 AM - 6:00 PM',rest?'Restday':v?wholeHours(v.minutes):null,!rest&&r?.start?time(r.start):null,!rest&&r?.end?time(r.end):null,v?1:null,v?wholeHours(v.ot):null,v?v.otNight/1440:null,v?v.night/1440:null,attendanceRemarks(r,d)],normal,12.9])}
  const sum=col=>f('SUM('+col+'8:'+col+(t-1)+')',totals[col]);
  const foot=[['TOTAL',null,sum('C'),null,null,sum('F'),sum('G'),sum('H'),sum('I')],[null,null,'Whole hours'],['*Summary'],['No. of Days:',null,f('F'+t,totals.F)],['Overtime Offset Previous:',null,0],['Overtime Offset Current:',null,f('G'+t,totals.G)],['Overtime Offset Used',null,0],['Overtime Offset Total:',null,f('C'+(t+4)+'+C'+(t+5)+'-C'+(t+6),totals.G)],['O.T NIGHT DIFF',null,f('H'+t,totals.H)],['OVERTIME HRS',null,f('G'+t,totals.G)],['R. HOLIDAY',null,0],['S. HOLIDAY',null,0],[],["Employee's Signature:"],['Date: '+c.to.slice(5,7)+'/'+c.to.slice(8,10)+'/'+c.to.slice(0,4)],[],['Verified by: __________________'],['Date: __________________']];
  foot.forEach((r,i)=>data.push([r,summaryStyles[i],i===13?34:12.9]));
@@ -322,11 +333,12 @@ async function punch(isIn){
  pending=true;refresh();
  try{
   o=owner();const now=new Date(),today=dateOf(now.getTime()),site=$a('attSite'),siteId=site.value,siteLabel=site.selectedOptions[0]?.textContent||'';
-  const target=isIn?null:checkoutTarget(read(o),now.getTime());
+  const local=read(o),target=isIn?null:checkoutTarget(local,now.getTime()),priorPlan=isIn&&local[today]?.planned?local[today]:null;
+  if(priorPlan&&!confirm('Replace planned attendance with actual Time In? The planned Time Out will be cleared.'))return;
   if(!isIn&&target?.end&&!confirm('Replace the saved Time Out with the current time?'))return;
   const {rows,value:d}=await sharedAttendance(o,rows=>{
    const open=active(rows);
-   if(isIn){if(open||rows[today]||futureOut(checkoutTarget(rows,now.getTime()),now.getTime()))throw Error('Attendance already exists on a signed-in device.');if(!sites.includes(siteId))throw Error('Select a duty site.');rows[today]=withHoliday({date:today,start:now.toISOString(),end:null,siteId,site:siteLabel},$a('attHoliday').value);return today;}
+   if(isIn){if(open||(rows[today]&&!rows[today].planned)||futureOut(checkoutTarget(rows,now.getTime()),now.getTime()))throw Error('Attendance already exists on a signed-in device.');if(JSON.stringify(rows[today]||null)!==JSON.stringify(priorPlan||null))throw Error('Attendance changed on another device. Refresh and retry.');if(!sites.includes(siteId))throw Error('Select a duty site.');rows[today]=withHoliday({date:today,start:now.toISOString(),end:null,siteId,site:siteLabel},$a('attHoliday').value);return today;}
    const current=checkoutTarget(rows,now.getTime());if(!current)throw Error('Time In required.');
    if(!target||JSON.stringify(current)!==JSON.stringify(target))throw Error('Attendance changed on another device. Refresh and retry Time Out.');
    calc(current.start,now.toISOString());
