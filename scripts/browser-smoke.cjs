@@ -185,7 +185,7 @@ const server=http.createServer((req,res)=>{
              window.confirm=()=>false;$('attOut').click();
              if(JSON.stringify(JSON.parse(await sharedEntry.blob.text()).rows[day])!==JSON.stringify(advanced))throw Error('Cancelled checkout changed a saved time');
              window.confirm=()=>true;$('attOut').click();
-             await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
+             await wait(()=>$('attState').textContent==='Completed'&&!$('attOut').disabled&&$('attStatus').textContent.startsWith('Time Out synced'));
              const actual=JSON.parse(await sharedEntry.blob.text()).rows[day];
              if(actual.manualTimeOut||Date.parse(actual.end)>Date.now()||actual.start!==advanced.start||Date.parse(actual.end)>=Date.parse(advanced.end))throw Error('Actual Time Out failed to replace future entry');
              if($('attState').textContent!=='Completed'||$('attOut').disabled||more.disabled)throw Error('Completed Time Out locked Attendance actions');
