@@ -35,13 +35,13 @@ host.innerHTML=`<style>
 #taAttendanceBeta{display:grid;gap:12px;padding:16px;color:#24384d;min-width:0}
 #taAttendanceBeta .att-hero{padding:16px;background:#edf3f9;border:1px solid #dce6f1;border-radius:14px;display:grid;gap:7px;text-align:center}
 #taAttendanceBeta .att-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:12px;font-weight:650;color:#52677d}
-#taAttendanceBeta .att-state{border-radius:20px;padding:5px 9px;background:#e0e7ef;color:#43586b;font-size:11px;white-space:nowrap}
+#taAttendanceBeta .att-state{border-radius:20px;padding:5px 9px;background:#e0e7ef;color:#43586b;font-size:11px;white-space:normal;overflow-wrap:anywhere;text-align:center;min-width:0}
 #taAttendanceBeta .att-state[data-state="open"]{background:#d9f3e5;color:#16633c}
 #taAttendanceBeta .att-state[data-state="done"]{background:#dbe8f8;color:#294f76}
-#taAttendanceBeta .att-menu-wrap{position:relative;display:flex;align-items:center;gap:6px}
+#taAttendanceBeta .att-menu-wrap{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:66%}
 #taAttendanceBeta #attMore{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;display:grid;place-items:center;border:1px solid #d5e0eb;border-radius:9px;background:#fff;color:#31465a}
 #taAttendanceBeta #attMore svg{width:20px;height:20px}
-#taAttendanceBeta #attMoreMenu{position:absolute;right:0;top:calc(100% + 5px);z-index:20;min-width:190px;max-width:calc(100vw - 64px);display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
+#taAttendanceBeta #attMoreMenu{position:relative;justify-self:end;width:min(220px,100%);min-width:0;box-sizing:border-box;display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
 #taAttendanceBeta #attMoreMenu[hidden]{display:none!important}
 #taAttendanceBeta #attMoreMenu button{display:block;min-height:42px;padding:9px 10px;text-align:left;border:0;border-radius:6px;background:#fff;color:#24384d;font-weight:600;white-space:normal}
 #taAttendanceBeta #attMoreMenu button:hover,#taAttendanceBeta #attMoreMenu button:focus-visible{background:#edf3f9}
@@ -65,7 +65,7 @@ host.innerHTML=`<style>
 #attFolderDialog .att-date-filter input{min-width:0;max-width:100%;min-height:36px}
 @media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
-<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
+<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div></div><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
 <label>Duty site<select id="attSite"></select></label>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
@@ -141,8 +141,10 @@ function syncAttendance(force=false){
 }
 const isRest=r=>r?.kind==='restday';
 const active=r=>Object.values(r).find(x=>!isRest(x)&&x.start&&!x.end);
+const futureOut=(r,now)=>!!(r?.start&&r.end&&Date.parse(r.end)>now);
+function checkoutTarget(rows,now){const today=dateOf(now);return active(rows)||(!isRest(rows[today])&&rows[today]?.start?rows[today]:null)||Object.values(rows).find(r=>!isRest(r)&&futureOut(r,now)&&Date.parse(r.start)<=now)||null;}
 function toggleRestday(rows,today,now){
- if(active(rows))throw Error('Time Out first before marking a Restday.');
+ if(active(rows)||futureOut(checkoutTarget(rows,Date.parse(now)),Date.parse(now)))throw Error('Time Out first before marking a Restday.');
  const existing=rows[today];
  if(isRest(existing)){delete rows[today];return false;}
  if(existing)throw Error('Attendance already exists for this date.');
@@ -150,7 +152,7 @@ function toggleRestday(rows,today,now){
 }
 const employee=o=>localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||'';
 const position=o=>localStorage.getItem(key(o)+'.position')||'IT STAFF';
-let pending=false,previousOwner='',lastRenderedDate='';
+let pending=false,previousOwner='',lastRenderedDate='',nextStateRefresh=0;
 const testKey=o=>key(o)+'.test';
 function readTest(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localStorage.getItem(testKey(o))||'{}');if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid test attendance.');return r}
 function writeTest(o,r){if(!o||o!==owner())throw Error('Account changed.');localStorage.setItem(testKey(o),JSON.stringify(r))}
@@ -162,12 +164,13 @@ function renderAttendance(){
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
- const open=active(rows),r=open||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
- if(open&&open.date!==today){$a('attDate').dateTime=open.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(open.date+'T00:00:00Z'))+' · shift start';}
- const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?(Date.parse(r.end)>now?'Future Time Out entered':'Completed'):'Ready to time in';
+ const open=active(rows),target=checkoutTarget(rows,now),r=target||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
+ nextStateRefresh=futureOut(r,now)?Date.parse(r.end):0;
+ if(r?.start&&r.date!==today){$a('attDate').dateTime=r.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(r.date+'T00:00:00Z'))+' · shift start';}
+ const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?(futureOut(r,now)?'Future Time Out entered':'Completed'):'Ready to time in';
  if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!r||pending;
- $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||pending||!open;
- $a('attRest').disabled=!o||pending||!!open||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
+ $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today]||futureOut(target,now);$a('attOut').disabled=!o||pending||!target;$a('attOut').title=target?.end?'Update the saved Time Out to the current time':'Record Time Out';
+ $a('attRest').disabled=!o||pending||!!open||futureOut(target,now)||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
  const stats=$a('attStats');stats.replaceChildren();
  for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?militaryClock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
@@ -214,7 +217,7 @@ function queueEdit(){
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
 }
-$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=ed.max;loadEdit()};
+$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=checkoutTarget(read(editOwner),Date.now())?.date||ed.max;loadEdit()};
 ed.onchange=loadEdit;for(const field of [es,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut','attRest'])$a(id).disabled=true}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -300,10 +303,16 @@ async function punch(isIn){
  pending=true;refresh();
  try{
   o=owner();const now=new Date(),today=dateOf(now.getTime()),site=$a('attSite'),siteId=site.value,siteLabel=site.selectedOptions[0]?.textContent||'';
+  const target=isIn?null:checkoutTarget(read(o),now.getTime());
+  if(!isIn&&target?.end&&!confirm('Replace the saved Time Out with the current time?'))return;
   const {rows,value:d}=await sharedAttendance(o,rows=>{
    const open=active(rows);
-   if(isIn){if(open||rows[today])throw Error('Attendance already exists on a signed-in device.');if(!sites.includes(siteId))throw Error('Select a duty site.');rows[today]={date:today,start:now.toISOString(),end:null,siteId,site:siteLabel};return today;}
-   if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());rows[open.date]={...open,end:now.toISOString()};return open.date;
+   if(isIn){if(open||rows[today]||futureOut(checkoutTarget(rows,now.getTime()),now.getTime()))throw Error('Attendance already exists on a signed-in device.');if(!sites.includes(siteId))throw Error('Select a duty site.');rows[today]={date:today,start:now.toISOString(),end:null,siteId,site:siteLabel};return today;}
+   const current=checkoutTarget(rows,now.getTime());if(!current)throw Error('Time In required.');
+   if(!target||JSON.stringify(current)!==JSON.stringify(target))throw Error('Attendance changed on another device. Refresh and retry Time Out.');
+   calc(current.start,now.toISOString());
+   for(const [date,r] of Object.entries(rows)){if(date!==current.date&&!isRest(r)&&r.start&&Date.parse(current.start)<(r.end?Date.parse(r.end):Infinity)&&now.getTime()>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
+   rows[current.date]={...current,end:now.toISOString(),manualTimeOut:false};return current.date;
   });
   refresh();status('Attendance synced. Updating cutoff Excel…');
   try{const book=await saveCutoff(o,cutoff(d),rows);if(owner()===o)status((isIn?'Time In':'Time Out')+' synced. DTR saved in Attendance Report.'+(book.warning?' '+book.warning:''))}
@@ -395,6 +404,6 @@ window.taAttendanceRefresh=()=>{refresh();paintFolder();if(!host.closest('[hidde
 window.addEventListener('focus',()=>{if(!host.closest('[hidden]')||dialog.open)void syncAttendance(true)});
 window.addEventListener('online',()=>{if(!host.closest('[hidden]')||dialog.open)void syncAttendance(true)});
 window.addEventListener('storage',()=>{refresh();paintFolder();if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''}else if(dialog.open){closeActions();renderFolder()}});
-setInterval(()=>{if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''};if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||lastRenderedDate!==dateOf(Date.now()))refresh();}if(!host.closest('[hidden]')||dialog.open)void syncAttendance()},1000);
+setInterval(()=>{if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''};if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||lastRenderedDate!==dateOf(Date.now())||(nextStateRefresh&&Date.now()>=nextStateRefresh)){refresh();paintFolder();}}if(!host.closest('[hidden]')||dialog.open)void syncAttendance()},1000);
 refresh();paintFolder();
 })();
