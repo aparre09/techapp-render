@@ -32,8 +32,8 @@ const host=document.createElement('section');host.id='taAttendanceBeta';
 host.innerHTML=`<style>
 [data-page="attendance"]>.panel{padding:0;overflow:hidden;max-width:680px;margin-inline:auto}
 [data-page="attendance"]>.panel>h2{display:none}
-#taAttendanceBeta{display:grid;gap:12px;padding:16px;color:#24384d;min-width:0}
-#taAttendanceBeta .att-hero{position:relative;padding:16px;background:#edf3f9;border:1px solid #dce6f1;border-radius:14px;display:grid;gap:7px;text-align:center}
+#taAttendanceBeta{display:grid;gap:14px;padding:20px;color:#172b4d;min-width:0;background:#fff}
+#taAttendanceBeta .att-hero{position:relative;padding:18px 20px 22px;background:linear-gradient(145deg,#f3f7ff,#e8f0ff);border:1px solid #dbe6fb;border-radius:16px;display:grid;gap:10px;text-align:center;min-width:0}
 #taAttendanceBeta .att-hero-top{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:12px;font-weight:650;color:#52677d}
 #taAttendanceBeta .att-state{border-radius:20px;padding:5px 9px;background:#e0e7ef;color:#43586b;font-size:11px;white-space:normal;overflow-wrap:anywhere;text-align:center;min-width:0}
 #taAttendanceBeta .att-state[data-state="open"]{background:#d9f3e5;color:#16633c}
@@ -41,36 +41,45 @@ host.innerHTML=`<style>
 #taAttendanceBeta .att-menu-wrap{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:66%}
 #taAttendanceBeta #attMore{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;display:grid;place-items:center;border:1px solid #d5e0eb;border-radius:9px;background:#fff;color:#31465a}
 #taAttendanceBeta #attMore svg{width:20px;height:20px}
-#taAttendanceBeta #attMoreMenu{position:absolute;top:calc(100% + 8px);right:0;z-index:30;width:min(220px,100%);min-width:0;box-sizing:border-box;display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
+#taAttendanceBeta #attMoreMenu{position:fixed;inset:0;margin:auto;width:min(350px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);min-width:0;box-sizing:border-box;overflow:auto;padding:16px;background:#fff;border:1px solid #dbe5f2;border-radius:20px;box-shadow:0 18px 64px #14263a33;text-align:left;color:#172b4d}
+#taAttendanceBeta #attMoreMenu[open]:not([hidden]){display:grid;gap:6px}
 #taAttendanceBeta #attMoreMenu[hidden]{display:none!important}
-#taAttendanceBeta #attMoreMenu button{display:block;min-height:42px;padding:9px 10px;text-align:left;border:0;border-radius:6px;background:#fff;color:#24384d;font-weight:600;white-space:normal}
-#taAttendanceBeta #attMoreMenu button:hover,#taAttendanceBeta #attMoreMenu button:focus-visible{background:#edf3f9}
-#taAttendanceBeta .att-clock{font-size:38px;font-weight:750;line-height:1.15;font-variant-numeric:tabular-nums}
+#taAttendanceBeta #attMoreMenu::backdrop{background:#172b4d66}
+#taAttendanceBeta .att-popup-head,#taAttendanceBeta .att-edit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+#taAttendanceBeta .att-popup-head h3,#taAttendanceBeta .att-edit-head h3{margin:0;font-size:17px;color:#172b4d}
+#taAttendanceBeta .att-close{width:40px;height:40px;min-width:40px;padding:0;border:1px solid #dce4ef;border-radius:11px;background:#fff;color:#31465a;font-size:22px}
+#taAttendanceBeta #attMoreMenu .att-option{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;text-align:left;border:1px solid #edf1f6;border-radius:12px;background:#f8faff;color:#24384d;font-weight:650;white-space:normal}
+#taAttendanceBeta #attMoreMenu .att-option:hover,#taAttendanceBeta #attMoreMenu .att-option:focus-visible{background:#eaf1ff;border-color:#d6e4ff}
+#taAttendanceBeta .att-option svg{width:20px;height:20px;flex:none;color:#2563eb}
+#taAttendanceBeta .att-clock{font-size:clamp(34px,8vw,44px);font-weight:780;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.045em}
 #taAttendanceBeta .att-date{font-size:14px;color:#52677d;font-weight:600}
-#taAttendanceBeta label{display:grid;gap:5px;font-size:12px;font-weight:650}
-#taAttendanceBeta select{width:100%;min-width:0;min-height:44px;border-radius:10px}
+#taAttendanceBeta label{display:grid;gap:6px;font-size:12px;font-weight:650;min-width:0;color:#52677d}
+#taAttendanceBeta select,#taAttendanceBeta input{width:100%;min-width:0;min-height:46px;box-sizing:border-box;border:1px solid #dce4ef;border-radius:11px;background:#fff;color:#172b4d;font-size:14px}
+#taAttendanceBeta select:focus,#taAttendanceBeta input:focus{outline:2px solid #93b6ff;outline-offset:1px}
 #taAttendanceBeta .att-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#taAttendanceBeta .att-buttons button{min-height:48px;border:0;border-radius:10px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+#taAttendanceBeta .att-buttons button{min-height:54px;border:0;border-radius:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 #taAttendanceBeta .att-buttons button:disabled{background:#e9eef3!important;color:#758598!important;opacity:1}
 #taAttendanceBeta #attRest{grid-column:1/-1;background:#edf2f7;color:#31465a;border:1px solid #d5e0eb;min-height:44px}
 #taAttendanceBeta .att-state[data-state="rest"]{background:#e8e9f4;color:#4e5077}
 #taAttendanceBeta .att-buttons svg{width:18px;height:18px;flex:none}
-#taAttendanceBeta #attStatus{margin:0;font-size:12px;color:#52677d;overflow-wrap:anywhere}
-#taAttendanceBeta #attStatus:empty{display:none}
+#taAttendanceBeta #attEdit:not([hidden]){display:grid;gap:13px;border:1px solid #dce6f5;border-radius:16px;padding:16px;background:#f8faff}
+#taAttendanceBeta #attEditSave{width:100%;min-height:46px;border:0;border-radius:11px;background:#2563eb;color:white;font-weight:700}
+#taAttendanceBeta #attEditStatus,#taAttendanceBeta #attStatus{margin:0;font-size:12px;color:#52677d;overflow-wrap:anywhere}
+#taAttendanceBeta #attEditStatus:empty,#taAttendanceBeta #attStatus:empty{display:none}
 #attFolderDialog .att-date-filter{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:#52677d}
 #attFolderDialog .att-date-filter input{min-width:0;max-width:100%;min-height:36px}
 @media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
-<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
+<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-haspopup="dialog" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
+<dialog id="attMoreMenu" hidden aria-labelledby="attMenuTitle"><div class="att-popup-head"><h3 id="attMenuTitle">Attendance</h3><button type="button" class="att-close" id="attMoreClose" aria-label="Close attendance options">×</button></div><button class="att-option" type="button" id="attEditToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16 4l4 4L9 19l-5 1 1-5z"/></svg><span>Edit</span></button><button class="att-option" type="button" id="attAddEntry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></button><button class="att-option" type="button" id="attOpenRecords" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 14h16M10 9v12"/></svg><span>Attendance Record</span></button></dialog>
 <div class="att-buttons"><label>Duty site<select id="attSite"></select></label><label>Holiday<select id="attHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
-<div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
+<div id="attEdit" hidden><div class="att-edit-head"><h3 id="attEditTitle">Edit attendance</h3><button type="button" class="att-close" id="attEditClose" aria-label="Close attendance editor">×</button></div>
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
 <div class="att-buttons"><label>Duty site<select id="attEditSite"></select></label><label>Holiday<select id="attEditHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><label>Time In<span style="display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:4px;align-items:center"><input id="attEditStart" type="text" inputmode="text" placeholder="09:00" maxlength="5" pattern="(?:0?[1-9]|1[0-2]):[0-5][0-9]" autocomplete="off" style="width:100%;min-width:0;min-height:44px;box-sizing:border-box"><select id="attEditPeriod" aria-label="Time In AM or PM" style="min-width:0;padding-inline:4px"><option value="AM">AM</option><option value="PM">PM</option></select></span></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
-<small>Enter actual or planned working times. Confirm actual times on the duty date. Advance entries remain editable.</small>
-<button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
+<button type="button" id="attEditSave" class="primary">Update</button><p id="attEditStatus" role="status"></p></div>
 <p id="attCloudStatus" role="status" hidden style="margin:0;font-size:12px;color:#b45309"></p><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
@@ -191,14 +200,17 @@ function renderAttendance(){
 const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ep=$a('attEditPeriod'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite'),eh=$a('attEditHoliday');
 let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
 const editStatus=msg=>$a('attEditStatus').textContent=msg;
-function closeAttendanceMenu(focus=false){const menu=$a("attMoreMenu"),trigger=$a("attMore");menu.hidden=true;trigger.setAttribute("aria-expanded","false");if(focus&&!trigger.disabled)trigger.focus();}
-$a("attMore").onclick=()=>{const menu=$a("attMoreMenu");if(!menu.hidden)return closeAttendanceMenu();if(!owner())return;menu.hidden=false;$a("attMore").setAttribute("aria-expanded","true");};
-document.addEventListener("click",e=>{if(!$a("attMoreMenu").hidden&&!e.target.closest("#attMore,#attMoreMenu"))closeAttendanceMenu();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$a("attMoreMenu").hidden){e.preventDefault();closeAttendanceMenu(true);}});
+const attendanceMenu=$a('attMoreMenu');
+function closeAttendanceMenu(focus=false){const trigger=$a('attMore');if(attendanceMenu.open)attendanceMenu.close();attendanceMenu.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus&&!trigger.disabled)trigger.focus();}
+$a('attMore').onclick=()=>{if(attendanceMenu.open)return closeAttendanceMenu(true);if(!owner())return;attendanceMenu.hidden=false;attendanceMenu.showModal();$a('attMore').setAttribute('aria-expanded','true');};
+$a('attMoreClose').onclick=()=>closeAttendanceMenu(true);
+attendanceMenu.addEventListener('cancel',e=>{e.preventDefault();closeAttendanceMenu(true);});
+attendanceMenu.addEventListener('click',e=>{if(e.target===attendanceMenu){const r=attendanceMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeAttendanceMenu(true);}});
+attendanceMenu.addEventListener('close',()=>{if(!attendanceMenu.open){attendanceMenu.hidden=true;$a('attMore').setAttribute('aria-expanded','false');}});
 function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ep.value='AM';ei.replaceChildren();eh.value='auto';editStatus('')}
 function loadEdit(){
  const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
- const r=read(o)[ed.value];editBaseline=JSON.stringify(r||null);const hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
+ const r=read(o)[ed.value];$a('attEditTitle').textContent=r?'Edit attendance':'Add attendance';editBaseline=JSON.stringify(r||null);const hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
  ei.replaceChildren(new Option('Select duty site',''),...sites.map(s=>new Option(taSiteDisplayName(s),s)));
  ei.value=r?.siteId||$a('attSite').value||'';showHoliday(eh,ed.value,r?.holiday);const startHm=r?.start?hm(r.start):'',startHour=Number(startHm.slice(0,2));es.value=startHm?String(startHour%12||12).padStart(2,'0')+startHm.slice(2):'';ep.value=startHm&&startHour>=12?'PM':'AM';ee.value=r?.end?hm(r.end):'';
  en.value=r?.end&&dateOf(Date.parse(r.end))!==ed.value?'1':'0';
@@ -213,7 +225,7 @@ function queueEdit(){
  editStatus('Updating Excel…');
  editQueue=editQueue.catch(()=>{}).then(async()=>{
   if(o!==owner())return;
-  if(pending){if(current())editStatus('Attendance action in progress. Use Save to retry.');return;}
+  if(pending){if(current())editStatus('Attendance action in progress. Use Update to retry.');return;}
   pending=true;
   try{
    const now=Date.now();
@@ -228,11 +240,17 @@ function queueEdit(){
    rows[d]=withHoliday({...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString(),manualTimeOut:true,planned},holiday);
    });const rows=result.rows;if(o===editOwner&&ed.value===d)editBaseline=JSON.stringify(rows[d]||null);refresh();
    try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+(rows[d].planned?'Planned attendance saved in advance. Confirm actual times on the duty date. ':Date.parse(rows[d].end)>Date.now()?'Future Time Out entered manually. Confirm actual time after your shift. ':'')+book.warning)}
-   catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Save to retry. '+e.message)}
+   catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Update to retry. '+e.message)}
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
 }
-$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.removeAttribute('max');ed.value=checkoutTarget(read(editOwner),Date.now())?.date||dateOf(Date.now());loadEdit()};
+function openAttendanceEditor(add=false){closeAttendanceMenu();editOwner=owner();if(!editOwner)return;const rows=read(editOwner),today=dateOf(Date.now());let selected=checkoutTarget(rows,Date.now())?.date||today;
+ if(add){selected=today;while(rows[selected])selected=dateOf(Date.parse(selected+'T00:00:00+08:00')+86400000);}
+ edit.hidden=false;ed.removeAttribute('max');ed.value=selected;loadEdit();ed.focus();
+}
+$a('attEditToggle').onclick=()=>openAttendanceEditor(false);
+$a('attAddEntry').onclick=()=>openAttendanceEditor(true);
+$a('attEditClose').onclick=closeEdit;
 ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.value;if(!o||o!==owner())return;const current=read(o)[d];if(!current){if(es.value&&ee.value)queueEdit();return;}void saveHoliday(o,d,value,editBaseline,true);};for(const field of [es,ep,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 async function saveHoliday(o,d,value,expected,fromEditor=false){
  if(!o||o!==owner()||pending)return;
@@ -424,8 +442,8 @@ $a('attOpenRecords').onclick=()=>{closeAttendanceMenu();openFolder();};
 function paintFolder(){
  try{
   const o=owner(),button=$a('attOpenRecords');
-  button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
-  button.textContent='Attendance Record';
+  button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;$a('attAddEntry').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
+
  }catch(e){console.warn('Attendance records:',e)}
 }
 window.taAttendanceRefresh=()=>{refresh();paintFolder();if(!host.closest('[hidden]')||dialog.open)void syncAttendance()};
