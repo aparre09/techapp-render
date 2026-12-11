@@ -99,7 +99,12 @@ const server=http.createServer((req,res)=>{
             await wait(()=>$('attCloudStatus').textContent.startsWith('Synced'));
             const more=$('attMore'),menu=$('attMoreMenu');
             if(!menu.hidden||more.getAttribute('aria-expanded')!=='false')throw Error('Attendance options not collapsed by default');
+            const fixedGeometry=()=>['.att-hero','#attClock','#attDate','#attSite','#attIn'].map(sel=>{const r=document.querySelector('#taAttendanceBeta '+sel).getBoundingClientRect();return [r.x,r.y,r.width,r.height]});
+            const closedGeometry=JSON.stringify(fixedGeometry());
             more.click();if(menu.hidden||more.getAttribute('aria-expanded')!=='true'||!menu.contains($('attEditToggle'))||!menu.contains($('attOpenRecords'))||!more.querySelector('svg'))throw Error('Attendance three-dot menu missing actions');
+            if(JSON.stringify(fixedGeometry())!==closedGeometry||getComputedStyle(menu).position!=='absolute')throw Error('Attendance menu stretched or shifted the layout');
+            const menuRect=menu.getBoundingClientRect(),heroRect=document.querySelector('#taAttendanceBeta .att-hero').getBoundingClientRect();
+            if(menuRect.right>heroRect.right||menuRect.left<heroRect.left||menuRect.top<more.getBoundingClientRect().bottom)throw Error('Attendance menu outside anchored card bounds');
             document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!menu.hidden)throw Error('Attendance menu did not close on Escape');
             more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden)throw Error('Edit / Add action failed');
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
