@@ -83,14 +83,18 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(attendance, {values:['0.375','0.75','0','SUM(C8:C9)'], books:1, other:0});
         console.log('PASS: '+name+' DTR Excel saves time in and out on the same row and retains earlier dates.');
         const correctedAttendance=await page.evaluate(async()=>{
-          const originalOwner=taOwner, originalRoot=root, originalSites=sites;
+          const originalOwner=taOwner, originalRoot=root, originalSites=sites, originalCloud=window.techCloudTransaction;
+          let sharedEntry, cloudQueue=Promise.resolve();
+          const request=fn=>{const req={};queueMicrotask(()=>{try{req.result=fn();req.onsuccess?.()}catch(e){req.error=e;req.onerror?.()}});return req};
           const page=document.querySelector('[data-page="attendance"]'),wasHidden=page.hidden;
           const o='attendance-correction-fixture',key='techapp.attendance.beta.v1.'+o;
           const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Attendance correction timed out: '+$('attEditStatus').textContent)};
           try{
             taOwner=()=>o;root={getFileHandle:async()=>{throw new DOMException('Not found','NotFoundError')}};sites=['MCIA'];
-            localStorage.setItem(key+'.name','Test Employee');localStorage.removeItem(key);
+            localStorage.setItem(key+'.name','Test Employee');localStorage.removeItem(key);localStorage.removeItem(key+'.cloud-imported-v1');
+            window.techCloudTransaction=(mode,work)=>{const job=cloudQueue.then(()=>work({get:()=>request(()=>sharedEntry),put:entry=>request(()=>{sharedEntry=entry;return entry.path})}));cloudQueue=job.catch(()=>{});return job};
             page.hidden=false;window.taAttendanceRefresh();
+            await wait(()=>$('attCloudStatus').textContent.startsWith('Synced'));
             $('attEditToggle').click();$('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
@@ -123,13 +127,25 @@ const server=http.createServer((req,res)=>{
             $('attFolderClose').click();folder.click();
             if(count()!==0)throw Error('Deleted file reappeared after reopening');
             $('attFolderClose').click();
-            return {loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
+            await cloudQueue;await new Promise(r=>setTimeout(r,100));
+            // Simulate a second device committing Time In to the same cloud library.
+            const remote=JSON.parse(await sharedEntry.blob.text()),now=Date.now()-60000,day=new Date(now+28800000).toISOString().slice(0,10);
+            remote.rows[day]={date:day,start:new Date(now).toISOString(),end:null,siteId:'MCIA',site:'MCIA'};
+            sharedEntry={...sharedEntry,blob:new Blob([JSON.stringify(remote)],{type:'application/json'})};
+            localStorage.removeItem(key); // no records cached on this device
+            window.dispatchEvent(new Event('focus'));
+            await wait(()=>$('attState').dataset.state==='open'&&!$('attOut').disabled);
+            $('attOut').click();
+            await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
+            const cloudAfter=JSON.parse(await sharedEntry.blob.text());
+            if(!cloudAfter.rows[day]?.end||Object.keys(cloudAfter.rows).length!==3)throw Error('Shared punch did not retain history and close the remote shift');
+            return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
-            if($('attActionsPopup')?.open)$('attActionsPopup').close();if($('attFolderDialog')?.open)$('attFolderDialog').close();localStorage.removeItem(key+'.removed-cutoffs');localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.taAttendanceRefresh();
+            if($('attActionsPopup')?.open)$('attActionsPopup').close();if($('attFolderDialog')?.open)$('attFolderDialog').close();localStorage.removeItem(key+'.removed-cutoffs');localStorage.removeItem(key+'.cloud-imported-v1');localStorage.removeItem(key+'.migration-backup');localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.techCloudTransaction=originalCloud;window.taAttendanceRefresh();
           }
         });
-        assert.deepEqual(correctedAttendance,{loaded:['08:45','19:00'],dates:['2026-12-01','2026-12-02'],books:1,first:[525,1140],second:[540,1080]});
+        assert.deepEqual(correctedAttendance,{synced:true,loaded:['08:45','19:00'],dates:['2026-12-01','2026-12-02'],books:1,first:[525,1140],second:[540,1080]});
         console.log('PASS: '+name+' active attendance editor backfills missed dates, updates Excel and reloads corrections.');
 
         const uploadToolbar=await page.evaluate(()=>{const prev=taUploadStep;try{taUploadStep=2;upFileActions({wordFile:{name:'test.docx'}});const word=[...$('taUploadActions').querySelectorAll('button')].map(b=>[b.getAttribute('aria-label'),!!b.querySelector('svg'),b.textContent.trim()]);upFileActions({pdfFile:{name:'test.pdf'}});const pdf=[...$('taUploadActions').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));return {word,pdf};}finally{taUploadStep=prev;upFileActions(null);}});
