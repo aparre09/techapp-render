@@ -175,6 +175,25 @@ const server=http.createServer((req,res)=>{
             const futureZip=await JSZip.loadAsync(await futureBook.blob.arrayBuffer()),futureDoc=new DOMParser().parseFromString(await futureZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
             const futureRow=8+Math.round((Date.parse(day)-Date.parse(futureBook.from))/86400000),futureValue=Number(futureDoc.querySelector('c[r="E'+futureRow+'"] v').textContent);
             if(Math.round(futureValue*1440)!==Number(futureHm.slice(0,2))*60+Number(futureHm.slice(3,5)))throw Error('Future Time Out not reflected in Excel');
+            // Future and completed checkouts must not lock the Attendance page.
+            if($('attOut').disabled||more.disabled||$('attEditToggle').disabled||folder.disabled)throw Error('Future Time Out locked Attendance actions');
+            more.click();if(menu.hidden)throw Error('Future Time Out prevented options menu');
+            folder.click();if(!$('attFolderDialog').open)throw Error('Future Time Out prevented attendance records');
+            $('attFolderClose').click();await cloudQueue;
+            const originalConfirm=window.confirm;
+            try{
+             window.confirm=()=>false;$('attOut').click();
+             if(JSON.stringify(JSON.parse(await sharedEntry.blob.text()).rows[day])!==JSON.stringify(advanced))throw Error('Cancelled checkout changed a saved time');
+             window.confirm=()=>true;$('attOut').click();
+             await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
+             const actual=JSON.parse(await sharedEntry.blob.text()).rows[day];
+             if(actual.manualTimeOut||Date.parse(actual.end)>Date.now()||actual.start!==advanced.start||Date.parse(actual.end)>=Date.parse(advanced.end))throw Error('Actual Time Out failed to replace future entry');
+             if($('attState').textContent!=='Completed'||$('attOut').disabled||more.disabled)throw Error('Completed Time Out locked Attendance actions');
+             if($('attEditEnd').value!==new Date(Date.parse(actual.end)+28800000).toISOString().slice(11,16))throw Error('Open editor did not refresh after checkout');
+             more.click();folder.click();if(!$('attFolderDialog').open)throw Error('Completed checkout prevented attendance records');$('attFolderClose').click();
+             more.click();$('attEditToggle').click();more.click();$('attEditToggle').click();if($('attEdit').hidden)throw Error('Completed checkout prevented edit/add');
+             if(!$('attIn').disabled)throw Error('Duplicate Time In unexpectedly enabled');
+            }finally{window.confirm=originalConfirm}
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
