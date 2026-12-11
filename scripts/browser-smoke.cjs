@@ -110,6 +110,11 @@ const server=http.createServer((req,res)=>{
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            $('attEditEnd').value='18:01';$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            const partialBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),partialZip=await JSZip.loadAsync(await partialBooks[0].blob.arrayBuffer()),partialDoc=new DOMParser().parseFromString(await partialZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
+            const partial=ref=>Number(partialDoc.querySelector('c[r="'+ref+'"] v').textContent);
+            if(partial('C13')!==8||partial('G13')!==0||Math.round(partial('E13')*1440)!==1081)throw Error('Incomplete hours were rounded up or actual Time Out changed');
             $('attEditStart').value='08:45';$('attEditStart').dispatchEvent(new Event('change'));$('attEditEnd').value='19:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
             $('attEditDate').value='2026-12-02';$('attEditDate').dispatchEvent(new Event('change'));
@@ -128,10 +133,11 @@ const server=http.createServer((req,res)=>{
             const styles=new DOMParser().parseFromString(await zip.file('xl/styles.xml').async('string'),'application/xml'),outStyle=Number(doc.querySelector('c[r="E13"]').getAttribute('s')),fmtId=styles.querySelector('cellXfs').children[outStyle].getAttribute('numFmtId');
             if(styles.querySelector('numFmt[numFmtId="'+fmtId+'"]').getAttribute('formatCode')!=='hh:mm')throw Error('Excel Time Out must retain 24-hour format');
             const durationStyle=ref=>styles.querySelector('cellXfs').children[Number(doc.querySelector('c[r="'+ref+'"]').getAttribute('s'))].getAttribute('numFmtId');
-            for(const ref of ['C13','G13','H13','I13','C14','G14'])if(styles.querySelector('numFmt[numFmtId="'+durationStyle(ref)+'"]')?.getAttribute('formatCode')!=='[h]:mm')throw Error('Duration style missing for '+ref);
-            if(Math.round(v('C13')*1440)!==555||Math.round(v('G13')*1440)!==60||Math.round(v('G14')*1440)!==0)throw Error('Duration or overtime incorrect');
+            for(const ref of ['H13','I13'])if(styles.querySelector('numFmt[numFmtId="'+durationStyle(ref)+'"]')?.getAttribute('formatCode')!=='[h]:mm')throw Error('Duration style missing for '+ref);
+            for(const ref of ['C13','G13','C14','G14'])if(durationStyle(ref)!=='0')throw Error('Whole hour number format missing for '+ref);
+            if(v('C13')!==9||v('G13')!==1||v('C14')!==8||v('G14')!==0)throw Error('Whole worked or overtime hours incorrect');
             const totalRow=[...doc.getElementsByTagName('row')].find(r=>[...r.getElementsByTagName('t')].some(t=>t.textContent==='TOTAL')).getAttribute('r');
-            if(Math.round(v('G'+totalRow)*1440)!==60||styles.querySelector('numFmt[numFmtId="'+durationStyle('G'+totalRow)+'"]')?.getAttribute('formatCode')!=='[h]:mm')throw Error('Overtime total format or value incorrect');
+            if(v('G'+totalRow)!==1||v('C'+totalRow)!==17||durationStyle('G'+totalRow)!=='0'||durationStyle('C'+totalRow)!=='0')throw Error('Whole hour total format or value incorrect');
             const rows=JSON.parse(localStorage.getItem(key));
             if(document.querySelector('#categoryCards [data-attendance-folder]'))throw Error('Attendance must not appear in Report Types');
             const folder=$('attOpenRecords');
