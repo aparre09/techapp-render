@@ -520,6 +520,8 @@ const server=http.createServer((req,res)=>{
            if(emptyRow)throw Error('Empty report worksheet retained the service date');
            if(!emptyRows.some(r=>r.concern==='New daily incident')||!emptyRows.some(r=>r.concern==='Missed daily incident'))throw Error('Nonempty daily entries lost during empty report migration');
            if((await wmReconcileDailyReports(store,'MCIA',syncedLedger,[...map.values()])).changed)throw Error('Empty report migration not idempotent');
+           // Close unrelated outstanding incidents before testing the last-Daily deletion behavior.
+           const closedDaily=await make({...daily,status:'Resolved'},'MCIA','daily');map.set(d.path,closedDaily);map.set(t.path,resolvedTech);await window.techWeeklyOnWrite(store,[closedDaily,resolvedTech],[]);
            // Exercise the real transaction hook with multiple same-week Daily Reports.
            await window.techWeeklyOnWrite(store,[missed,empty],[]);
            const deletionLedger=(await wmReadLedger(store,'MCIA')).data,deletionPath=parent+'/'+deletionLedger.weeks['2026-12-07'].file.name;
@@ -553,6 +555,27 @@ const server=http.createServer((req,res)=>{
            if(!backfill.affected.has('2026-12-21'))throw Error('Previously skipped empty-only week not scheduled for recovery');
            await wmSaveWeek(store,'MCIA',priorLedger,'2026-12-21',snapshot);
            if(wmDailyNeedsReconcile(priorEmpty,priorLedger))throw Error('Empty-only backfill not idempotent');
+           // A second site with no Daily Reports must get a current-week workbook from a pending Technical Report alone.
+           const park='PARKMALL',current=localDate(),monday=wmWeekStart(current),parkTech=await make({...tech,date:current,subject:'Parkmall barrier fault'},park,'park-tech');
+           map.set(park,{path:park,kind:'directory'});map.set(parkTech.path,parkTech);
+           const mciaBefore=JSON.stringify((await wmReadLedger(store,'MCIA')).data);
+           await window.techWeeklyOnWrite(store,[parkTech],[]);
+           const parkLedger=(await wmReadLedger(store,park)).data,parkLink=parkLedger.weeks[monday]?.file;
+           if(!parkLink)throw Error('Technical-only site did not receive a Weekly Monitoring workbook');
+           const parkParent=pathFor({site:park,date:monday,type:'WEEKLY-MONITORING'}).join('/'),parkPath=parkParent+'/'+parkLink.name;
+           const parkZip=await JSZip.loadAsync(await map.get(parkPath).blob.arrayBuffer()),parkMain=xmlDoc(await parkZip.file('xl/worksheets/sheet1.xml').async('string')),parkPending=await parkZip.file('xl/worksheets/sheet2.xml').async('string');
+           if(!parkPending.includes('Parkmall barrier fault')||parkPending.includes('UPS fault')||parkPending.includes('Printer fault')||[...parkMain.getElementsByTagNameNS('*','c')].some(c=>Number(c.getAttribute('r')?.slice(1))>=7&&c.textContent))throw Error('Pending-only workbook has incorrect site or main sheet contents');
+           await window.techWeeklyOnWrite(store,[parkTech],[]);
+           if((await wmReadLedger(store,park)).data.weeks[monday].file.id!==parkLink.id||[...map.values()].filter(r=>r.parent===parkParent&&/\.xlsx$/i.test(r.name)).length!==1)throw Error('Pending-only workbook duplicated');
+           const parkDaily=await make({...daily,date:current,issue:'Parkmall daily incident'},park,'park-daily');map.set(parkDaily.path,parkDaily);await window.techWeeklyOnWrite(store,[parkDaily],[]);
+           if((await wmReadLedger(store,park)).data.weeks[monday].file.id!==parkLink.id)throw Error('Daily Report replaced pending-only workbook');
+           map.delete(parkDaily.path);await window.techWeeklyOnWrite(store,[],[parkDaily]);if(!map.has(parkPath))throw Error('Last Daily Report removed still-pending current week');
+           const parkClosed=await make({...tech,date:current,subject:'Parkmall barrier fault',status:'Resolved'},park,'park-tech');map.set(parkTech.path,parkClosed);await window.techWeeklyOnWrite(store,[parkClosed],[]);
+           const closedZip=await JSZip.loadAsync(await map.get(parkPath).blob.arrayBuffer());
+           if((await closedZip.file('xl/worksheets/sheet2.xml').async('string')).includes('Parkmall barrier fault')||JSON.stringify((await wmReadLedger(store,'MCIA')).data)!==mciaBefore)throw Error('Resolution or site isolation failed');
+           const backfillSite='BACKFILL',backfillTech=await make({...tech,date:current,subject:'Existing pending issue'},backfillSite,'old-tech');map.set(backfillSite,{path:backfillSite,kind:'directory'});map.set(backfillTech.path,backfillTech);
+           const backfillLedger=(await wmReadLedger(store,backfillSite)).data,backfillPending=await wmPendingSnapshot(store,backfillSite,[...map.values()]);
+           if(!await wmEnsurePendingWeek(store,backfillSite,backfillLedger,backfillPending)||await wmEnsurePendingWeek(store,backfillSite,backfillLedger,backfillPending))throw Error('Existing pending-only recovery failed or duplicated workbook');
            return {rows:snapshot.rows,unreadable:snapshot.unreadable,headers:['A','B','C','D','E'].map(c=>get(c+'6')),sheets:book.includes('name="Weekly Monitoring"')&&book.includes('name="Pending Issues"'),first:get('C7'),remarks:get('D7'),oldDate:get('A8'),status:get('E8'),note:get('A5'),unchanged,duplicateBlocked,updated:updated.rows.map(x=>x.details)};
           }finally{taOwner=oldOwner;}
         });
