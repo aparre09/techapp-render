@@ -144,6 +144,9 @@ const server=http.createServer((req,res)=>{
             if(v('C13')!==9||v('G13')!==1||v('C14')!==8||v('G14')!==0)throw Error('Whole worked or overtime hours incorrect');
             const totalRow=[...doc.getElementsByTagName('row')].find(r=>[...r.getElementsByTagName('t')].some(t=>t.textContent==='TOTAL')).getAttribute('r');
             if(v('G'+totalRow)!==1||v('C'+totalRow)!==17||durationStyle('G'+totalRow)!=='0'||durationStyle('C'+totalRow)!=='0')throw Error('Whole hour total format or value incorrect');
+            const total=Number(totalRow);
+            for(const i of [4,5,6,7])if(v('C'+(total+i))!==0)throw Error('Overtime incorrectly populated an offset balance');
+            if(doc.querySelector('c[r="C'+(total+5)+'"] f')||v('C'+(total+9))!==1)throw Error('Overtime must stay in OVERTIME HRS, not offset');
             if(doc.querySelector('c[r="J13"]').textContent!=='MCIA - REGULAR HOLIDAY'||doc.querySelector('c[r="J14"]').textContent!=='MCIA - SPECIAL HOLIDAY')throw Error('Holiday Excel remarks incorrect');
             if($('attEditHoliday').value!=='regular')throw Error('Holiday preference not retained on date change');
             const rows=JSON.parse(localStorage.getItem(key));
