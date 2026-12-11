@@ -96,17 +96,12 @@ function taAttendanceStorage(owner, update, collection) {
   });
 }
 
-let taManualSaveQueue = Promise.resolve();
-let taManualPending = 0;
-let taManualLoadId = 0;
-
 function taAttendanceRefresh() {
   const form = $('taManualDtr');
   if (!form || form.hidden || form.closest('.page')?.hidden || !form.isConnected) return;
   const owner = taOwner();
   if (form.dataset.owner !== owner) {
     form.reset();
-    delete form.dataset.loadedDate;
     form.dataset.owner = owner;
     $('taManualStatus').textContent = '';
     $('taManualBook').textContent = '';
@@ -174,20 +169,6 @@ async function taDtrWorkbook(file, date, details) {
   const chosen = date ? byDate.get(taDtrSerial(date)) : null;
   if (Object.keys(details).length && !chosen) {
     throw Error('Choose a detail date within the workbook cutoff.');
-  }
-
-  const readTime = column => {
-    if (!chosen) return '';
-    const cell = cells.get(column + chosen.getAttribute('r'));
-    const raw = value(cell).trim();
-    if (!raw) return '';
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num < 0 || num >= 1) return '';
-    const minutes = Math.round(num * 1440) % 1440;
-    return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
-  };
-  if (!Object.keys(details).length) {
-    return {blob: file, dates: [...byDate.keys()], times: {start: readTime('D'), end: readTime('E')}};
   }
 
   const stylesPart = zip.file('xl/styles.xml');
@@ -266,40 +247,16 @@ async function taManualBookState() {
     dateField.value = new Date((day - 25569) * 86400000).toISOString().slice(0, 10);
   }
   const date = dateField.value;
-  const fields = ['start', 'end'].map(name => form.elements.namedItem(name));
-  const loadTimes = form.dataset.loadedDate !== date || form.dataset.owner !== owner;
-  const loadId = ++taManualLoadId;
-  const active = () => loadId === taManualLoadId && owner === taOwner() && date === dateField.value;
   $('taManualDownload').disabled = true;
-  if (loadTimes) {
-    fields.forEach(field => { field.disabled = true; field.value = ''; });
-    $('taManualSave').disabled = true;
-    $('taManualBook').textContent = 'Loading selected date…';
-  }
   try {
-    await taManualSaveQueue;
     const books = await taAttendanceStorage(owner, null, 'dtr-workbooks');
-    if (!active()) return;
+    if (owner !== taOwner() || date !== dateField.value) return;
     const book = books.find(item => item.dates.includes(taDtrSerial(date)));
-    if (loadTimes && book) {
-      const {times} = await taDtrWorkbook(book.blob, date, {});
-      if (!active()) return;
-      fields[0].value = times.start;
-      fields[1].value = times.end;
-    }
-    if (!active()) return;
-    form.dataset.loadedDate = date;
-    form.dataset.owner = owner;
     $('taManualSetup').hidden = Boolean(book);
-    $('taManualDownload').disabled = !book || taManualPending > 0;
-    $('taManualBook').textContent = book ? 'Excel DTR · ' + book.name : 'Select the Excel workbook covering this date.';
-  } catch (error) {
-    if (active()) $('taManualStatus').textContent = error.message || 'Could not read saved DTR workbooks.';
-  } finally {
-    if (active()) {
-      fields.forEach(field => { field.disabled = false; });
-      $('taManualSave').disabled = false;
-    }
+    $('taManualDownload').disabled = !book;
+    $('taManualBook').textContent = book ? 'Workbook on this device: ' + book.name : '';
+  } catch {
+    if (owner === taOwner()) $('taManualStatus').textContent = 'Could not read saved DTR workbooks.';
   }
 }
 
@@ -332,86 +289,44 @@ async function taSaveManualDtr(owner, date, details, template) {
   }, collection);
 }
 
-function taQueueManualDtr(form, changedField) {
-  const owner = taOwner();
-  const date = form.elements.namedItem('date').value;
-  if (!owner || !date || !form.elements.namedItem('date').validity.valid) return;
-  const details = {};
-  for (const [name, column] of [['start', 'D'], ['end', 'E']]) {
-    const input = form.elements.namedItem(name);
-    if ((!changedField || changedField === name) && input.value) {
-      details[column] = taDtrClockValue(input.value);
-    }
-  }
-  if (!Object.keys(details).length) return;
-  const template = $('taManualFile').files[0];
-  const active = () => owner === taOwner() && date === form.elements.namedItem('date').value;
-  // Do not overwrite existing times with an empty input or a different date.
-  if (!$('taManualSetup').hidden && !template) {
-    $('taManualStatus').textContent = 'Choose the Excel DTR for this cutoff to save these times.';
-    return;
-  }
-  taManualPending++;
-  $('taManualDownload').disabled = true;
-  $('taManualStatus').textContent = 'Updating Excel…';
-  const job = taManualSaveQueue.then(async () => {
-    if (owner !== taOwner()) throw Error('Your account changed.');
-    await taSaveManualDtr(owner, date, details, template);
-    if (active()) {
-      if ($('taManualFile').files[0] === template) $('taManualFile').value = '';
-      $('taManualStatus').textContent = 'Excel updated · ' + date;
-    }
-  }).catch(error => {
-    if (active()) $('taManualStatus').textContent = error.message || 'Could not save the entry. Use Save to retry.';
-  }).finally(() => { taManualPending--; });
-  taManualSaveQueue = job;
-  void job.then(() => {
-    if (active()) void taManualBookState();
-  });
-  return job;
-}
+$('taManualDtr')?.elements.namedItem('date')?.addEventListener('change', () => {
+  const form = $('taManualDtr');
+  form.elements.namedItem('start').value = '';
+  form.elements.namedItem('end').value = '';
+  $('taManualStatus').textContent = '';
+  taManualBookState();
+});
 
-const taManualForm = $('taManualDtr');
-if (taManualForm) {
-  const date = taManualForm.elements.namedItem('date');
-  const start = taManualForm.elements.namedItem('start');
-  const end = taManualForm.elements.namedItem('end');
-  const grid = date.closest('label').parentElement;
-  grid.style.gridTemplateColumns = 'repeat(2,minmax(0,1fr))';
-  date.closest('label').style.gridColumn = '1 / -1';
-  [start, end].forEach(input => {
-    input.style.width = '100%';
-    input.style.minWidth = '0';
-    input.closest('label').style.minWidth = '0';
-  });
-  const hint = document.createElement('p');
-  hint.className = 'muted';
-  hint.textContent = 'Choose any date in your cutoff, including a missed day. Edit both times here; valid changes save to Excel automatically.';
-  grid.after(hint);
-  date.addEventListener('change', () => {
-    delete taManualForm.dataset.loadedDate;
+$('taManualDtr')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const owner = taOwner();
+  const button = $('taManualSave');
+  if (!owner || button.disabled) return;
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const date = data.get('date');
+  button.disabled = true;
+  try {
+    const details = {};
+    if (data.get('start')) details.D = taDtrClockValue(data.get('start'));
+    if (data.get('end')) details.E = taDtrClockValue(data.get('end'));
+    if (!Object.keys(details).length) throw Error('Enter Time In, Time Out, or both.');
+    $('taManualStatus').textContent = 'Saving to Excel…';
+    await taSaveManualDtr(owner, date, details, $('taManualFile').files[0]);
+    if (owner !== taOwner()) return;
     $('taManualFile').value = '';
-    $('taManualStatus').textContent = '';
-    void taManualBookState();
-  });
-  [start, end].forEach(input => input.addEventListener('change', () => {
-    if (!input.value) {
-      $('taManualStatus').textContent = 'Enter a time to update Excel; clearing the field does not delete the saved entry.';
-      return;
-    }
-    // When setting up a new workbook, write both entered times together.
-    taQueueManualDtr(taManualForm, $('taManualSetup').hidden ? input.name : undefined);
-  }));
-  $('taManualFile').addEventListener('change', () => taQueueManualDtr(taManualForm));
-  taManualForm.addEventListener('submit', event => {
-    event.preventDefault();
-    taQueueManualDtr(taManualForm);
-  });
-}
+    $('taManualStatus').textContent = 'Saved to your Excel DTR for ' + date + '.';
+    await taManualBookState();
+  } catch (error) {
+    if (owner === taOwner()) $('taManualStatus').textContent = error.message || 'Could not save the entry.';
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $('taManualDownload')?.addEventListener('click', async () => {
   const owner = taOwner();
-  if (!owner || taManualPending) return;
+  if (!owner) return;
   const serial = taDtrSerial($('taManualDtr').elements.namedItem('date').value);
   try {
     const books = await taAttendanceStorage(owner, null, 'dtr-workbooks');
