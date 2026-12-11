@@ -49,16 +49,12 @@ host.innerHTML=`<style>
 #taAttendanceBeta .att-date{font-size:14px;color:#52677d;font-weight:600}
 #taAttendanceBeta label{display:grid;gap:5px;font-size:12px;font-weight:650}
 #taAttendanceBeta select{width:100%;min-width:0;min-height:44px;border-radius:10px}
-#taAttendanceBeta .att-buttons,#taAttendanceBeta .att-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#taAttendanceBeta .att-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #taAttendanceBeta .att-buttons button{min-height:48px;border:0;border-radius:10px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 #taAttendanceBeta .att-buttons button:disabled{background:#e9eef3!important;color:#758598!important;opacity:1}
 #taAttendanceBeta #attRest{grid-column:1/-1;background:#edf2f7;color:#31465a;border:1px solid #d5e0eb;min-height:44px}
 #taAttendanceBeta .att-state[data-state="rest"]{background:#e8e9f4;color:#4e5077}
 #taAttendanceBeta .att-buttons svg{width:18px;height:18px;flex:none}
-#taAttendanceBeta .att-stats>div{background:#f5f7fa;border:1px solid #e5ebf2;border-radius:10px;padding:10px;min-width:0}
-#taAttendanceBeta .att-stats>div:nth-child(-n+2){background:#f0f5fb}
-#taAttendanceBeta .att-stats small{font-size:12px;color:#52677d}
-#taAttendanceBeta .att-stats strong{display:block;font-size:17px;line-height:1.25;font-variant-numeric:tabular-nums;margin-top:3px}
 #taAttendanceBeta #attStatus{margin:0;font-size:12px;color:#52677d;overflow-wrap:anywhere}
 #taAttendanceBeta #attStatus:empty{display:none}
 #attFolderDialog .att-date-filter{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:#52677d}
@@ -75,7 +71,7 @@ host.innerHTML=`<style>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual or planned working times. Confirm actual times on the duty date. Advance entries remain editable.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
-<p id="attCloudStatus" role="status" style="margin:0;font-size:12px;color:#52677d">Checking shared attendance…</p><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
+<p id="attCloudStatus" role="status" hidden style="margin:0;font-size:12px;color:#b45309"></p><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
 const owner=()=>{try{return taOwner()||''}catch{return ''}};
@@ -91,7 +87,7 @@ function read(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localSto
 function write(o,r){if(!o||o!==owner())throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
 const attendancePath='.fileorg-attendance-v1.json', migrationKey=o=>key(o)+'.cloud-imported-v1';
 let syncTask=null,syncOwner='',syncAt=0;
-const syncLabel=msg=>$a('attCloudStatus').textContent=msg;
+const syncLabel=msg=>{const el=$a('attCloudStatus');el.textContent=msg;el.hidden=!msg.startsWith('Not synced')&&!msg.includes('conflicting old entries');};
 async function sharedAttendance(o,change){
  if(!o||o!==owner())throw Error('Sign in first.');
  const local=read(o),importing=!localStorage.getItem(migrationKey(o)),library=root;
@@ -183,7 +179,7 @@ function renderAttendance(){
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
- const open=active(rows),target=checkoutTarget(rows,now),r=target||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
+ const open=active(rows),target=checkoutTarget(rows,now),r=target||rows[today],rest=isRest(r);
  nextStateRefresh=!r?.planned&&futureOut(r,now)?Date.parse(r.end):0;
  if(r?.start&&r.date!==today){$a('attDate').dateTime=r.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(r.date+'T00:00:00Z'))+' · shift start';}
  const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.planned?'planned':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.planned?'Planned attendance':r?.end?(futureOut(r,now)?'Future Time Out entered':'Completed'):'Ready to time in';
@@ -191,8 +187,6 @@ function renderAttendance(){
  showHoliday(holiday,r?.date||today,r?r.holiday:holiday.value);holiday.disabled=!o||pending;eh.disabled=!o||pending;
  $a('attIn').disabled=!o||pending||!site.value||!!open||!!(rows[today]&&!rows[today].planned)||futureOut(target,now);$a('attOut').disabled=!o||pending||!target;$a('attOut').title=target?.end?'Update the saved Time Out to the current time':'Record Time Out';
  $a('attRest').disabled=!o||pending||!!open||futureOut(target,now)||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
- const stats=$a('attStats');stats.replaceChildren();
- for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?militaryClock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?wholeHours(v.minutes)+'h':'—'],['Overtime',v?wholeHours(v.ot)+'h':'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
 const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ep=$a('attEditPeriod'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite'),eh=$a('attEditHoliday');
 let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
