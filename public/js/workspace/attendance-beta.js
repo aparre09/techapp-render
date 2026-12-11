@@ -64,7 +64,7 @@ host.innerHTML=`<style>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
 <label>Duty site<select id="attEditSite"></select></label>
-<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out<input id="attEditEnd" type="time" style="width:100%;min-width:0"></label></div>
+<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30" autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual working times. Excel updates automatically after both times are valid.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
@@ -75,6 +75,7 @@ form.before(host);form.hidden=true;
 const owner=()=>{try{return taOwner()||''}catch{return ''}};
 const key=o=>'techapp.attendance.beta.v1.'+o, dateOf=t=>new Date(t+8*3600000).toISOString().slice(0,10);
 const clock=t=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(t));
+const militaryClock=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));
 const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
 const status=s=>$a('attStatus').textContent=s;
 function read(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localStorage.getItem(key(o))||'{}');if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Attendance storage invalid.');return r}
@@ -162,7 +163,7 @@ function renderAttendance(){
  $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||pending||!open;
  $a('attRest').disabled=!o||pending||!!open||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
  const stats=$a('attStats');stats.replaceChildren();
- for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
+ for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?militaryClock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
 const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite');
 let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
@@ -180,6 +181,7 @@ function queueEdit(){
  const o=editOwner,d=ed.value,a=es.value,b=ee.value,next=Number(en.value),siteId=ei.value,site=ei.selectedOptions[0]?.textContent||'',v=++editVersion;
  const current=()=>o===owner()&&o===editOwner&&v===editVersion;
  if(!o||o!==owner()||!a||!b){if(current())editStatus('Enter both times to update Excel.');return;}
+ if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(b)){if(current())editStatus('Enter Time Out in 24-hour format (HH:MM), for example 18:30.');return;}
  editStatus('Updating Excel…');
  editQueue=editQueue.catch(()=>{}).then(async()=>{
   if(o!==owner())return;
