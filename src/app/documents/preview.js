@@ -192,6 +192,7 @@ async function showExcelPreview(f,host,serial,exportSheet=null,editing=null){
    const id=Number(xf?.getAttribute('numFmtId')||0),fmt=numFormats.get(id)||'';
    const isDate=[14,15,16,17,22].includes(id)||(/y/i.test(fmt.replace(/"[^"]*"/g,''))&&/d/i.test(fmt.replace(/"[^"]*"/g,'')));
    const value=Number(raw);if(raw!==''&&isDate&&Number.isFinite(value)&&value>=0&&value<2958466){const epoch=Date.UTC(1899,11,31)+(date1904?1461:0)*86400000;const d=new Date(epoch+(Math.floor(value)-(date1904?0:value>=60?1:0))*86400000);return d.toISOString().slice(0,10);}
+   if(raw!==''&&Number.isFinite(value)&&/^\[h\]:mm$/i.test(fmt)){const minutes=Math.round(Math.abs(value)*1440);return (value<0?'-':'')+Math.floor(minutes/60)+':'+String(minutes%60).padStart(2,'0');}
    if(raw!==''&&Number.isFinite(value)&&([18,19,20,21,45,46,47].includes(id)||/^h{1,2}:m{1,2}(?::s{1,2})?$/i.test(fmt))){const minutes=Math.round(value*1440),hh=Math.floor(minutes/60)%24,mm=((minutes%60)+60)%60;return [18,19].includes(id)?(hh%12||12)+':'+String(mm).padStart(2,'0')+' '+(hh>=12?'PM':'AM'):String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
    if(raw!==''&&[9,10].includes(id)&&Number.isFinite(value))return (value*100).toFixed(id===10?2:0)+'%';
   }
