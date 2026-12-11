@@ -108,6 +108,7 @@ const server=http.createServer((req,res)=>{
             document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!menu.hidden)throw Error('Attendance menu did not close on Escape');
             more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden)throw Error('Edit / Add action failed');
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
+            if($('attEditPeriod').value!=='AM')throw Error('New Time In did not default to AM');
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
             $('attEditEnd').value='18:01';$('attEditEnd').dispatchEvent(new Event('change'));
@@ -138,6 +139,7 @@ const server=http.createServer((req,res)=>{
             const v=ref=>Number(doc.querySelector('c[r="'+ref+'"] v').textContent);
             const styles=new DOMParser().parseFromString(await zip.file('xl/styles.xml').async('string'),'application/xml'),outStyle=Number(doc.querySelector('c[r="E13"]').getAttribute('s')),fmtId=styles.querySelector('cellXfs').children[outStyle].getAttribute('numFmtId');
             if(styles.querySelector('numFmt[numFmtId="'+fmtId+'"]').getAttribute('formatCode')!=='hh:mm')throw Error('Excel Time Out must retain 24-hour format');
+            if(styles.querySelector('cellXfs').children[Number(doc.querySelector('c[r="D13"]').getAttribute('s'))].getAttribute('numFmtId')!=='18'||$('attEditPeriod').value!=='AM')throw Error('Time In AM/PM format not retained');
             const durationStyle=ref=>styles.querySelector('cellXfs').children[Number(doc.querySelector('c[r="'+ref+'"]').getAttribute('s'))].getAttribute('numFmtId');
             for(const ref of ['H13','I13'])if(styles.querySelector('numFmt[numFmtId="'+durationStyle(ref)+'"]')?.getAttribute('formatCode')!=='[h]:mm')throw Error('Duration style missing for '+ref);
             for(const ref of ['C13','G13','C14','G14'])if(durationStyle(ref)!=='0')throw Error('Whole hour number format missing for '+ref);
@@ -230,7 +232,7 @@ const server=http.createServer((req,res)=>{
             if(!plan?.planned||plan.holiday!=='regular'||$('attState').textContent!=='Completed'||$('attOut').disabled)throw Error('Future attendance blocked current attendance');
             const planBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),planBook=planBooks.find(b=>b.from<=planDay&&b.to>=planDay);
             const planZip=await JSZip.loadAsync(await planBook.blob.arrayBuffer()),planDoc=new DOMParser().parseFromString(await planZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml'),planRow=8+Math.round((Date.parse(planDay)-Date.parse(planBook.from))/86400000);
-            if(planDoc.querySelector('c[r="J'+planRow+'"]').textContent!=='MCIA - REGULAR HOLIDAY - PLANNED')throw Error('Planned DTR remarks missing');
+            if(planDoc.querySelector('c[r="J'+planRow+'"]').textContent!=='MCIA - REGULAR HOLIDAY')throw Error('Planned DTR remarks missing');
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
