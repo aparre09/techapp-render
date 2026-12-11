@@ -314,7 +314,7 @@ async function punch(isIn){
    for(const [date,r] of Object.entries(rows)){if(date!==current.date&&!isRest(r)&&r.start&&Date.parse(current.start)<(r.end?Date.parse(r.end):Infinity)&&now.getTime()>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
    rows[current.date]={...current,end:now.toISOString(),manualTimeOut:false};return current.date;
   });
-  refresh();status('Attendance synced. Updating cutoff Excel…');
+  refresh();if(editOwner===o&&ed.value===d&&!edit.hidden)loadEdit();status('Attendance synced. Updating cutoff Excel…');
   try{const book=await saveCutoff(o,cutoff(d),rows);if(owner()===o)status((isIn?'Time In':'Time Out')+' synced. DTR saved in Attendance Report.'+(book.warning?' '+book.warning:''))}
   catch(e){if(owner()===o)status('Attendance synced; Excel can be regenerated in Attendance Report. '+e.message)}
  }catch(e){if(o===owner())status(e.message)}finally{pending=false;refresh();paintFolder();void syncAttendance(true)}
