@@ -7,7 +7,8 @@ function calc(start,end){
  const midnight=Math.floor((a+8*3600000)/day)*day-8*3600000;
  const overlap=(x,y)=>Math.max(0,Math.min(b,y)-Math.max(a,x))/minute;
  const lunch=overlap(midnight+12*3600000,midnight+13*3600000);
- const ot=overlap(midnight+18*3600000,midnight+2*day);
+ // Overtime is actual work after scheduled 18:00, never early Time In.
+ const ot=Math.max(0,b-Math.max(a,midnight+18*3600000))/minute;
  const night=overlap(midnight-2*3600000,midnight+6*3600000)+overlap(midnight+22*3600000,midnight+30*3600000);
  const otNight=overlap(midnight+22*3600000,midnight+30*3600000);
  return {minutes:Math.floor((b-a)/minute-lunch),ot:Math.floor(ot),otNight:Math.floor(otNight),night:Math.floor(night-otNight)};
@@ -37,6 +38,13 @@ host.innerHTML=`<style>
 #taAttendanceBeta .att-state{border-radius:20px;padding:5px 9px;background:#e0e7ef;color:#43586b;font-size:11px;white-space:nowrap}
 #taAttendanceBeta .att-state[data-state="open"]{background:#d9f3e5;color:#16633c}
 #taAttendanceBeta .att-state[data-state="done"]{background:#dbe8f8;color:#294f76}
+#taAttendanceBeta .att-menu-wrap{position:relative;display:flex;align-items:center;gap:6px}
+#taAttendanceBeta #attMore{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;display:grid;place-items:center;border:1px solid #d5e0eb;border-radius:9px;background:#fff;color:#31465a}
+#taAttendanceBeta #attMore svg{width:20px;height:20px}
+#taAttendanceBeta #attMoreMenu{position:absolute;right:0;top:calc(100% + 5px);z-index:20;min-width:190px;max-width:calc(100vw - 64px);display:grid;gap:3px;padding:5px;background:#fff;border:1px solid #d5e0eb;border-radius:10px;box-shadow:0 8px 24px #24384d26;text-align:left}
+#taAttendanceBeta #attMoreMenu[hidden]{display:none!important}
+#taAttendanceBeta #attMoreMenu button{display:block;min-height:42px;padding:9px 10px;text-align:left;border:0;border-radius:6px;background:#fff;color:#24384d;font-weight:600;white-space:normal}
+#taAttendanceBeta #attMoreMenu button:hover,#taAttendanceBeta #attMoreMenu button:focus-visible{background:#edf3f9}
 #taAttendanceBeta .att-clock{font-size:38px;font-weight:750;line-height:1.15;font-variant-numeric:tabular-nums}
 #taAttendanceBeta .att-date{font-size:14px;color:#52677d;font-weight:600}
 #taAttendanceBeta label{display:grid;gap:5px;font-size:12px;font-weight:650}
@@ -57,10 +65,9 @@ host.innerHTML=`<style>
 #attFolderDialog .att-date-filter input{min-width:0;max-width:100%;min-height:36px}
 @media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
-<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><span class="att-state" id="attState">Ready</span></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
+<div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button><div id="attMoreMenu" hidden><button type="button" id="attEditToggle">Edit / Add</button><button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance Record</button></div></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
 <label>Duty site<select id="attSite"></select></label>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
-<button type="button" id="attEditToggle">Edit / add missed attendance</button>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
 <label>Duty site<select id="attEditSite"></select></label>
@@ -68,7 +75,6 @@ host.innerHTML=`<style>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual working times. Excel updates automatically after both times are valid.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
-<button type="button" id="attOpenRecords" aria-haspopup="dialog">Attendance records · Excel</button>
 <p id="attCloudStatus" role="status" style="margin:0;font-size:12px;color:#52677d">Checking shared attendance…</p><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
@@ -152,7 +158,7 @@ function currentRows(o){return read(o)}
 function renderAttendance(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite');
  $a('attClock').textContent=clock(now);lastRenderedDate=today;$a('attDate').dateTime=today;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(now));
- if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('');closeEdit()}
+ if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('');closeAttendanceMenu();closeEdit()}
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
@@ -168,6 +174,10 @@ function renderAttendance(){
 const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite');
 let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
 const editStatus=msg=>$a('attEditStatus').textContent=msg;
+function closeAttendanceMenu(focus=false){const menu=$a("attMoreMenu"),trigger=$a("attMore");menu.hidden=true;trigger.setAttribute("aria-expanded","false");if(focus&&!trigger.disabled)trigger.focus();}
+$a("attMore").onclick=()=>{const menu=$a("attMoreMenu");if(!menu.hidden)return closeAttendanceMenu();if(!owner())return;menu.hidden=false;$a("attMore").setAttribute("aria-expanded","true");};
+document.addEventListener("click",e=>{if(!$a("attMoreMenu").hidden&&!e.target.closest("#attMore,#attMoreMenu"))closeAttendanceMenu();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$a("attMoreMenu").hidden){e.preventDefault();closeAttendanceMenu(true);}});
 function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();editStatus('')}
 function loadEdit(){
  const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
@@ -204,7 +214,7 @@ function queueEdit(){
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
 }
-$a('attEditToggle').onclick=()=>{if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=ed.max;loadEdit()};
+$a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=ed.max;loadEdit()};
 ed.onchange=loadEdit;for(const field of [es,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut','attRest'])$a(id).disabled=true}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -220,8 +230,8 @@ function stylesXml(){
  const f=fonts.map(([name,size,flag,color])=>'<font>'+(flag?'<'+flag+'/>':'')+'<sz val="'+size+'"/><color rgb="FF'+color+'"/><name val="'+name+'"/><family val="2"/></font>').join('');
  const fl=fills.map((c,i)=>i<2?'<fill><patternFill patternType="'+c+'"/></fill>':'<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/><bgColor indexed="64"/></patternFill></fill>').join('');
  const b=borders.map(s=>'<border>'+[['left','L'],['right','R'],['top','T'],['bottom','B']].map(([tag,l])=>s.includes(l)?'<'+tag+' style="thin"><color rgb="FF000000"/></'+tag+'>':'<'+tag+'/>').join('')+'<diagonal/></border>').join('');
- const x=xfs.map(([num,font,fill,border],i)=>'<xf numFmtId="'+num+'" fontId="'+font+'" fillId="'+fill+'" borderId="'+border+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" horizontal="'+(center.has(i)?'center':'left')+'"'+(i===68?' wrapText="1"':'')+'/></xf>').join('');
- return '<styleSheet xmlns="'+ns+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="hh:mm"/></numFmts><fonts count="'+fonts.length+'">'+f+'</fonts><fills count="'+fills.length+'">'+fl+'</fills><borders count="'+borders.length+'">'+b+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+xfs.length+'">'+x+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+ const x=xfs.concat(xfs.map(x=>[165,...x.slice(1)])).map(([num,font,fill,border],i)=>'<xf numFmtId="'+num+'" fontId="'+font+'" fillId="'+fill+'" borderId="'+border+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" horizontal="'+(center.has(i)?'center':'left')+'"'+(i===68?' wrapText="1"':'')+'/></xf>').join('');
+ return '<styleSheet xmlns="'+ns+'"><numFmts count="2"><numFmt numFmtId="164" formatCode="hh:mm"/><numFmt numFmtId="165" formatCode="[h]:mm"/></numFmts><fonts count="'+fonts.length+'">'+f+'</fonts><fills count="'+fills.length+'">'+fl+'</fills><borders count="'+borders.length+'">'+b+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+(2*xfs.length)+'">'+x+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 }
 const topStyles=[[60,61,61,61,61,61,61,61,61,62],[63,56,56,56,56,56,56,56,56,64],[2,65,56,3,4,4,5,5,5,6],[2,65,56,3,4,4,5,5,5,6],[7,5,5,5,5,5,5,5,5,6],[66,68,68,66,66,68,68,68,8,66],[67,67,67,67,67,67,67,67,9,67]];
 const normal=[44,36,37,38,39,40,41,36,36,42];
@@ -234,11 +244,11 @@ function sheetXml(c,rows,name,pos,signature=false,testing=false){
  const totals={C:0,F:0,G:0,H:0,I:0};
  const headers=[[testing?'Daily Time Record — TEST / NOT FOR SUBMISSION':'Daily Time Record'],['Cut off Period: '+fmt(c.from)+'- '+fmt(c.to)+', '+c.to.slice(0,4)],['Employee Name:',name.toUpperCase()],['Position:',pos.toUpperCase()],[],['DATE','REGULAR TIME SCHEDULE','NO. OF HOURS / MINUTES','TIME IN','TIME OUT','NO. OF DAYS','OVERTIME HRS ','O.T NIGHT DIFF.','','REMARKS'],['','','','','','','','','NIGHT DIFF']];
  const data=headers.map((r,i)=>[r,topStyles[i],[19.05,19.2,12.9,12.9,5.95,12.9,12.9][i]]);
- for(const d of c.dates){const r=rows[d],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;if(v){totals.C+=v.minutes/60;totals.F+=1;totals.G+=v.ot/60;totals.H+=v.otNight/60;totals.I+=v.night/60;}data.push([[serial(d),rest?null:'9:00 AM - 6:00 PM',rest?'Restday':v?v.minutes/60:null,!rest&&r?.start?time(r.start):null,!rest&&r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,rest?null:r?.site||null],normal,12.9])}
+ for(const d of c.dates){const r=rows[d],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;if(v){totals.C+=v.minutes/1440;totals.F+=1;totals.G+=v.ot/1440;totals.H+=v.otNight/1440;totals.I+=v.night/1440;}data.push([[serial(d),rest?null:'9:00 AM - 6:00 PM',rest?'Restday':v?v.minutes/1440:null,!rest&&r?.start?time(r.start):null,!rest&&r?.end?time(r.end):null,v?1:null,v?v.ot/1440:null,v?v.otNight/1440:null,v?v.night/1440:null,rest?null:r?.site||null],normal,12.9])}
  const sum=col=>f('SUM('+col+'8:'+col+(t-1)+')',totals[col]);
  const foot=[['TOTAL',null,sum('C'),null,null,sum('F'),sum('G'),sum('H'),sum('I')],[null,null,'HRS/Mins:Sec'],['*Summary'],['No. of Days:',null,f('F'+t,totals.F)],['Overtime Offset Previous:',null,0],['Overtime Offset Current:',null,f('G'+t,totals.G)],['Overtime Offset Used',null,0],['Overtime Offset Total:',null,f('C'+(t+4)+'+C'+(t+5)+'-C'+(t+6),totals.G)],['O.T NIGHT DIFF',null,f('H'+t,totals.H)],['OVERTIME HRS',null,f('G'+t,totals.G)],['R. HOLIDAY',null,0],['S. HOLIDAY',null,0],[],["Employee's Signature:"],['Date: '+c.to.slice(5,7)+'/'+c.to.slice(8,10)+'/'+c.to.slice(0,4)],[],['Verified by: __________________'],['Date: __________________']];
  foot.forEach((r,i)=>data.push([r,summaryStyles[i],i===13?34:12.9]));
- const xml=data.map(([values,styles,height],i)=>'<row r="'+(i+1)+'" ht="'+height+'" customHeight="1">'+styles.map((style,j)=>{const r=String.fromCharCode(65+j)+(i+1),v=values[j],p='<c r="'+r+'" s="'+style+'"';if(v==null||v==='')return p+'/>';if(typeof v==='number')return p+'><v>'+v+'</v></c>';if(typeof v==='object')return p+'><f>'+esc(v.f)+'</f><v>'+Number(v.value.toFixed(10))+'</v></c>';return p+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}).join('')+'</row>').join('');
+ const xml=data.map(([values,styles,height],i)=>'<row r="'+(i+1)+'" ht="'+height+'" customHeight="1">'+styles.map((style,j)=>{const r=String.fromCharCode(65+j)+(i+1),v=values[j],durationCell=(i+1>=8&&i+1<=t&&[2,6,7,8].includes(j))||(j===2&&i+1>=t+4&&i+1<=t+11),p='<c r="'+r+'" s="'+(durationCell?style+xfs.length:style)+'"';if(v==null||v==='')return p+'/>';if(typeof v==='number')return p+'><v>'+v+'</v></c>';if(typeof v==='object')return p+'><f>'+esc(v.f)+'</f><v>'+Number(v.value.toFixed(10))+'</v></c>';return p+' t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}).join('')+'</row>').join('');
  const merges=['A1:J1','A2:J2','B3:C3','B4:C4','A6:A7','B6:B7','C6:C7','D6:D7','E6:E7','F6:F7','G6:G7','H6:H7','J6:J7','C'+(t+1)+':D'+(t+1),'A'+(t+2)+':B'+(t+2),'A'+(t+3)+':B'+(t+3),'A'+(t+13)+':B'+(t+13),'C'+(t+13)+':E'+(t+13),'A'+(t+14)+':C'+(t+14)];
  return '<worksheet xmlns="'+ns+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:J'+end+'"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="12.75" defaultRowHeight="15.8"/><cols>'+[13.25,15.125,10.25,7.75,8.25,6.25,9.25,8.875,9.375,46.25].map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+xml+'</sheetData><mergeCells count="'+merges.length+'">'+merges.map(m=>'<mergeCell ref="'+m+'"/>').join('')+'</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.590551181102362" right="0.590551181102362" top="0.393700787401575" bottom="0.393700787401575" header="0" footer="0"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/>'+(signature?'<drawing xmlns:r="'+off+'" r:id="rId1"/>':'')+'</worksheet>';
 }
@@ -372,13 +382,13 @@ async function fileAction(o,e,preview,btn){if(folderBusy||pending||owner()!==o||
 function renderFolder(){const o=folderOwner;if(!o||o!==owner())return;if(actionAnchor&&dialog.contains(actionAnchor))closeActionMenu();try{const entries=folderEntries(o),tree=$a('attTree'),body=$a('attFolderList');tree.replaceChildren();body.replaceChildren();const label=document.createElement('div');label.className='att-tree-label';label.textContent='FOLDERS';tree.append(label,folderButton('Attendance Report','all'),folderButton('Daily Time Record','real',true));if(entries.some(x=>x.testing)||folderScope==='test')tree.append(folderButton('Test records','test',true));$a('attFolderTitle').textContent='Attendance Report · '+(folderScope==='test'?'Test records':'Daily Time Record');const q=$a('attFolderSearch').value.trim().toLowerCase(),sort=$a('attFolderSort').value;const selectedDate=$a('attFolderDate').value;const list=entries.filter(e=>(folderScope==='all'||(folderScope==='test')===e.testing)&&(!selectedDate||(e.c.from<=selectedDate&&selectedDate<=e.c.to))&&(!q||[e.name,e.c.from,e.c.to,e.testing?'test records':'daily time record'].join(' ').toLowerCase().includes(q))).sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):sort==='oldest'?a.c.from.localeCompare(b.c.from):b.c.from.localeCompare(a.c.from)||Number(a.testing)-Number(b.testing));for(const e of list){const tr=document.createElement('tr'),nameTd=document.createElement('td'),wrap=document.createElement('div'),name=document.createElement('button');wrap.className='att-name';name.type='button';name.textContent=e.name;name.onclick=()=>void fileAction(o,e,true,name);wrap.append(documentGlyph('Excel'),name);nameTd.append(wrap);if(e.testing){const tag=document.createElement('small');tag.className='att-test-tag';tag.textContent='TEST · not an official DTR';nameTd.append(tag)}const td=(v,cls='')=>{const t=document.createElement('td');t.className=cls;t.textContent=v;return t};const actions=document.createElement('td'),actionWrap=document.createElement('div'),more=moreButton('Actions for '+e.name,()=>openActions(o,e,more));actionWrap.className='file-actions';actionWrap.append(more);actions.append(actionWrap);tr.append(nameTd,td('Excel','att-format'),td(e.c.from.replaceAll('-','/')+' – '+e.c.to.replaceAll('-','/'),'att-date-cell'),td(e.updated?relativeUpdated(e.updated):'Unknown','att-updated'),actions);body.append(tr)}$a('attEmpty').hidden=!!list.length;$a('attEmpty').textContent=q||selectedDate?'No matching files.':'No DTR files yet. Time In to create a cutoff.'}catch(e){setFolderStatus(o,e.message)}}
 function openFolder(){const o=owner();if(!o)return;folderOwner=o;folderScope='real';$a('attFolderSearch').value='';$a('attFolderDate').value='';$a('attFolderStatus').textContent='Excel is generated from shared attendance records.';if(!dialog.open)dialog.showModal();renderFolder();void syncAttendance(true)}
 // Attendance reports are accessible from Attendance only, not the Report Types grid.
-$a('attOpenRecords').onclick=openFolder;
+$a('attOpenRecords').onclick=()=>{closeAttendanceMenu();openFolder();};
 function paintFolder(){
  try{
   const o=owner(),button=$a('attOpenRecords');
-  button.disabled=!o;
+  button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
   const n=o?visiblePeriods(o,read(o)).length:0;
-  button.textContent='Attendance records · Excel'+(o?' ('+n+')':'');
+  button.textContent='Attendance Record'+(o?' ('+n+')':'');
  }catch(e){console.warn('Attendance records:',e)}
 }
 window.taAttendanceRefresh=()=>{refresh();paintFolder();if(!host.closest('[hidden]')||dialog.open)void syncAttendance()};
