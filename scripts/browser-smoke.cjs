@@ -97,6 +97,7 @@ const server=http.createServer((req,res)=>{
             window.techCloudTransaction=(mode,work)=>{const job=cloudQueue.then(()=>work({get:()=>request(()=>sharedEntry),put:entry=>request(()=>{sharedEntry=entry;return entry.path})}));cloudQueue=job.catch(()=>{});return job};
             page.hidden=false;window.taAttendanceRefresh();
             await wait(()=>$('attCloudStatus').textContent.startsWith('Synced'));
+            if($('attStats')||!$('attCloudStatus').hidden)throw Error('Removed Attendance summary or normal sync message is still visible');
             const more=$('attMore'),menu=$('attMoreMenu');
             if(!menu.hidden||more.getAttribute('aria-expanded')!=='false')throw Error('Attendance options not collapsed by default');
             const fixedGeometry=()=>['.att-hero','#attClock','#attDate','#attSite','#attIn'].map(sel=>{const r=document.querySelector('#taAttendanceBeta '+sel).getBoundingClientRect();return [r.x,r.y,r.width,r.height]});
@@ -182,7 +183,8 @@ const server=http.createServer((req,res)=>{
             await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
             const cloudAfter=JSON.parse(await sharedEntry.blob.text());
             if(!cloudAfter.rows[day]?.end||Object.keys(cloudAfter.rows).length!==3)throw Error('Shared punch did not retain history and close the remote shift');
-            const out=[...$('attStats').children].find(el=>el.querySelector('small')?.textContent==='Time Out')?.querySelector('strong')?.textContent;
+            $('attEditDate').value=day;$('attEditDate').dispatchEvent(new Event('change'));
+            const out=$('attEditEnd').value;
             const expectedOut=new Date(Date.parse(cloudAfter.rows[day].end)+28800000).toISOString().slice(11,16);
             if(out!==expectedOut||!/^\d{2}:\d{2}$/.test(out))throw Error('Time Out must render in Philippine 24-hour time');
             // Manually enter a future Time Out; preserve the original shift and verify shared storage plus Excel.
