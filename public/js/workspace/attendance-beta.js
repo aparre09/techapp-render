@@ -7,10 +7,12 @@ function calc(start,end){
  const midnight=Math.floor((a+8*3600000)/day)*day-8*3600000;
  const overlap=(x,y)=>Math.max(0,Math.min(b,y)-Math.max(a,x))/minute;
  const lunch=overlap(midnight+12*3600000,midnight+13*3600000);
- // Overtime is actual work after scheduled 18:00, never early Time In.
- const ot=Math.max(0,b-Math.max(a,midnight+18*3600000))/minute;
+ // Overtime requires eight net working hours and cannot start before 18:00.
+ // Late arrivals complete their regular hours first; early arrivals never advance OT.
+ const otStart=Math.max(midnight+18*3600000,a+(480+lunch)*minute);
+ const ot=Math.max(0,b-otStart)/minute;
  const night=overlap(midnight-2*3600000,midnight+6*3600000)+overlap(midnight+22*3600000,midnight+30*3600000);
- const otNight=overlap(midnight+22*3600000,midnight+30*3600000);
+ const otNight=overlap(Math.max(otStart,midnight+22*3600000),midnight+30*3600000);
  return {minutes:Math.floor((b-a)/minute-lunch),ot:Math.floor(ot),otNight:Math.floor(otNight),night:Math.floor(night-otNight)};
 }
 function cutoff(date){
