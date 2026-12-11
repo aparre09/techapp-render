@@ -71,7 +71,7 @@ host.innerHTML=`<style>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
 <div class="att-buttons"><label>Duty site<select id="attEditSite"></select></label><label>Holiday<select id="attEditHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
-<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
+<div class="att-buttons"><label>Time In<span style="display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:4px;align-items:center"><input id="attEditStart" type="text" inputmode="text" placeholder="09:00" maxlength="5" pattern="(?:0?[1-9]|1[0-2]):[0-5][0-9]" autocomplete="off" style="width:100%;min-width:0;min-height:44px;box-sizing:border-box"><select id="attEditPeriod" aria-label="Time In AM or PM" style="min-width:0;padding-inline:4px"><option value="AM">AM</option><option value="PM">PM</option></select></span></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual or planned working times. Advance entries are labeled PLANNED in Excel; confirm actual times on the duty date.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
@@ -80,6 +80,7 @@ host.innerHTML=`<style>
 form.before(host);form.hidden=true;
 const owner=()=>{try{return taOwner()||''}catch{return ''}};
 const key=o=>'techapp.attendance.beta.v1.'+o, dateOf=t=>new Date(t+8*3600000).toISOString().slice(0,10);
+function timeIn24(value,period){if(!/^(?:0?[1-9]|1[0-2]):[0-5][0-9]$/.test(value)||!['AM','PM'].includes(period))return '';const [h,m]=value.split(':').map(Number);return String(h%12+(period==='PM'?12:0)).padStart(2,'0')+':'+String(m).padStart(2,'0');}
 const clock=t=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(t));
 const militaryClock=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));
 const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
@@ -193,26 +194,27 @@ function renderAttendance(){
  const stats=$a('attStats');stats.replaceChildren();
  for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?militaryClock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?wholeHours(v.minutes)+'h':'—'],['Overtime',v?wholeHours(v.ot)+'h':'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
-const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite'),eh=$a('attEditHoliday');
+const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ep=$a('attEditPeriod'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite'),eh=$a('attEditHoliday');
 let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
 const editStatus=msg=>$a('attEditStatus').textContent=msg;
 function closeAttendanceMenu(focus=false){const menu=$a("attMoreMenu"),trigger=$a("attMore");menu.hidden=true;trigger.setAttribute("aria-expanded","false");if(focus&&!trigger.disabled)trigger.focus();}
 $a("attMore").onclick=()=>{const menu=$a("attMoreMenu");if(!menu.hidden)return closeAttendanceMenu();if(!owner())return;menu.hidden=false;$a("attMore").setAttribute("aria-expanded","true");};
 document.addEventListener("click",e=>{if(!$a("attMoreMenu").hidden&&!e.target.closest("#attMore,#attMoreMenu"))closeAttendanceMenu();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$a("attMoreMenu").hidden){e.preventDefault();closeAttendanceMenu(true);}});
-function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();eh.value='auto';editStatus('')}
+function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ep.value='AM';ei.replaceChildren();eh.value='auto';editStatus('')}
 function loadEdit(){
  const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
  const r=read(o)[ed.value];editBaseline=JSON.stringify(r||null);const hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
  ei.replaceChildren(new Option('Select duty site',''),...sites.map(s=>new Option(taSiteDisplayName(s),s)));
- ei.value=r?.siteId||$a('attSite').value||'';showHoliday(eh,ed.value,r?.holiday);es.value=r?.start?hm(r.start):'';ee.value=r?.end?hm(r.end):'';
+ ei.value=r?.siteId||$a('attSite').value||'';showHoliday(eh,ed.value,r?.holiday);const startHm=r?.start?hm(r.start):'',startHour=Number(startHm.slice(0,2));es.value=startHm?String(startHour%12||12).padStart(2,'0')+startHm.slice(2):'';ep.value=startHm&&startHour>=12?'PM':'AM';ee.value=r?.end?hm(r.end):'';
  en.value=r?.end&&dateOf(Date.parse(r.end))!==ed.value?'1':'0';
  editStatus(isRest(r)?'Undo Restday before editing.':r?.planned?'Planned attendance loaded. Confirm actual times on the duty date.':r?'Saved times loaded.':'No attendance recorded.');
 }
 function queueEdit(){
- const o=editOwner,d=ed.value,a=es.value,b=ee.value,next=Number(en.value),siteId=ei.value,site=ei.selectedOptions[0]?.textContent||'',holiday=holidayValue(eh.value),v=++editVersion;
+ const o=editOwner,d=ed.value,a=timeIn24(es.value,ep.value),b=ee.value,next=Number(en.value),siteId=ei.value,site=ei.selectedOptions[0]?.textContent||'',holiday=holidayValue(eh.value),v=++editVersion;
  const current=()=>o===owner()&&o===editOwner&&v===editVersion;
- if(!o||o!==owner()||!a||!b){if(current())editStatus('Enter both times to update Excel.');return;}
+ if(!o||o!==owner()||!es.value||!b){if(current())editStatus('Enter both times to update Excel.');return;}
+ if(!a){if(current())editStatus('Enter Time In as HH:MM with AM or PM.');return;}
  if(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(b)){if(current())editStatus('Enter Time Out in 24-hour format (HH:MM), for example 18:30.');return;}
  editStatus('Updating Excel…');
  editQueue=editQueue.catch(()=>{}).then(async()=>{
@@ -237,7 +239,7 @@ function queueEdit(){
  });return editQueue;
 }
 $a('attEditToggle').onclick=()=>{closeAttendanceMenu();if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.removeAttribute('max');ed.value=checkoutTarget(read(editOwner),Date.now())?.date||dateOf(Date.now());loadEdit()};
-ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.value;if(!o||o!==owner())return;const current=read(o)[d];if(!current){if(es.value&&ee.value)queueEdit();return;}void saveHoliday(o,d,value,editBaseline,true);};for(const field of [es,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
+ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.value;if(!o||o!==owner())return;const current=read(o)[d];if(!current){if(es.value&&ee.value)queueEdit();return;}void saveHoliday(o,d,value,editBaseline,true);};for(const field of [es,ep,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 async function saveHoliday(o,d,value,expected,fromEditor=false){
  if(!o||o!==owner()||pending)return;
  const show=msg=>{if(o!==owner())return;if(fromEditor&&editOwner===o&&ed.value===d&&!edit.hidden)editStatus(msg);else status(msg);};
@@ -267,6 +269,8 @@ function stylesXml(){
  return '<styleSheet xmlns="'+ns+'"><numFmts count="2"><numFmt numFmtId="164" formatCode="hh:mm"/><numFmt numFmtId="165" formatCode="[h]:mm"/></numFmts><fonts count="'+fonts.length+'">'+f+'</fonts><fills count="'+fills.length+'">'+fl+'</fills><borders count="'+borders.length+'">'+b+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+(2*xfs.length)+'">'+x+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 }
 const topStyles=[[60,61,61,61,61,61,61,61,61,62],[63,56,56,56,56,56,56,56,56,64],[2,65,56,3,4,4,5,5,5,6],[2,65,56,3,4,4,5,5,5,6],[7,5,5,5,5,5,5,5,5,6],[66,68,68,66,66,68,68,68,8,66],[67,67,67,67,67,67,67,67,9,67]];
+// Style 38 belongs to Time In; Time Out retains military hh:mm.
+xfs[38][0]=18;
 const normal=[44,36,37,38,39,40,41,36,36,42];
 const summaryStyles=[[11,12,13,12,12,13,14,14,14,15],[5,5,55,56,5,5,5,5,5,5],[57,56,5,5,5,5,5,5,5,5],[58,59,16,5,4,4,4,4,4,5],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,18,5,5,5,5,5,5,19],[17,17,20,5,5,5,5,5,5,5],[17,17,20,5,5,5,5,5,5,19],[21,17,20,3,5,5,5,5,5,19],[22,17,20,5,5,5,5,5,5,19],[4,4,23,5,5,5,5,5,5,19],[34,5,19,5,24,24,5,5,5,25],[5,5,5,5,5,5,5,5,5,26],[1,1,1,1,1,1,1,1,1,1],[35,5,19,5,24,24,5,5,5,25],[5,5,5,5,5,5,5,5,5,26]];
 function sheetXml(c,rows,name,pos,signature=false,testing=false){
