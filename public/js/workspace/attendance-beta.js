@@ -44,6 +44,8 @@ host.innerHTML=`<style>
 #taAttendanceBeta .att-buttons,#taAttendanceBeta .att-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #taAttendanceBeta .att-buttons button{min-height:48px;border:0;border-radius:10px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 #taAttendanceBeta .att-buttons button:disabled{background:#e9eef3!important;color:#758598!important;opacity:1}
+#taAttendanceBeta #attRest{grid-column:1/-1;background:#edf2f7;color:#31465a;border:1px solid #d5e0eb;min-height:44px}
+#taAttendanceBeta .att-state[data-state="rest"]{background:#e8e9f4;color:#4e5077}
 #taAttendanceBeta .att-buttons svg{width:18px;height:18px;flex:none}
 #taAttendanceBeta .att-stats>div{background:#f5f7fa;border:1px solid #e5ebf2;border-radius:10px;padding:10px;min-width:0}
 #taAttendanceBeta .att-stats>div:nth-child(-n+2){background:#f0f5fb}
@@ -57,7 +59,7 @@ host.innerHTML=`<style>
 </style>
 <div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><span class="att-state" id="attState">Ready</span></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
 <label>Duty site<select id="attSite"></select></label>
-<div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button></div>
+<div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
 <div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
@@ -68,7 +70,15 @@ const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
 const status=s=>$a('attStatus').textContent=s;
 function read(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localStorage.getItem(key(o))||'{}');if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Attendance storage invalid.');return r}
 function write(o,r){if(!o||o!==owner())throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
-const active=r=>Object.values(r).find(x=>x.start&&!x.end);
+const isRest=r=>r?.kind==='restday';
+const active=r=>Object.values(r).find(x=>!isRest(x)&&x.start&&!x.end);
+function toggleRestday(rows,today,now){
+ if(active(rows))throw Error('Time Out first before marking a Restday.');
+ const existing=rows[today];
+ if(isRest(existing)){delete rows[today];return false;}
+ if(existing)throw Error('Attendance already exists for this date.');
+ rows[today]={date:today,kind:'restday',recordedAt:now};return true;
+}
 const employee=o=>localStorage.getItem(key(o)+'.name')||$a('taProfileName')?.textContent.trim()||'';
 const position=o=>localStorage.getItem(key(o)+'.position')||'IT STAFF';
 let pending=false,previousOwner='',lastRenderedDate='';
@@ -83,15 +93,16 @@ function renderAttendance(){
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
- const open=active(rows),r=open||rows[today],v=r?.end?calc(r.start,r.end):null;
+ const open=active(rows),r=open||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
  if(open&&open.date!==today){$a('attDate').dateTime=open.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(open.date+'T00:00:00Z'))+' · shift start';}
- const state=$a('attState');state.dataset.state=open?'open':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':r?.end?'Completed':'Ready to time in';
+ const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?'Completed':'Ready to time in';
  if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!r||pending;
  $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||pending||!open;
+ $a('attRest').disabled=!o||pending||!!open||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
  const stats=$a('attStats');stats.replaceChildren();
- for(const [label,value] of [['Time In',r?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
+ for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
-function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut'])$a(id).disabled=true}}
+function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut','attRest'])$a(id).disabled=true}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/package/2006/relationships',off='http://schemas.openxmlformats.org/officeDocument/2006/relationships',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // Layout constants transcribed from the supplied DTR workbook. No historical punches,
@@ -119,7 +130,7 @@ function sheetXml(c,rows,name,pos,signature=false,testing=false){
  const totals={C:0,F:0,G:0,H:0,I:0};
  const headers=[[testing?'Daily Time Record — TEST / NOT FOR SUBMISSION':'Daily Time Record'],['Cut off Period: '+fmt(c.from)+'- '+fmt(c.to)+', '+c.to.slice(0,4)],['Employee Name:',name.toUpperCase()],['Position:',pos.toUpperCase()],[],['DATE','REGULAR TIME SCHEDULE','NO. OF HOURS / MINUTES','TIME IN','TIME OUT','NO. OF DAYS','OVERTIME HRS ','O.T NIGHT DIFF.','','REMARKS'],['','','','','','','','','NIGHT DIFF']];
  const data=headers.map((r,i)=>[r,topStyles[i],[19.05,19.2,12.9,12.9,5.95,12.9,12.9][i]]);
- for(const d of c.dates){const r=rows[d],v=r?.end?calc(r.start,r.end):null;if(v){totals.C+=v.minutes/60;totals.F+=1;totals.G+=v.ot/60;totals.H+=v.otNight/60;totals.I+=v.night/60;}data.push([[serial(d),'9:00 AM - 6:00 PM',v?v.minutes/60:null,r?.start?time(r.start):null,r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,r?.site||null],normal,12.9])}
+ for(const d of c.dates){const r=rows[d],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;if(v){totals.C+=v.minutes/60;totals.F+=1;totals.G+=v.ot/60;totals.H+=v.otNight/60;totals.I+=v.night/60;}data.push([[serial(d),rest?null:'9:00 AM - 6:00 PM',rest?'Restday':v?v.minutes/60:null,!rest&&r?.start?time(r.start):null,!rest&&r?.end?time(r.end):null,v?1:null,v?v.ot/60:null,v?v.otNight/60:null,v?v.night/60:null,rest?null:r?.site||null],normal,12.9])}
  const sum=col=>f('SUM('+col+'8:'+col+(t-1)+')',totals[col]);
  const foot=[['TOTAL',null,sum('C'),null,null,sum('F'),sum('G'),sum('H'),sum('I')],[null,null,'HRS/Mins:Sec'],['*Summary'],['No. of Days:',null,f('F'+t,totals.F)],['Overtime Offset Previous:',null,0],['Overtime Offset Current:',null,f('G'+t,totals.G)],['Overtime Offset Used',null,0],['Overtime Offset Total:',null,f('C'+(t+4)+'+C'+(t+5)+'-C'+(t+6),totals.G)],['O.T NIGHT DIFF',null,f('H'+t,totals.H)],['OVERTIME HRS',null,f('G'+t,totals.G)],['R. HOLIDAY',null,0],['S. HOLIDAY',null,0],[],["Employee's Signature:"],['Date: '+c.to.slice(5,7)+'/'+c.to.slice(8,10)+'/'+c.to.slice(0,4)],[],['Verified by: __________________'],['Date: __________________']];
  foot.forEach((r,i)=>data.push([r,summaryStyles[i],i===13?34:12.9]));
@@ -180,6 +191,23 @@ async function punch(isIn){
  catch(e){if(owner()===o)status('Attendance saved; Excel not yet saved. Open Attendance Report to retry. '+e.message)}
  }catch(e){status(e.message)}finally{pending=false;refresh();paintFolder()}
 }
+async function markRestday(){
+ if(pending)return;
+ let o='';
+ try{
+  o=owner();const now=new Date(),today=dateOf(now.getTime()),rows=read(o);
+  if(isRest(rows[today])&&!confirm('Undo the Restday for '+today+'?'))return;
+  const marked=toggleRestday(rows,today,now.toISOString()),c=cutoff(today);
+  pending=true;write(o,rows);refresh();
+  status(marked?'Restday recorded. Updating cutoff Excel…':'Restday removed. Updating cutoff Excel…');
+  try{
+   if(c.dates.some(d=>rows[d]))await saveCutoff(o,c,rows);
+   else await taAttendanceStorage(o,latest=>latest.filter(x=>x.from!==c.from),'attendance-cutoff-v2');
+   if(owner()===o)status(marked?'Restday recorded in Number of Hours / Minutes.':'Restday removed. You can now Time In.');
+  }catch(e){if(owner()===o)status('Attendance updated. Excel cache not updated; open Attendance Report to regenerate. '+e.message)}
+ }catch(e){if(o===owner())status(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder();}
+}
+$a('attRest').onclick=()=>void markRestday();
 $a('attIn').onclick=()=>void punch(true);$a('attOut').onclick=()=>void punch(false);$a('attSite').onchange=refresh;
 
 const dialog=document.createElement('dialog');dialog.id='attFolderDialog';dialog.setAttribute('aria-labelledby','attFolderTitle');
@@ -190,7 +218,7 @@ function setFolderStatus(o,msg){if(dialog.open&&folderOwner===o&&owner()===o)$a(
 dialog.addEventListener('close',()=>{folderOwner='';$a('attFolderList').replaceChildren();$a('attTree').replaceChildren();$a('attFolderSearch').value=''});
 $a('attFolderClose').onclick=$a('attFolderBottom').onclick=()=>dialog.close();
 $a('attFolderBack').onclick=()=>dialog.close();$a('attFolderSearch').oninput=$a('attFolderSort').onchange=$a('attFolderDate').onchange=()=>renderFolder();$a('attDateClear').onclick=()=>{$a('attFolderDate').value='';renderFolder()};
-function folderEntries(o){const result=[];for(const [testing,rows] of [[false,read(o)]])for(const c of periods(rows)){const name=dtrFilename(c,employee(o)).replace(/\.xlsx$/i,testing?'_TEST.xlsx':'.xlsx');const updated=Math.max(0,...c.dates.map(d=>Date.parse(rows[d]?.end||rows[d]?.start||'')||0));result.push({testing,c,name,updated})}return result}
+function folderEntries(o){const result=[];for(const [testing,rows] of [[false,read(o)]])for(const c of periods(rows)){const name=dtrFilename(c,employee(o)).replace(/\.xlsx$/i,testing?'_TEST.xlsx':'.xlsx');const updated=Math.max(0,...c.dates.map(d=>Date.parse(rows[d]?.end||rows[d]?.start||rows[d]?.recordedAt||'')||0));result.push({testing,c,name,updated})}return result}
 function folderButton(label,scope,child=false){const b=document.createElement('button');b.type='button';b.className=child?'att-child':'';b.textContent='📁 '+label;b.setAttribute('aria-current',String(folderScope===scope));b.onclick=()=>{folderScope=scope;renderFolder()};return b}
 async function fileAction(o,e,preview,btn){if(owner()!==o||folderOwner!==o)return;btn.disabled=true;try{const rows=e.testing?readTest(o):read(o);if(!e.c.dates.some(d=>rows[d]))throw Error('Cutoff no longer available.');let book;try{book=await saveCutoff(o,e.c,rows,e.testing)}catch(err){if(owner()!==o||folderOwner!==o)throw err;book=await makeBook(o,e.c,rows,e.testing);book.warning=[book.warning,'Excel cache could not be updated; original attendance is retained.'].filter(Boolean).join(' ')}if(owner()!==o||folderOwner!==o)return;if(preview){if(book.warning)setFolderStatus(o,book.warning);const file=new File([book.blob],book.name,{type:mime});await showSavedPreview({name:book.name,category:'ATTENDANCE-REPORT',handle:{getFile:async()=>file}},'fit')}else{download(book.blob,book.name);setFolderStatus(o,'Excel downloaded.'+(book.warning?' '+book.warning:''))}}catch(err){setFolderStatus(o,err.message)}finally{btn.disabled=false}}
 function renderFolder(){const o=folderOwner;if(!o||o!==owner())return;try{const entries=folderEntries(o),tree=$a('attTree'),body=$a('attFolderList');tree.replaceChildren();body.replaceChildren();const label=document.createElement('div');label.className='att-tree-label';label.textContent='FOLDERS';tree.append(label,folderButton('Attendance Report','all'),folderButton('Daily Time Record','real',true));if(entries.some(x=>x.testing)||folderScope==='test')tree.append(folderButton('Test records','test',true));$a('attFolderTitle').textContent='Attendance Report · '+(folderScope==='test'?'Test records':'Daily Time Record');const q=$a('attFolderSearch').value.trim().toLowerCase(),sort=$a('attFolderSort').value;const selectedDate=$a('attFolderDate').value;const list=entries.filter(e=>(folderScope==='all'||(folderScope==='test')===e.testing)&&(!selectedDate||(e.c.from<=selectedDate&&selectedDate<=e.c.to))&&(!q||[e.name,e.c.from,e.c.to,e.testing?'test records':'daily time record'].join(' ').toLowerCase().includes(q))).sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):sort==='oldest'?a.c.from.localeCompare(b.c.from):b.c.from.localeCompare(a.c.from)||Number(a.testing)-Number(b.testing));for(const e of list){const tr=document.createElement('tr'),nameTd=document.createElement('td'),wrap=document.createElement('div'),name=document.createElement('button');wrap.className='att-name';name.type='button';name.textContent=e.name;name.onclick=()=>void fileAction(o,e,true,name);wrap.append(documentGlyph('Excel'),name);nameTd.append(wrap);if(e.testing){const tag=document.createElement('small');tag.className='att-test-tag';tag.textContent='TEST · not an official DTR';nameTd.append(tag)}const td=(v,cls='')=>{const t=document.createElement('td');t.className=cls;t.textContent=v;return t};const actions=document.createElement('td'),menu=document.createElement('details'),summary=document.createElement('summary');summary.textContent='⋯';summary.setAttribute('aria-label','Actions for '+e.name);const opts=document.createElement('div');opts.className='att-menu';for(const [title,p] of [['Preview',true],['Download Excel',false]]){const b=document.createElement('button');b.type='button';b.textContent=title;b.onclick=()=>{menu.open=false;void fileAction(o,e,p,b)};opts.append(b)}menu.append(summary,opts);actions.append(menu);tr.append(nameTd,td('Excel','att-format'),td(e.c.from.replaceAll('-','/')+' – '+e.c.to.replaceAll('-','/'),'att-date-cell'),td(e.updated?relativeUpdated(e.updated):'Unknown','att-updated'),actions);body.append(tr)}$a('attEmpty').hidden=!!list.length;$a('attEmpty').textContent=q||selectedDate?'No matching files.':'No DTR files yet. Time In to create a cutoff.'}catch(e){setFolderStatus(o,e.message)}}
