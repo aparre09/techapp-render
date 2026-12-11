@@ -56,7 +56,9 @@ void main() {
   testWidgets('drafts follow demo account and site and clear on sign-out',
       (tester) async {
     await openDemo(tester);
-    await tester.tap(find.text('Reports'));
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar), matching: find.text('Reports'),
+    ));
     await tester.pumpAndSettle();
 
     final draft = find.byType(EditableText);
@@ -82,7 +84,9 @@ void main() {
     await tester.tap(find.text('Demo Account A'));
     await tester.pumpAndSettle();
     expect(find.text('TechApp | Home'), findsOneWidget);
-    await tester.tap(find.text('Reports'));
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar), matching: find.text('Reports'),
+    ));
     await tester.pumpAndSettle();
     expect(draftText(), isEmpty);
     await choose(tester, 'Demo Site 1', 'Demo Site 2');
@@ -104,7 +108,9 @@ void main() {
 
   testWidgets('report navigation exposes existing report types', (tester) async {
     await openDemo(tester);
-    await tester.tap(find.text('Reports'));
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar), matching: find.text('Reports'),
+    ));
     await tester.pumpAndSettle();
     for (final title in ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS']) {
       expect(find.text(title), findsOneWidget);
