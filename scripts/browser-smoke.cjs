@@ -108,7 +108,13 @@ const server=http.createServer((req,res)=>{
             const menuRect=menu.getBoundingClientRect();
             if(menuRect.left<0||menuRect.top<0||menuRect.right>innerWidth||menuRect.bottom>innerHeight||Math.abs((menuRect.left+menuRect.right)/2-innerWidth/2)>2)throw Error('Attendance popup is not centered within viewport');
             menu.dispatchEvent(new Event('cancel',{cancelable:true}));if(!menu.hidden||menu.open)throw Error('Attendance popup did not close on Escape');
-            more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden||$('attEditSave').textContent!=='Update'||$('attEdit').textContent.includes('Enter actual or planned working times'))throw Error('Edit action or updated form failed');
+            const editor=$('attEdit');
+            const openEditor=()=>{more.click();$('attEditToggle').click();if(!menu.hidden||!editor.open||!editor.matches(':modal')||editor.hidden)throw Error('Attendance Edit must open as a modal');};
+            openEditor();
+            if($('attEditSave').textContent!=='Update'||editor.textContent.includes('Enter actual or planned working times')||JSON.stringify(fixedGeometry())!==closedGeometry)throw Error('Edit popup shifted the page or displayed outdated controls');
+            const editRect=editor.getBoundingClientRect();if(editRect.left<0||editRect.top<0||editRect.right>innerWidth||editRect.bottom>innerHeight||Math.abs((editRect.left+editRect.right)/2-innerWidth/2)>2)throw Error('Edit popup not centered or exceeds viewport');
+            editor.dispatchEvent(new Event('cancel',{cancelable:true}));if(editor.open||!editor.hidden||JSON.stringify(fixedGeometry())!==closedGeometry)throw Error('Edit popup cancel changed page geometry');
+            openEditor();
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             if($('attEditPeriod').value!=='AM')throw Error('New Time In did not default to AM');
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
@@ -155,6 +161,7 @@ const server=http.createServer((req,res)=>{
             if($('attEditHoliday').value!=='regular')throw Error('Holiday preference not retained on date change');
             const rows=JSON.parse(localStorage.getItem(key));
             if(document.querySelector('#categoryCards [data-attendance-folder]'))throw Error('Attendance must not appear in Report Types');
+            $('attEditClose').click();
             const folder=$('attOpenRecords');
             if(!folder||folder.disabled)throw Error('Attendance records button missing');
             more.click();folder.click();if(!menu.hidden||!$('attFolderDialog').open)throw Error('Attendance Record action failed');
@@ -184,7 +191,7 @@ const server=http.createServer((req,res)=>{
             await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
             const cloudAfter=JSON.parse(await sharedEntry.blob.text());
             if(!cloudAfter.rows[day]?.end||Object.keys(cloudAfter.rows).length!==3)throw Error('Shared punch did not retain history and close the remote shift');
-            $('attEditDate').value=day;$('attEditDate').dispatchEvent(new Event('change'));
+            openEditor();$('attEditDate').value=day;$('attEditDate').dispatchEvent(new Event('change'));
             const out=$('attEditEnd').value;
             const expectedOut=new Date(Date.parse(cloudAfter.rows[day].end)+28800000).toISOString().slice(11,16);
             if(out!==expectedOut||!/^\d{2}:\d{2}$/.test(out))throw Error('Time Out must render in Philippine 24-hour time');
@@ -204,7 +211,7 @@ const server=http.createServer((req,res)=>{
             if(Math.round(futureValue*1440)!==Number(futureHm.slice(0,2))*60+Number(futureHm.slice(3,5)))throw Error('Future Time Out not reflected in Excel');
             // Future and completed checkouts must not lock the Attendance page.
             if($('attOut').disabled||more.disabled||$('attEditToggle').disabled||folder.disabled)throw Error('Future Time Out locked Attendance actions');
-            more.click();if(menu.hidden)throw Error('Future Time Out prevented options menu');
+            $('attEditClose').click();more.click();if(menu.hidden)throw Error('Future Time Out prevented options menu');
             folder.click();if(!$('attFolderDialog').open)throw Error('Future Time Out prevented attendance records');
             $('attFolderClose').click();await cloudQueue;
             const originalConfirm=window.confirm;
@@ -216,9 +223,9 @@ const server=http.createServer((req,res)=>{
              const actual=JSON.parse(await sharedEntry.blob.text()).rows[day];
              if(actual.manualTimeOut||Date.parse(actual.end)>Date.now()||actual.start!==advanced.start||Date.parse(actual.end)>=Date.parse(advanced.end))throw Error('Actual Time Out failed to replace future entry');
              if($('attState').textContent!=='Completed'||$('attOut').disabled||more.disabled)throw Error('Completed Time Out locked Attendance actions');
-             if($('attEditEnd').value!==new Date(Date.parse(actual.end)+28800000).toISOString().slice(11,16))throw Error('Open editor did not refresh after checkout');
+             openEditor();if($('attEditEnd').value!==new Date(Date.parse(actual.end)+28800000).toISOString().slice(11,16))throw Error('Reopened editor did not refresh after checkout');$('attEditClose').click();
              more.click();folder.click();if(!$('attFolderDialog').open)throw Error('Completed checkout prevented attendance records');$('attFolderClose').click();
-             $('attEditClose').click();more.click();$('attEditToggle').click();if($('attEdit').hidden||$('attEditTitle').textContent!=='Edit attendance')throw Error('Completed checkout prevented Edit');
+             openEditor();if($('attEdit').hidden||$('attEditTitle').textContent!=='Edit attendance')throw Error('Completed checkout prevented Edit');
              if(!$('attIn').disabled)throw Error('Duplicate Time In unexpectedly enabled');
             }finally{window.confirm=originalConfirm}
             // The calendar uses verified national dates, while manual overrides are allowed.
