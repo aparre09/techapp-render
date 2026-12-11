@@ -102,13 +102,12 @@ const server=http.createServer((req,res)=>{
             if(!menu.hidden||more.getAttribute('aria-expanded')!=='false')throw Error('Attendance options not collapsed by default');
             const fixedGeometry=()=>['.att-hero','#attClock','#attDate','#attSite','#attIn'].map(sel=>{const r=document.querySelector('#taAttendanceBeta '+sel).getBoundingClientRect();return [r.x,r.y,r.width,r.height]});
             const closedGeometry=JSON.stringify(fixedGeometry());
-            more.click();if(menu.hidden||!menu.open||!menu.matches(':modal')||more.getAttribute('aria-expanded')!=='true'||!menu.contains($('attEditToggle'))||!menu.contains($('attAddEntry'))||!menu.contains($('attOpenRecords'))||!more.querySelector('svg'))throw Error('Attendance popup missing actions');
-            if([...menu.querySelectorAll('.att-option')].map(b=>b.textContent).join('|')!=='Edit|Add|Attendance Record')throw Error('Attendance popup labels incorrect');
+            more.click();if(menu.hidden||!menu.open||!menu.matches(':modal')||more.getAttribute('aria-expanded')!=='true'||!menu.contains($('attEditToggle'))||!menu.contains($('attOpenRecords'))||!more.querySelector('svg'))throw Error('Attendance popup missing actions');
+            if([...menu.querySelectorAll('.att-option')].map(b=>b.textContent).join('|')!=='Edit|Attendance Record')throw Error('Attendance popup labels incorrect');
             if(JSON.stringify(fixedGeometry())!==closedGeometry||getComputedStyle(menu).position!=='fixed')throw Error('Attendance menu stretched or shifted the layout');
             const menuRect=menu.getBoundingClientRect();
             if(menuRect.left<0||menuRect.top<0||menuRect.right>innerWidth||menuRect.bottom>innerHeight||Math.abs((menuRect.left+menuRect.right)/2-innerWidth/2)>2)throw Error('Attendance popup is not centered within viewport');
             menu.dispatchEvent(new Event('cancel',{cancelable:true}));if(!menu.hidden||menu.open)throw Error('Attendance popup did not close on Escape');
-            more.click();$('attAddEntry').click();if(!menu.hidden||$('attEdit').hidden||$('attEditTitle').textContent!=='Add attendance'||$('attEditStart').value||$('attEditEnd').value)throw Error('Add attendance action failed');$('attEditClose').click();
             more.click();$('attEditToggle').click();if(!menu.hidden||$('attEdit').hidden||$('attEditSave').textContent!=='Update'||$('attEdit').textContent.includes('Enter actual or planned working times'))throw Error('Edit action or updated form failed');
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             if($('attEditPeriod').value!=='AM')throw Error('New Time In did not default to AM');
