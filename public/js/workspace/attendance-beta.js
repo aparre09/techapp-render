@@ -270,6 +270,7 @@ actionsPopup.innerHTML=`<style>
 #attActionsPopup::backdrop{background:#14263a66}
 #attActionsPopup h3{margin:0;font-size:18px}#attActionsPopup p{overflow-wrap:anywhere;margin:9px 0 14px;font-size:13px}
 #attActionsPopup .att-popup-buttons{display:grid;gap:8px}
+#attActionsPopup [hidden]{display:none!important}
 #attActionsPopup button{min-height:44px;text-align:left;padding:10px 14px;border:1px solid #dce3ec;border-radius:9px;background:#f7f9fc;color:#24384d;font-weight:600}
 #attActionsPopup .att-danger{color:#b42318;background:#fff1f0;border-color:#f3c6c3}
 #attActionsPopup .att-popup-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
