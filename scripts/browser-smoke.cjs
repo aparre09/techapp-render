@@ -117,7 +117,13 @@ const server=http.createServer((req,res)=>{
             if(partial('C13')!==8||partial('G13')!==0||Math.round(partial('E13')*1440)!==1081)throw Error('Incomplete hours were rounded up or actual Time Out changed');
             $('attEditStart').value='08:45';$('attEditStart').dispatchEvent(new Event('change'));$('attEditEnd').value='19:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            const beforeHoliday=JSON.parse(await sharedEntry.blob.text()).rows['2026-12-01'];
+            $('attEditHoliday').value='regular';$('attEditHoliday').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent==='Holiday updated in Excel.'&&!$('attEditHoliday').disabled);
+            const afterHoliday=JSON.parse(await sharedEntry.blob.text()).rows['2026-12-01'];
+            if(afterHoliday.holiday!=='regular'||beforeHoliday.start!==afterHoliday.start||beforeHoliday.end!==afterHoliday.end)throw Error('Holiday edit changed recorded times');
             $('attEditDate').value='2026-12-02';$('attEditDate').dispatchEvent(new Event('change'));
+            $('attEditHoliday').value='special';$('attEditHoliday').dispatchEvent(new Event('change'));
             $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
@@ -138,6 +144,8 @@ const server=http.createServer((req,res)=>{
             if(v('C13')!==9||v('G13')!==1||v('C14')!==8||v('G14')!==0)throw Error('Whole worked or overtime hours incorrect');
             const totalRow=[...doc.getElementsByTagName('row')].find(r=>[...r.getElementsByTagName('t')].some(t=>t.textContent==='TOTAL')).getAttribute('r');
             if(v('G'+totalRow)!==1||v('C'+totalRow)!==17||durationStyle('G'+totalRow)!=='0'||durationStyle('C'+totalRow)!=='0')throw Error('Whole hour total format or value incorrect');
+            if(doc.querySelector('c[r="J13"]').textContent!=='MCIA - REGULAR HOLIDAY'||doc.querySelector('c[r="J14"]').textContent!=='MCIA - SPECIAL HOLIDAY')throw Error('Holiday Excel remarks incorrect');
+            if($('attEditHoliday').value!=='regular')throw Error('Holiday preference not retained on date change');
             const rows=JSON.parse(localStorage.getItem(key));
             if(document.querySelector('#categoryCards [data-attendance-folder]'))throw Error('Attendance must not appear in Report Types');
             const folder=$('attOpenRecords');
@@ -205,6 +213,21 @@ const server=http.createServer((req,res)=>{
              more.click();$('attEditToggle').click();more.click();$('attEditToggle').click();if($('attEdit').hidden)throw Error('Completed checkout prevented edit/add');
              if(!$('attIn').disabled)throw Error('Duplicate Time In unexpectedly enabled');
             }finally{window.confirm=originalConfirm}
+            // The calendar uses verified national dates, while manual overrides are allowed.
+            if($('attEditDate').hasAttribute('max'))throw Error('Advance dates are still limited');
+            for(const [d,label] of [['2026-12-25','REGULAR HOLIDAY'],['2026-12-24','SPECIAL HOLIDAY'],['2026-02-17','SPECIAL HOLIDAY'],['2026-02-25','SPECIAL WORKING DAY'],['2026-03-20','REGULAR HOLIDAY'],['2027-01-01','REGULAR HOLIDAY'],['2027-02-06','SPECIAL HOLIDAY']]){
+             $('attEditDate').value=d;$('attEditDate').dispatchEvent(new Event('change'));
+             if($('attEditHoliday').value!=='auto'||!$('attEditHoliday').options[0].textContent.endsWith(label))throw Error('Philippine holiday calendar mismatch: '+d);
+            }
+            const planDay=new Date(Date.now()+7*86400000+28800000).toISOString().slice(0,10);
+            $('attEditDate').value=planDay;$('attEditDate').dispatchEvent(new Event('change'));
+            $('attEditSite').value='MCIA';$('attEditHoliday').value='regular';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.includes('Planned attendance saved in advance')&&!$('attEditHoliday').disabled);
+            const plan=JSON.parse(await sharedEntry.blob.text()).rows[planDay];
+            if(!plan?.planned||plan.holiday!=='regular'||$('attState').textContent!=='Completed'||$('attOut').disabled)throw Error('Future attendance blocked current attendance');
+            const planBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),planBook=planBooks.find(b=>b.from<=planDay&&b.to>=planDay);
+            const planZip=await JSZip.loadAsync(await planBook.blob.arrayBuffer()),planDoc=new DOMParser().parseFromString(await planZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml'),planRow=8+Math.round((Date.parse(planDay)-Date.parse(planBook.from))/86400000);
+            if(planDoc.querySelector('c[r="J'+planRow+'"]').textContent!=='MCIA - REGULAR HOLIDAY - PLANNED')throw Error('Planned DTR remarks missing');
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
