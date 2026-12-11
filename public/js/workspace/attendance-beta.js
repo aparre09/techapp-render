@@ -176,7 +176,7 @@ function renderAttendance(){
  if(r?.start&&r.date!==today){$a('attDate').dateTime=r.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(r.date+'T00:00:00Z'))+' · shift start';}
  const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?(futureOut(r,now)?'Future Time Out entered':'Completed'):'Ready to time in';
  if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!r||pending;
- if(r)holiday.value=holidayValue(r.holiday);holiday.disabled=!o||pending;
+ if(r)holiday.value=holidayValue(r.holiday);holiday.disabled=!o||pending;eh.disabled=!o||pending;
  $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today]||futureOut(target,now);$a('attOut').disabled=!o||pending||!target;$a('attOut').title=target?.end?'Update the saved Time Out to the current time':'Record Time Out';
  $a('attRest').disabled=!o||pending||!!open||futureOut(target,now)||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
  const stats=$a('attStats');stats.replaceChildren();
@@ -230,7 +230,7 @@ ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.valu
 async function saveHoliday(o,d,value,expected,fromEditor=false){
  if(!o||o!==owner()||pending)return;
  const show=msg=>{if(o!==owner())return;if(fromEditor&&editOwner===o&&ed.value===d&&!edit.hidden)editStatus(msg);else status(msg);};
- pending=true;refresh();
+ show('Updating holiday…');pending=true;refresh();
  try{
   const {rows}=await sharedAttendance(o,rows=>{const row=rows[d];if(!row||JSON.stringify(row)!==expected)throw Error('Attendance changed on another device. Reselect the date and retry.');rows[d]=withHoliday(row,holidayValue(value));});
   if(editOwner===o&&ed.value===d&&!edit.hidden){editBaseline=JSON.stringify(rows[d]);eh.value=holidayValue(rows[d].holiday);}
