@@ -60,6 +60,14 @@ host.innerHTML=`<style>
 <div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><span class="att-state" id="attState">Ready</span></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
 <label>Duty site<select id="attSite"></select></label>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
+<button type="button" id="attEditToggle">Edit / add missed attendance</button>
+<div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
+<label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
+<label>Duty site<select id="attEditSite"></select></label>
+<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out<input id="attEditEnd" type="time" style="width:100%;min-width:0"></label></div>
+<label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
+<small>Enter actual working times. Excel updates automatically after both times are valid.</small>
+<button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
 <div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
@@ -89,7 +97,7 @@ function currentRows(o){return read(o)}
 function renderAttendance(){
  const o=owner(),now=Date.now(),today=dateOf(now),site=$a('attSite');
  $a('attClock').textContent=clock(now);lastRenderedDate=today;$a('attDate').dateTime=today;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(now));
- if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('')}
+ if(o!==previousOwner){previousOwner=o;site.replaceChildren();status('');closeEdit()}
  const rows=o?currentRows(o):{},opts=typeof sites!=='undefined'?sites.map(s=>[s,taSiteDisplayName(s)]):[],selected=site.value;
  site.replaceChildren(new Option('Select duty site',''),...opts.map(([id,label])=>new Option(label,id)));
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
@@ -102,6 +110,43 @@ function renderAttendance(){
  const stats=$a('attStats');stats.replaceChildren();
  for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
+const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite');
+let editOwner='',editQueue=Promise.resolve(),editVersion=0;
+const editStatus=msg=>$a('attEditStatus').textContent=msg;
+function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();editStatus('')}
+function loadEdit(){
+ const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
+ const r=read(o)[ed.value],hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
+ ei.replaceChildren(new Option('Select duty site',''),...sites.map(s=>new Option(taSiteDisplayName(s),s)));
+ ei.value=r?.siteId||$a('attSite').value||'';es.value=r?.start?hm(r.start):'';ee.value=r?.end?hm(r.end):'';
+ en.value=r?.end&&dateOf(Date.parse(r.end))!==ed.value?'1':'0';
+ editStatus(isRest(r)?'Undo Restday before editing.':r?'Saved times loaded.':'No attendance recorded.');
+}
+function queueEdit(){
+ const o=editOwner,d=ed.value,a=es.value,b=ee.value,next=Number(en.value),siteId=ei.value,site=ei.selectedOptions[0]?.textContent||'',v=++editVersion;
+ const current=()=>o===owner()&&o===editOwner&&v===editVersion;
+ if(!o||o!==owner()||!a||!b){if(current())editStatus('Enter both times to update Excel.');return;}
+ editStatus('Updating Excel…');
+ editQueue=editQueue.catch(()=>{}).then(async()=>{
+  if(o!==owner())return;
+  if(pending){if(current())editStatus('Attendance action in progress. Use Save to retry.');return;}
+  pending=true;
+  try{
+   const now=Date.now(),rows=read(o);
+   if(!d||d>dateOf(now)||!sites.includes(siteId))throw Error('Select a past or current date and duty site.');
+   if(isRest(rows[d]))throw Error('Undo Restday before editing.');
+   const start=new Date(d+'T'+a+':00+08:00').toISOString(),end=new Date(Date.parse(d+'T'+b+':00+08:00')+next*86400000).toISOString();
+   if(Date.parse(start)>now||Date.parse(end)>now)throw Error('Times cannot be in the future.');
+   calc(start,end);
+   for(const [day,r] of Object.entries(rows)){if(day!==d&&!isRest(r)&&r.start&&Date.parse(start)<(r.end?Date.parse(r.end):Infinity)&&Date.parse(end)>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
+   rows[d]={...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString()};write(o,rows);refresh();
+   try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+book.warning)}
+   catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Save to retry. '+e.message)}
+  }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
+ });return editQueue;
+}
+$a('attEditToggle').onclick=()=>{if(!edit.hidden)return closeEdit();editOwner=owner();if(!editOwner)return;edit.hidden=false;ed.max=dateOf(Date.now());ed.value=ed.max;loadEdit()};
+ed.onchange=loadEdit;for(const field of [es,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 function refresh(){if(!host.isConnected||host.closest('[hidden]'))return;try{renderAttendance()}catch(e){console.error('Attendance:',e);status(e.message);for(const id of ['attIn','attOut','attRest'])$a(id).disabled=true}}
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/package/2006/relationships',off='http://schemas.openxmlformats.org/officeDocument/2006/relationships',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
