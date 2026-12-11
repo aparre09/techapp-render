@@ -124,6 +124,14 @@ const server=http.createServer((req,res)=>{
             const partialBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),partialZip=await JSZip.loadAsync(await partialBooks[0].blob.arrayBuffer()),partialDoc=new DOMParser().parseFromString(await partialZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
             const partial=ref=>Number(partialDoc.querySelector('c[r="'+ref+'"] v').textContent);
             if(partial('C13')!==8||partial('G13')!==0||Math.round(partial('E13')*1440)!==1081)throw Error('Incomplete hours were rounded up or actual Time Out changed');
+            // Late arrival must complete eight paid hours before overtime.
+            for(const [start,end,hours,ot] of [['09:56','19:00',8,0],['09:56','20:04',9,1],['09:59','20:04',9,1],['08:36','19:35',9,1],['10:00','19:00',8,0],['10:00','20:00',9,1]]){
+             $('attEditStart').value=start;$('attEditEnd').value=end;$('attEditEnd').dispatchEvent(new Event('change'));
+             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated')&&!$('attEditHoliday').disabled);
+             const lateBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),lateZip=await JSZip.loadAsync(await lateBooks[0].blob.arrayBuffer()),lateDoc=new DOMParser().parseFromString(await lateZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
+             const readCell=ref=>Number(lateDoc.querySelector('c[r="'+ref+'"] v').textContent);
+             if(readCell('C13')!==hours||readCell('G13')!==ot)throw Error('Late/early attendance overtime incorrect: '+start+'–'+end);
+            }
             $('attEditStart').value='08:45';$('attEditStart').dispatchEvent(new Event('change'));$('attEditEnd').value='19:00';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
             const beforeHoliday=JSON.parse(await sharedEntry.blob.text()).rows['2026-12-01'];
