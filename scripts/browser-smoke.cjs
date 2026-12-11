@@ -111,11 +111,12 @@ const server=http.createServer((req,res)=>{
             folder.click();
             const count=()=>$('attFolderList').querySelectorAll('tr').length;
             if(count()!==1)throw Error('Expected one attendance report');
-            $('attFolderList').querySelector('.att-more').click();
-            if(!$('attActionsPopup').open)throw Error('File actions popup did not open');
-            $('attActionDelete').click();$('attDeleteCancel').click();
-            if(count()!==1||!$('attDeleteConfirm').hidden)throw Error('Cancel did not preserve report');
-            $('attActionDelete').click();$('attDeleteApply').click();
+            const trigger=$('attFolderList').querySelector('.more-action');
+            const openMenu=()=>{trigger.click();const menu=$('attFolderDialog').querySelector('.action-menu');if(!menu||trigger.getAttribute('aria-expanded')!=='true')throw Error('Shared report menu did not open');const items=[...menu.querySelectorAll('[role="menuitem"]')];if(items.map(b=>b.textContent).join('|')!=='Preview|Download Excel|Delete'||items.some(b=>!b.querySelector('svg path')))throw Error('Attendance actions or icons missing');return items};
+            openMenu();trigger.click();if($('attFolderDialog').querySelector('.action-menu'))throw Error('Menu did not toggle closed');
+            openMenu()[2].click();if(!$('attActionsPopup').open)throw Error('Delete confirmation did not open');$('attDeleteCancel').click();
+            if(count()!==1||$('attActionsPopup').open)throw Error('Cancel did not preserve report');
+            openMenu()[2].click();$('attDeleteApply').click();
             await wait(()=>count()===0&&$('attFolderStatus').textContent.startsWith('Excel report deleted'));
             if(JSON.stringify(JSON.parse(localStorage.getItem(key)))!==JSON.stringify(rows))throw Error('Deletion changed attendance records');
             if((await taAttendanceStorage(o,null,'attendance-cutoff-v2')).length)throw Error('Deleted cache remains');
