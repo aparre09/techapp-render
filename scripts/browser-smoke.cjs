@@ -149,9 +149,8 @@ const server=http.createServer((req,res)=>{
             if(styles.querySelector('numFmt[numFmtId="'+fmtId+'"]').getAttribute('formatCode')!=='hh:mm')throw Error('Excel Time Out must retain 24-hour format');
             if(styles.querySelector('cellXfs').children[Number(doc.querySelector('c[r="D13"]').getAttribute('s'))].getAttribute('numFmtId')!=='18'||$('attEditPeriod').value!=='AM')throw Error('Time In AM/PM format not retained');
             const durationStyle=ref=>styles.querySelector('cellXfs').children[Number(doc.querySelector('c[r="'+ref+'"]').getAttribute('s'))].getAttribute('numFmtId');
-            for(const ref of ['H13','I13'])if(styles.querySelector('numFmt[numFmtId="'+durationStyle(ref)+'"]')?.getAttribute('formatCode')!=='[h]:mm')throw Error('Duration style missing for '+ref);
-            for(const ref of ['C13','G13','C14','G14'])if(durationStyle(ref)!=='0')throw Error('Whole hour number format missing for '+ref);
-            if(v('C13')!==9||v('G13')!==1||v('C14')!==8||v('G14')!==0)throw Error('Whole worked or overtime hours incorrect');
+            for(const ref of ['C13','G13','H13','I13','C14','G14','H14','I14'])if(durationStyle(ref)!=='0')throw Error('Whole hour number format missing for '+ref);
+            if(v('C13')!==9||v('G13')!==1||v('C14')!==8||v('G14')!==0||v('H13')!==0||v('I13')!==0)throw Error('Whole worked or overtime hours incorrect');
             const totalRow=[...doc.getElementsByTagName('row')].find(r=>[...r.getElementsByTagName('t')].some(t=>t.textContent==='TOTAL')).getAttribute('r');
             if(v('G'+totalRow)!==1||v('C'+totalRow)!==17||durationStyle('G'+totalRow)!=='0'||durationStyle('C'+totalRow)!=='0')throw Error('Whole hour total format or value incorrect');
             const total=Number(totalRow);
@@ -236,13 +235,20 @@ const server=http.createServer((req,res)=>{
             }
             const planDay=new Date(Date.now()+7*86400000+28800000).toISOString().slice(0,10);
             $('attEditDate').value=planDay;$('attEditDate').dispatchEvent(new Event('change'));
-            $('attEditSite').value='MCIA';$('attEditHoliday').value='regular';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            $('attEditSite').value='MCIA';$('attEditHoliday').value='regular';$('attEditStart').value='04:30';$('attEditEnd').value='23:30';$('attEditEnd').dispatchEvent(new Event('change'));
             await wait(()=>$('attEditStatus').textContent.includes('Planned attendance saved in advance')&&!$('attEditHoliday').disabled);
             const plan=JSON.parse(await sharedEntry.blob.text()).rows[planDay];
             if(!plan?.planned||plan.holiday!=='regular'||$('attState').textContent!=='Completed'||$('attOut').disabled)throw Error('Future attendance blocked current attendance');
             const planBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),planBook=planBooks.find(b=>b.from<=planDay&&b.to>=planDay);
             const planZip=await JSZip.loadAsync(await planBook.blob.arrayBuffer()),planDoc=new DOMParser().parseFromString(await planZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml'),planRow=8+Math.round((Date.parse(planDay)-Date.parse(planBook.from))/86400000);
             if(planDoc.querySelector('c[r="J'+planRow+'"]').textContent!=='MCIA - REGULAR HOLIDAY')throw Error('Planned DTR remarks missing');
+            const planStyles=new DOMParser().parseFromString(await planZip.file('xl/styles.xml').async('string'),'application/xml');
+            for(const col of ['H','I']){
+             const cell=planDoc.querySelector('c[r="'+col+planRow+'"]');
+             if(Number(cell.querySelector('v').textContent)!==1||planStyles.querySelector('cellXfs').children[Number(cell.getAttribute('s'))].getAttribute('numFmtId')!=='0')throw Error('Night differential must be completed whole hours: '+col);
+            }
+            const planTotal=[...planDoc.getElementsByTagName('row')].find(r=>[...r.getElementsByTagName('t')].some(t=>t.textContent==='TOTAL')).getAttribute('r');
+            for(const ref of ['H'+planTotal,'I'+planTotal,'C'+(Number(planTotal)+8)]){const cell=planDoc.querySelector('c[r="'+ref+'"]');if(!Number.isInteger(Number(cell.querySelector('v').textContent))||planStyles.querySelector('cellXfs').children[Number(cell.getAttribute('s'))].getAttribute('numFmtId')!=='0')throw Error('Night differential total must use whole hours');}
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditClose').click();if($('attMoreMenu').open)$('attMoreClose').click();
