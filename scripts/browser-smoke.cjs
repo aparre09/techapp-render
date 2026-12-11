@@ -149,6 +149,20 @@ const server=http.createServer((req,res)=>{
             const out=[...$('attStats').children].find(el=>el.querySelector('small')?.textContent==='Time Out')?.querySelector('strong')?.textContent;
             const expectedOut=new Date(Date.parse(cloudAfter.rows[day].end)+28800000).toISOString().slice(11,16);
             if(out!==expectedOut||!/^\d{2}:\d{2}$/.test(out))throw Error('Time Out must render in Philippine 24-hour time');
+            // Manually enter a future Time Out; preserve the original shift and verify shared storage plus Excel.
+            const future=new Date(Date.now()+7200000+28800000).toISOString(),futureDay=future.slice(0,10),futureHm=future.slice(11,16);
+            $('attEditDate').value=day;$('attEditDate').dispatchEvent(new Event('change'));
+            $('attEditNext').value=futureDay===day?'0':'1';
+            $('attEditEnd').value=futureHm;$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated')&&$('attEditStatus').textContent.includes('Future Time Out'));
+            const advanced=JSON.parse(await sharedEntry.blob.text()).rows[day];
+            if(!advanced.manualTimeOut||Date.parse(advanced.end)<=Date.now()||new Date(Date.parse(advanced.end)+28800000).toISOString().slice(0,16)!==future.slice(0,16))throw Error('Future manual Time Out was not stored correctly');
+            if($('attState').textContent!=='Future Time Out entered')throw Error('Future Time Out must not be represented as a completed actual punch');
+            const futureBooks=await taAttendanceStorage(o,null,'attendance-cutoff-v2'),futureBook=futureBooks.find(b=>b.from<=day&&b.to>=day);
+            if(!futureBook)throw Error('Future Time Out Excel not generated');
+            const futureZip=await JSZip.loadAsync(await futureBook.blob.arrayBuffer()),futureDoc=new DOMParser().parseFromString(await futureZip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
+            const futureRow=8+Math.round((Date.parse(day)-Date.parse(futureBook.from))/86400000),futureValue=Number(futureDoc.querySelector('c[r="E'+futureRow+'"] v').textContent);
+            if(Math.round(futureValue*1440)!==Number(futureHm.slice(0,2))*60+Number(futureHm.slice(3,5)))throw Error('Future Time Out not reflected in Excel');
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
