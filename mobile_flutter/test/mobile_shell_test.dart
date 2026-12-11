@@ -20,6 +20,20 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('home pastel report cards open scoped reports', (tester) async {
+    await openDemo(tester);
+    final daily = find.byKey(const ValueKey('home-report-Daily Report'));
+    expect(daily, findsOneWidget);
+    final avatar = tester.widget<CircleAvatar>(
+      find.descendant(of: daily, matching: find.byType(CircleAvatar)),
+    );
+    expect(avatar.backgroundColor, const Color(0xFFDBEAFE));
+    await tester.tap(daily);
+    await tester.pumpAndSettle();
+    expect(find.text('TechApp | Reports'), findsOneWidget);
+    expect(find.byType(EditableText), findsOneWidget);
+  });
+
   testWidgets('Bright Modern navigation and shared scoped draft', (tester) async {
     await openDemo(tester);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));

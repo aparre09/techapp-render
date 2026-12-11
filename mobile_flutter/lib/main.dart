@@ -137,6 +137,31 @@ class _MobileShellState extends State<MobileShell> {
                 decoration: const InputDecoration(labelText: 'Sample draft'),
                 onChanged: (value) => _drafts.put(lease, 'sample-draft', value),
               ),
+            if (selected == 0) ...[
+              const SizedBox(height: 16),
+              Text('Reports', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              for (final report in const [
+                ('Daily Report', Icons.today_outlined, Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
+                ('Technical Report', Icons.build_outlined, Color(0xFFEDE9FE), Color(0xFF6D28D9)),
+                ('Weekly Monitoring', Icons.calendar_view_week_outlined, Color(0xFFDCFCE7), Color(0xFF15803D)),
+                ('PMS', Icons.fact_check_outlined, Color(0xFFFEF3C7), Color(0xFF92400E)),
+              ])
+                Card(
+                  color: Colors.white,
+                  child: ListTile(
+                    key: ValueKey('home-report-${report.$1}'),
+                    leading: CircleAvatar(
+                      backgroundColor: report.$3,
+                      foregroundColor: report.$4,
+                      child: Icon(report.$2),
+                    ),
+                    title: Text(report.$1),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => setState(() => selected = 1),
+                  ),
+                ),
+            ],
             for (final name in sections[selected])
               Card(
                 child: ListTile(

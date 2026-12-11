@@ -72,3 +72,5 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 
 ### Development log — 2026-12-11
 - Bright Modern first increment: cloud-white background, royal-blue branding, five navigation destinations and central blue Create icon. Create shares the existing scoped mock draft; no live report writes. Added widget coverage; CI verification pending. Next: dashboard cards, overview slideshow, compact site selector, mock notifications and responsive floating navigation; optional dark mode. Attendance parity is also in the backlog, including editable past dates, rest days and exact DTR Excel template/cutoff naming.
+
+- Bright Modern second increment: white Home report cards with pastel blue, purple, green and amber icons. Cards open the existing scoped Reports tab; no live report routing or data writes. Added widget coverage for the Daily card color and navigation. CI pending. Next: overview slideshow and compact site selector.
