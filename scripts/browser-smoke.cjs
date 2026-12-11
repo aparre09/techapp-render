@@ -105,10 +105,16 @@ const server=http.createServer((req,res)=>{
             await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
             $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
             const loaded=[$('attEditStart').value,$('attEditEnd').value];
+            if($('attEditEnd').type!=='text'||!$('attEditEnd').checkValidity())throw Error('Time Out must use a 24-hour editor');
+            $('attEditEnd').value='25:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            if(!$('attEditStatus').textContent.includes('24-hour format'))throw Error('Invalid military time accepted');
+            $('attEditEnd').value=loaded[1];
             const books=await taAttendanceStorage(o,null,'attendance-cutoff-v2');
             const zip=await JSZip.loadAsync(await books[0].blob.arrayBuffer());
             const doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
             const v=ref=>Number(doc.querySelector('c[r="'+ref+'"] v').textContent);
+            const styles=new DOMParser().parseFromString(await zip.file('xl/styles.xml').async('string'),'application/xml'),outStyle=Number(doc.querySelector('c[r="E13"]').getAttribute('s')),fmtId=styles.querySelector('cellXfs').children[outStyle].getAttribute('numFmtId');
+            if(styles.querySelector('numFmt[numFmtId="'+fmtId+'"]').getAttribute('formatCode')!=='hh:mm')throw Error('Excel Time Out must retain 24-hour format');
             const rows=JSON.parse(localStorage.getItem(key));
             if(document.querySelector('#categoryCards [data-attendance-folder]'))throw Error('Attendance must not appear in Report Types');
             const folder=$('attOpenRecords');
@@ -140,6 +146,9 @@ const server=http.createServer((req,res)=>{
             await wait(()=>$('attStatus').textContent.startsWith('Time Out synced'));
             const cloudAfter=JSON.parse(await sharedEntry.blob.text());
             if(!cloudAfter.rows[day]?.end||Object.keys(cloudAfter.rows).length!==3)throw Error('Shared punch did not retain history and close the remote shift');
+            const out=[...$('attStats').children].find(el=>el.querySelector('small')?.textContent==='Time Out')?.querySelector('strong')?.textContent;
+            const expectedOut=new Date(Date.parse(cloudAfter.rows[day].end)+28800000).toISOString().slice(11,16);
+            if(out!==expectedOut||!/^\d{2}:\d{2}$/.test(out))throw Error('Time Out must render in Philippine 24-hour time');
             return {synced:true,loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
