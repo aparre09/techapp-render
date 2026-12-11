@@ -5,6 +5,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
 const {chromium,devices}=require('playwright');
+const smokeScope=process.env.TECHAPP_SMOKE_SCOPE||'full';
+assert.ok(['full','attendance'].includes(smokeScope),'Unknown browser smoke scope: '+smokeScope);
 const publicRoot=path.resolve(__dirname,'../public');
 // Compare the browser's release to the checked-out release, not an obsolete hard-coded version.
 const releaseMarkup=fs.readFileSync(path.join(publicRoot,'index.html'),'utf8');
@@ -172,6 +174,8 @@ const server=http.createServer((req,res)=>{
         assert.deepEqual(correctedAttendance,{synced:true,loaded:['08:45','19:00'],dates:['2026-12-01','2026-12-02'],books:1,first:[525,1140],second:[540,1080]});
         console.log('PASS: '+name+' active attendance editor backfills missed dates, updates Excel and reloads corrections.');
 
+        // Targeted Attendance still runs startup and offline/login checks below.
+        if(smokeScope==='full'){
         const uploadToolbar=await page.evaluate(()=>{const prev=taUploadStep;try{taUploadStep=2;upFileActions({wordFile:{name:'test.docx'}});const word=[...$('taUploadActions').querySelectorAll('button')].map(b=>[b.getAttribute('aria-label'),!!b.querySelector('svg'),b.textContent.trim()]);upFileActions({pdfFile:{name:'test.pdf'}});const pdf=[...$('taUploadActions').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));return {word,pdf};}finally{taUploadStep=prev;upFileActions(null);}});
         assert.deepEqual(uploadToolbar,{word:[['View document',true,'']],pdf:['View document']});
         console.log('PASS: '+name+' upload review toolbar contains only the eye icon.');
@@ -1816,6 +1820,7 @@ const server=http.createServer((req,res)=>{
         console.log('PASS: '+name+' warranty and equipment category X return to dashboard and protect saving.');
 
         console.log('PASS: '+name+' Pending Issues and Equipment Analytics Overview headers and filter reset.');
+        }
         await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:30000});
         await page.waitForFunction(async()=>{
           const worker=navigator.serviceWorker.controller;
