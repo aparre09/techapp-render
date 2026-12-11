@@ -73,7 +73,7 @@ host.innerHTML=`<style>
 <div class="att-buttons"><label>Duty site<select id="attEditSite"></select></label><label>Holiday<select id="attEditHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><label>Time In<span style="display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:4px;align-items:center"><input id="attEditStart" type="text" inputmode="text" placeholder="09:00" maxlength="5" pattern="(?:0?[1-9]|1[0-2]):[0-5][0-9]" autocomplete="off" style="width:100%;min-width:0;min-height:44px;box-sizing:border-box"><select id="attEditPeriod" aria-label="Time In AM or PM" style="min-width:0;padding-inline:4px"><option value="AM">AM</option><option value="PM">PM</option></select></span></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
-<small>Enter actual or planned working times. Advance entries are labeled PLANNED in Excel; confirm actual times on the duty date.</small>
+<small>Enter actual or planned working times. Confirm actual times on the duty date. Advance entries remain editable.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
 <p id="attCloudStatus" role="status" style="margin:0;font-size:12px;color:#52677d">Checking shared attendance…</p><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
@@ -156,7 +156,7 @@ const holidayValue=value=>['regular','special','working','none'].includes(value)
 const holidayLabel=value=>value==='regular'?'REGULAR HOLIDAY':value==='special'?'SPECIAL HOLIDAY':value==='working'?'SPECIAL WORKING DAY':'';
 const effectiveHoliday=(date,value)=>holidayValue(value)==='auto'?calendarHoliday(date):holidayValue(value);
 function showHoliday(select,date,value){const mode=holidayValue(value),known=Object.hasOwn(phHolidayCalendar,String(date).slice(0,4));select.options[0].textContent='Auto · '+(known?(holidayLabel(calendarHoliday(date))||'No holiday'):'Year not loaded');select.value=mode;}
-function attendanceRemarks(r,date){return [isRest(r)?'':r?.site||'',holidayLabel(effectiveHoliday(date,r?.holiday)),r?.planned?'PLANNED':''].filter(Boolean).join(' - ')||null;}
+function attendanceRemarks(r,date){return [isRest(r)?'':r?.site||'',holidayLabel(effectiveHoliday(date,r?.holiday))].filter(Boolean).join(' - ')||null;}
 function withHoliday(row,value){const next={...row};if(holidayValue(value)!=='auto')next.holiday=value;else delete next.holiday;return next;}
 const active=r=>Object.values(r).find(x=>!isRest(x)&&!x.planned&&x.start&&!x.end);
 const futureOut=(r,now)=>!!(r?.start&&r.end&&Date.parse(r.end)>now);
