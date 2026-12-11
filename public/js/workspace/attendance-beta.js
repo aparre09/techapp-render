@@ -1,4 +1,4 @@
-/* Attendance beta: isolated device-local records; not payroll approved. */
+/* Attendance: account-scoped shared records with device-local cache. */
 (() => {
 'use strict';
 function calc(start,end){
@@ -68,7 +68,7 @@ host.innerHTML=`<style>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual working times. Excel updates automatically after both times are valid.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
-<div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
+<p id="attCloudStatus" role="status" style="margin:0;font-size:12px;color:#52677d">Checking shared attendance…</p><div class="att-stats" id="attStats"></div><p id="attStatus" role="status" aria-live="polite"></p>
 `;
 form.before(host);form.hidden=true;
 const owner=()=>{try{return taOwner()||''}catch{return ''}};
@@ -78,6 +78,59 @@ const duration=n=>Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';
 const status=s=>$a('attStatus').textContent=s;
 function read(o){if(!o)throw Error('Sign in first.');const r=JSON.parse(localStorage.getItem(key(o))||'{}');if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Attendance storage invalid.');return r}
 function write(o,r){if(!o||o!==owner())throw Error('Account changed.');localStorage.setItem(key(o),JSON.stringify(r))}
+const attendancePath='.fileorg-attendance-v1.json', migrationKey=o=>key(o)+'.cloud-imported-v1';
+let syncTask=null,syncOwner='',syncAt=0;
+const syncLabel=msg=>$a('attCloudStatus').textContent=msg;
+async function sharedAttendance(o,change){
+ if(!o||o!==owner())throw Error('Sign in first.');
+ const local=read(o),importing=!localStorage.getItem(migrationKey(o)),library=root;
+ const check=()=>{if(o!==owner()||library!==root)throw Error('Account changed.')};
+ let result;
+ await window.techCloudTransaction('readwrite',async store=>{
+  check();const entry=await idbResult(store.get(attendancePath));check();
+  let data={schema:1,rows:{},deleted:{}};
+  if(entry){
+   if(entry.kind!=='file'||!entry.blob||entry.blob.size>262144)throw Error('Shared attendance file is invalid.');
+   data=JSON.parse(await entry.blob.text());
+   if(data?.schema!==1||!data.rows||typeof data.rows!=='object'||Array.isArray(data.rows)||!data.deleted||typeof data.deleted!=='object'||Array.isArray(data.deleted))throw Error('Shared attendance format is invalid.');
+  }
+  const before=JSON.stringify(data),rows=data.rows,conflicts=[];
+  if(importing)for(const [day,row] of Object.entries(local)){
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||row?.date!==day)throw Error('Invalid local attendance date.');
+   if(Object.hasOwn(rows,day)||Object.hasOwn(data.deleted,day)){if(JSON.stringify(rows[day])!==JSON.stringify(row))conflicts.push(day);continue;}
+   if(!isRest(row)&&row.start&&Object.values(rows).some(r=>!isRest(r)&&r.start&&Date.parse(row.start)<(r.end?Date.parse(r.end):Infinity)&&(row.end?Date.parse(row.end):Infinity)>Date.parse(r.start))){conflicts.push(day);continue;}
+   rows[day]=row;
+  }
+  const previous={...rows},value=change?change(rows):undefined;
+  for(const day of Object.keys(previous))if(!Object.hasOwn(rows,day))data.deleted[day]=true;
+  for(const day of Object.keys(rows))if(Object.hasOwn(data.deleted,day))delete data.deleted[day];
+  const serialized=JSON.stringify(data);
+  if(serialized!==before){
+   const blob=new Blob([serialized],{type:'application/json'});
+   if(blob.size>262144)throw Error('Shared attendance limit reached. No records changed.');
+   check();await idbResult(store.put({path:attendancePath,parent:'',name:attendancePath,kind:'file',id:entry?.id||browserEntryId(),modified:Date.now(),blob}));
+  }
+  result={rows,value,conflicts};
+ },false);
+ check();
+ if(importing){
+  if(result.conflicts.length)localStorage.setItem(key(o)+'.migration-backup',JSON.stringify({rows:local,conflicts:result.conflicts}));
+  localStorage.setItem(migrationKey(o),'1');
+ }
+ const changed=JSON.stringify(read(o))!==JSON.stringify(result.rows);
+ write(o,result.rows);
+ syncLabel(localStorage.getItem(key(o)+'.migration-backup')?'Synced · conflicting old entries retained in local backup':'Synced across your signed-in devices');
+ if(changed){refresh();paintFolder();if(dialog.open&&folderOwner===o)renderFolder();}
+ return result;
+}
+function syncAttendance(force=false){
+ const o=owner();if(!o)return Promise.resolve();
+ if(syncTask&&syncOwner===o)return syncTask;
+ if(pending||(!force&&syncOwner===o&&Date.now()-syncAt<12000))return Promise.resolve();
+ syncOwner=o;syncAt=Date.now();
+ const task=sharedAttendance(o).catch(e=>{if(owner()===o)syncLabel('Not synced · '+e.message)}).finally(()=>{if(syncTask===task)syncTask=null});
+ syncTask=task;return task;
+}
 const isRest=r=>r?.kind==='restday';
 const active=r=>Object.values(r).find(x=>!isRest(x)&&x.start&&!x.end);
 function toggleRestday(rows,today,now){
@@ -111,12 +164,12 @@ function renderAttendance(){
  for(const [label,value] of [['Time In',r?.start?clock(Date.parse(r.start)):'—'],['Time Out',r?.end?clock(Date.parse(r.end)):'—'],['Hours',rest?'Restday':v?duration(v.minutes):'—'],['Overtime',v?duration(v.ot):'—'],['OT Night Diff.',v?duration(v.otNight):'—'],['Night Diff.',v?duration(v.night):'—']]){const d=document.createElement('div'),l=document.createElement('small'),b=document.createElement('strong');l.textContent=label;b.textContent=value;d.append(l,b);stats.append(d)}
 }
 const edit=$a('attEdit'),ed=$a('attEditDate'),es=$a('attEditStart'),ee=$a('attEditEnd'),en=$a('attEditNext'),ei=$a('attEditSite');
-let editOwner='',editQueue=Promise.resolve(),editVersion=0;
+let editOwner='',editQueue=Promise.resolve(),editVersion=0,editBaseline=null;
 const editStatus=msg=>$a('attEditStatus').textContent=msg;
 function closeEdit(){editVersion++;editOwner='';edit.hidden=true;ed.value=es.value=ee.value='';ei.replaceChildren();editStatus('')}
 function loadEdit(){
  const o=owner();editVersion++;if(!o||o!==editOwner)return closeEdit();
- const r=read(o)[ed.value],hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
+ const r=read(o)[ed.value];editBaseline=JSON.stringify(r||null);const hm=t=>new Date(Date.parse(t)+28800000).toISOString().slice(11,16);
  ei.replaceChildren(new Option('Select duty site',''),...sites.map(s=>new Option(taSiteDisplayName(s),s)));
  ei.value=r?.siteId||$a('attSite').value||'';es.value=r?.start?hm(r.start):'';ee.value=r?.end?hm(r.end):'';
  en.value=r?.end&&dateOf(Date.parse(r.end))!==ed.value?'1':'0';
@@ -132,14 +185,17 @@ function queueEdit(){
   if(pending){if(current())editStatus('Attendance action in progress. Use Save to retry.');return;}
   pending=true;
   try{
-   const now=Date.now(),rows=read(o);
+   const now=Date.now();
+   const result=await sharedAttendance(o,rows=>{
+   if(JSON.stringify(rows[d]||null)!==editBaseline)throw Error('Attendance changed on another device. Reselect the date before editing.');
    if(!d||d>dateOf(now)||!sites.includes(siteId))throw Error('Select a past or current date and duty site.');
    if(isRest(rows[d]))throw Error('Undo Restday before editing.');
    const start=new Date(d+'T'+a+':00+08:00').toISOString(),end=new Date(Date.parse(d+'T'+b+':00+08:00')+next*86400000).toISOString();
    if(Date.parse(start)>now||Date.parse(end)>now)throw Error('Times cannot be in the future.');
    calc(start,end);
    for(const [day,r] of Object.entries(rows)){if(day!==d&&!isRest(r)&&r.start&&Date.parse(start)<(r.end?Date.parse(r.end):Infinity)&&Date.parse(end)>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
-   rows[d]={...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString()};write(o,rows);refresh();
+   rows[d]={...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString()};
+   });const rows=result.rows;if(o===editOwner&&ed.value===d)editBaseline=JSON.stringify(rows[d]||null);refresh();
    try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+book.warning)}
    catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Save to retry. '+e.message)}
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
@@ -227,36 +283,42 @@ async function saveCutoff(o,c,rows,testing=false){
 }
 function periods(rows){return [...new Map(Object.keys(rows).map(d=>{const c=cutoff(d);return [c.from,c]})).values()].sort((a,b)=>b.from.localeCompare(a.from))}
 async function punch(isIn){
- if(pending)return;let o,rows,d;const testing=false;
- try{o=owner();rows=read(o);const now=new Date(),today=dateOf(now.getTime()),site=$a('attSite'),open=active(rows);
- if(isIn){if(open||rows[today])throw Error('Attendance already exists.');if(!site.value||!sites.includes(site.value))throw Error('Select a duty site.');d=today;rows[d]={date:d,start:now.toISOString(),end:null,siteId:site.value,site:site.selectedOptions[0].textContent}}
- else{if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());d=open.date;rows[d]={...open,end:now.toISOString()}}
- pending=true;write(o,rows);refresh();status('Attendance recorded. Creating cutoff Excel…');
- try{const book=await saveCutoff(o,cutoff(d),rows,testing);if(owner()===o)status((testing?'Test ':'')+(isIn?'Time In':'Time Out')+' recorded. DTR saved in Attendance Report.'+(book.warning?' '+book.warning:''))}
- catch(e){if(owner()===o)status('Attendance saved; Excel not yet saved. Open Attendance Report to retry. '+e.message)}
- }catch(e){status(e.message)}finally{pending=false;refresh();paintFolder()}
+ if(pending)return;let o='';
+ pending=true;refresh();
+ try{
+  o=owner();const now=new Date(),today=dateOf(now.getTime()),site=$a('attSite'),siteId=site.value,siteLabel=site.selectedOptions[0]?.textContent||'';
+  const {rows,value:d}=await sharedAttendance(o,rows=>{
+   const open=active(rows);
+   if(isIn){if(open||rows[today])throw Error('Attendance already exists on a signed-in device.');if(!sites.includes(siteId))throw Error('Select a duty site.');rows[today]={date:today,start:now.toISOString(),end:null,siteId,site:siteLabel};return today;}
+   if(!open)throw Error('Time In required.');calc(open.start,now.toISOString());rows[open.date]={...open,end:now.toISOString()};return open.date;
+  });
+  refresh();status('Attendance synced. Updating cutoff Excel…');
+  try{const book=await saveCutoff(o,cutoff(d),rows);if(owner()===o)status((isIn?'Time In':'Time Out')+' synced. DTR saved in Attendance Report.'+(book.warning?' '+book.warning:''))}
+  catch(e){if(owner()===o)status('Attendance synced; Excel can be regenerated in Attendance Report. '+e.message)}
+ }catch(e){if(o===owner())status(e.message)}finally{pending=false;refresh();paintFolder();void syncAttendance(true)}
 }
 async function markRestday(){
- if(pending)return;
- let o='';
+ if(pending)return;let o='';pending=true;refresh();
  try{
-  o=owner();const now=new Date(),today=dateOf(now.getTime()),rows=read(o);
-  if(isRest(rows[today])&&!confirm('Undo the Restday for '+today+'?'))return;
-  const marked=toggleRestday(rows,today,now.toISOString()),c=cutoff(today);
-  pending=true;write(o,rows);refresh();
-  status(marked?'Restday recorded. Updating cutoff Excel…':'Restday removed. Updating cutoff Excel…');
+  o=owner();const now=new Date(),today=dateOf(now.getTime()),existing=read(o)[today];
+  if(isRest(existing)&&!confirm('Undo the Restday for '+today+'?'))return;
+  const {rows,value:marked}=await sharedAttendance(o,rows=>{
+   if(JSON.stringify(rows[today]||null)!==JSON.stringify(existing||null))throw Error('Attendance changed on another device. Refresh and retry.');
+   return toggleRestday(rows,today,now.toISOString());
+  }),c=cutoff(today);
+  refresh();status('Attendance synced. Updating cutoff Excel…');
   try{
    if(c.dates.some(d=>rows[d]))await saveCutoff(o,c,rows);
    else await taAttendanceStorage(o,latest=>latest.filter(x=>x.from!==c.from),'attendance-cutoff-v2');
-   if(owner()===o)status(marked?'Restday recorded in Number of Hours / Minutes.':'Restday removed. You can now Time In.');
-  }catch(e){if(owner()===o)status('Attendance updated. Excel cache not updated; open Attendance Report to regenerate. '+e.message)}
- }catch(e){if(o===owner())status(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder();}
+   if(owner()===o)status(marked?'Restday synced in Number of Hours / Minutes.':'Restday removed on your devices.');
+  }catch(e){if(owner()===o)status('Attendance synced. Excel can be regenerated. '+e.message)}
+ }catch(e){if(o===owner())status(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder();void syncAttendance(true)}
 }
 $a('attRest').onclick=()=>void markRestday();
 $a('attIn').onclick=()=>void punch(true);$a('attOut').onclick=()=>void punch(false);$a('attSite').onchange=refresh;
 
 const dialog=document.createElement('dialog');dialog.id='attFolderDialog';dialog.setAttribute('aria-labelledby','attFolderTitle');
-dialog.innerHTML='<style>#attFolderDialog{box-sizing:border-box;width:min(1280px,calc(100vw - 32px));height:min(830px,calc(100dvh - 28px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 28px);padding:0;border:1px solid #d5e0ed;border-radius:20px;color:#24384d;background:#fff;overflow:hidden}#attFolderDialog[open]{display:flex;flex-direction:column}#attFolderDialog::backdrop{background:#14263a99}#attFolderDialog .att-head{background:linear-gradient(110deg,#fff,#cce1fb);display:flex;align-items:center;gap:14px;padding:20px 24px;border-bottom:1px solid #cbd9e7;flex:none}#attFolderDialog .att-head svg{width:44px;height:44px}#attFolderDialog h2{margin:3px 0 0;font-size:23px}#attFolderDialog .att-head-copy{flex:1;min-width:0}#attFolderDialog .att-toolbar{background:#f5f7fb;padding:12px 24px;display:grid;gap:10px;border-bottom:1px solid #dce3ec}#attFolderDialog .att-search{width:100%;box-sizing:border-box;border:1px solid #d4dce6;border-radius:10px;padding:13px;background:#fff}#attFolderDialog .att-controls{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}#attFolderDialog .att-controls select{width:auto;max-width:100%}#attFolderDialog .att-excel{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:9px;background:#20364e;color:white;font-weight:600}#attFolderDialog .att-excel svg{width:18px;height:22px}#attFolderDialog .att-body{display:grid;grid-template-columns:230px minmax(0,1fr);flex:1;min-height:0}#attFolderDialog .att-tree{background:#f5f7fb;border-right:1px solid #dbe3ed;padding:15px 10px;overflow:auto}#attFolderDialog .att-tree-label{font-size:11px;letter-spacing:.08em;margin:4px 6px 14px;color:#617589}#attFolderDialog .att-tree button{width:100%;text-align:left;white-space:normal;background:transparent;border:1px solid transparent;padding:8px;border-radius:6px;color:#2e435b;font-size:13px}#attFolderDialog .att-tree button[aria-current=true]{background:#dce8f6;border-color:#c7d7e9;font-weight:650}#attFolderDialog .att-tree .att-child{padding-left:23px}#attFolderDialog .att-table-wrap{overflow:auto;min-width:0}#attFolderDialog table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}#attFolderDialog th{background:#eaf0f6;color:#53697e;padding:14px 16px;font-size:11px;text-transform:uppercase;white-space:nowrap}#attFolderDialog td{padding:17px 16px;border-bottom:1px solid #e2e8ef;vertical-align:middle}#attFolderDialog tbody tr:nth-child(even){background:#f4f7fa}#attFolderDialog .att-name{display:flex;align-items:center;gap:12px;min-width:0}#attFolderDialog .att-name svg{width:25px;height:31px;flex:none}#attFolderDialog .att-name button{border:0;background:transparent;padding:0;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;color:#2d4968;font-weight:600}#attFolderDialog details summary{cursor:pointer;list-style:none;text-align:center;border:1px solid #dce3ec;background:white;border-radius:9px;padding:7px 12px;font-size:18px}#attFolderDialog details summary::-webkit-details-marker{display:none}#attFolderDialog .att-menu{display:grid;gap:4px;margin-top:5px}#attFolderDialog .att-menu button{white-space:nowrap;padding:6px 10px}#attFolderDialog .att-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f7f9fc;padding:12px 24px;border-top:1px solid #e0e7ef;flex:none}#attFolderDialog .att-footer p{margin:0;font-size:12px;color:#52677d}#attFolderDialog .att-empty{padding:24px;text-align:center;color:#52677d}#attFolderDialog .att-test-tag{font-size:11px;color:#96620d;display:block;font-weight:600}@media(max-width:700px){#attFolderDialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);height:calc(100dvh - 20px);max-height:calc(100dvh - 20px);border-radius:14px}#attFolderDialog .att-head,#attFolderDialog .att-toolbar,#attFolderDialog .att-footer{padding:10px}#attFolderDialog h2{font-size:18px}#attFolderDialog .att-head svg{width:32px;height:32px}#attFolderDialog .att-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#attFolderDialog .att-tree{display:flex;gap:4px;border-right:0;border-bottom:1px solid #dbe3ed;padding:6px;overflow:auto}#attFolderDialog .att-tree-label{display:none}#attFolderDialog .att-tree button{width:auto;flex:none;padding:6px 10px}#attFolderDialog th,#attFolderDialog td{padding:10px 8px}#attFolderDialog .att-format,#attFolderDialog .att-updated{display:none}#attFolderDialog .att-name{gap:5px}#attFolderDialog .att-name svg{width:18px;height:24px}#attFolderDialog .att-name button{font-size:12px}#attFolderDialog .att-date-cell{font-size:11px}#attFolderDialog .att-menu button{font-size:11px}}</style><header class="att-head"><span id="attFolderIcon"></span><div class="att-head-copy"><small>Report Type › Attendance Report</small><h2 id="attFolderTitle">Attendance Report</h2></div><button type="button" id="attFolderBack">← Back</button><button type="button" id="attFolderClose" aria-label="Close">×</button></header><div class="att-toolbar"><input class="att-search" id="attFolderSearch" type="search" placeholder="Search Excel files or folders…" aria-label="Search Excel files or folders"><div class="att-date-filter"><label for="attFolderDate">Attendance date</label><input type="date" id="attFolderDate"><button type="button" id="attDateClear">All dates</button></div><div class="att-controls"><select id="attFolderSort" aria-label="Sort files"><option value="newest">Newest report first</option><option value="oldest">Oldest report first</option><option value="name">Name A–Z</option></select><span class="att-excel" id="attExcelTab">Excel</span></div></div><div class="att-body"><aside class="att-tree" id="attTree" aria-label="Folders"></aside><div class="att-table-wrap"><table><thead><tr><th>File name</th><th class="att-format">Format</th><th>Cutoff date</th><th class="att-updated">Updated</th><th>Actions</th></tr></thead><tbody id="attFolderList"></tbody></table><div class="att-empty" id="attEmpty" hidden></div></div></div><footer class="att-footer"><p id="attFolderStatus" role="status">Files are stored on this device.</p><button type="button" class="primary" id="attFolderBottom">Close</button></footer>';
+dialog.innerHTML='<style>#attFolderDialog{box-sizing:border-box;width:min(1280px,calc(100vw - 32px));height:min(830px,calc(100dvh - 28px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 28px);padding:0;border:1px solid #d5e0ed;border-radius:20px;color:#24384d;background:#fff;overflow:hidden}#attFolderDialog[open]{display:flex;flex-direction:column}#attFolderDialog::backdrop{background:#14263a99}#attFolderDialog .att-head{background:linear-gradient(110deg,#fff,#cce1fb);display:flex;align-items:center;gap:14px;padding:20px 24px;border-bottom:1px solid #cbd9e7;flex:none}#attFolderDialog .att-head svg{width:44px;height:44px}#attFolderDialog h2{margin:3px 0 0;font-size:23px}#attFolderDialog .att-head-copy{flex:1;min-width:0}#attFolderDialog .att-toolbar{background:#f5f7fb;padding:12px 24px;display:grid;gap:10px;border-bottom:1px solid #dce3ec}#attFolderDialog .att-search{width:100%;box-sizing:border-box;border:1px solid #d4dce6;border-radius:10px;padding:13px;background:#fff}#attFolderDialog .att-controls{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}#attFolderDialog .att-controls select{width:auto;max-width:100%}#attFolderDialog .att-excel{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:9px;background:#20364e;color:white;font-weight:600}#attFolderDialog .att-excel svg{width:18px;height:22px}#attFolderDialog .att-body{display:grid;grid-template-columns:230px minmax(0,1fr);flex:1;min-height:0}#attFolderDialog .att-tree{background:#f5f7fb;border-right:1px solid #dbe3ed;padding:15px 10px;overflow:auto}#attFolderDialog .att-tree-label{font-size:11px;letter-spacing:.08em;margin:4px 6px 14px;color:#617589}#attFolderDialog .att-tree button{width:100%;text-align:left;white-space:normal;background:transparent;border:1px solid transparent;padding:8px;border-radius:6px;color:#2e435b;font-size:13px}#attFolderDialog .att-tree button[aria-current=true]{background:#dce8f6;border-color:#c7d7e9;font-weight:650}#attFolderDialog .att-tree .att-child{padding-left:23px}#attFolderDialog .att-table-wrap{overflow:auto;min-width:0}#attFolderDialog table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}#attFolderDialog th{background:#eaf0f6;color:#53697e;padding:14px 16px;font-size:11px;text-transform:uppercase;white-space:nowrap}#attFolderDialog td{padding:17px 16px;border-bottom:1px solid #e2e8ef;vertical-align:middle}#attFolderDialog tbody tr:nth-child(even){background:#f4f7fa}#attFolderDialog .att-name{display:flex;align-items:center;gap:12px;min-width:0}#attFolderDialog .att-name svg{width:25px;height:31px;flex:none}#attFolderDialog .att-name button{border:0;background:transparent;padding:0;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;color:#2d4968;font-weight:600}#attFolderDialog details summary{cursor:pointer;list-style:none;text-align:center;border:1px solid #dce3ec;background:white;border-radius:9px;padding:7px 12px;font-size:18px}#attFolderDialog details summary::-webkit-details-marker{display:none}#attFolderDialog .att-menu{display:grid;gap:4px;margin-top:5px}#attFolderDialog .att-menu button{white-space:nowrap;padding:6px 10px}#attFolderDialog .att-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f7f9fc;padding:12px 24px;border-top:1px solid #e0e7ef;flex:none}#attFolderDialog .att-footer p{margin:0;font-size:12px;color:#52677d}#attFolderDialog .att-empty{padding:24px;text-align:center;color:#52677d}#attFolderDialog .att-test-tag{font-size:11px;color:#96620d;display:block;font-weight:600}@media(max-width:700px){#attFolderDialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);height:calc(100dvh - 20px);max-height:calc(100dvh - 20px);border-radius:14px}#attFolderDialog .att-head,#attFolderDialog .att-toolbar,#attFolderDialog .att-footer{padding:10px}#attFolderDialog h2{font-size:18px}#attFolderDialog .att-head svg{width:32px;height:32px}#attFolderDialog .att-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#attFolderDialog .att-tree{display:flex;gap:4px;border-right:0;border-bottom:1px solid #dbe3ed;padding:6px;overflow:auto}#attFolderDialog .att-tree-label{display:none}#attFolderDialog .att-tree button{width:auto;flex:none;padding:6px 10px}#attFolderDialog th,#attFolderDialog td{padding:10px 8px}#attFolderDialog .att-format,#attFolderDialog .att-updated{display:none}#attFolderDialog .att-name{gap:5px}#attFolderDialog .att-name svg{width:18px;height:24px}#attFolderDialog .att-name button{font-size:12px}#attFolderDialog .att-date-cell{font-size:11px}#attFolderDialog .att-menu button{font-size:11px}}</style><header class="att-head"><span id="attFolderIcon"></span><div class="att-head-copy"><small>Report Type › Attendance Report</small><h2 id="attFolderTitle">Attendance Report</h2></div><button type="button" id="attFolderBack">← Back</button><button type="button" id="attFolderClose" aria-label="Close">×</button></header><div class="att-toolbar"><input class="att-search" id="attFolderSearch" type="search" placeholder="Search Excel files or folders…" aria-label="Search Excel files or folders"><div class="att-date-filter"><label for="attFolderDate">Attendance date</label><input type="date" id="attFolderDate"><button type="button" id="attDateClear">All dates</button></div><div class="att-controls"><select id="attFolderSort" aria-label="Sort files"><option value="newest">Newest report first</option><option value="oldest">Oldest report first</option><option value="name">Name A–Z</option></select><span class="att-excel" id="attExcelTab">Excel</span></div></div><div class="att-body"><aside class="att-tree" id="attTree" aria-label="Folders"></aside><div class="att-table-wrap"><table><thead><tr><th>File name</th><th class="att-format">Format</th><th>Cutoff date</th><th class="att-updated">Updated</th><th>Actions</th></tr></thead><tbody id="attFolderList"></tbody></table><div class="att-empty" id="attEmpty" hidden></div></div></div><footer class="att-footer"><p id="attFolderStatus" role="status">Excel is generated from shared attendance records.</p><button type="button" class="primary" id="attFolderBottom">Close</button></footer>';
 document.body.append(dialog);$a('attFolderIcon').append(reportTypeFolderIcon('WEEKLY-MONITORING'));$a('attExcelTab').prepend(documentGlyph('Excel'));
 let folderOwner='',folderScope='real',folderBusy=false,actionTarget=null;
 const removedKey=o=>key(o)+'.removed-cutoffs';
@@ -303,9 +365,9 @@ $a('attFolderClose').onclick=$a('attFolderBottom').onclick=()=>dialog.close();
 $a('attFolderBack').onclick=()=>dialog.close();$a('attFolderSearch').oninput=$a('attFolderSort').onchange=$a('attFolderDate').onchange=()=>renderFolder();$a('attDateClear').onclick=()=>{$a('attFolderDate').value='';renderFolder()};
 function folderEntries(o){const result=[];for(const [testing,rows] of [[false,read(o)]])for(const c of visiblePeriods(o,rows)){const name=dtrFilename(c,employee(o)).replace(/\.xlsx$/i,testing?'_TEST.xlsx':'.xlsx');const updated=Math.max(0,...c.dates.map(d=>Date.parse(rows[d]?.end||rows[d]?.start||rows[d]?.recordedAt||'')||0));result.push({testing,c,name,updated})}return result}
 function folderButton(label,scope,child=false){const b=document.createElement('button');b.type='button';b.className=child?'att-child':'';b.textContent='📁 '+label;b.setAttribute('aria-current',String(folderScope===scope));b.onclick=()=>{folderScope=scope;renderFolder()};return b}
-async function fileAction(o,e,preview,btn){if(folderBusy||pending||owner()!==o||folderOwner!==o)return;folderBusy=true;btn.disabled=true;try{const rows=e.testing?readTest(o):read(o);if(!visiblePeriods(o,rows).some(c=>c.from===e.c.from))throw Error('Cutoff no longer available.');let book;try{book=await saveCutoff(o,e.c,rows,e.testing)}catch(err){if(owner()!==o||folderOwner!==o)throw err;book=await makeBook(o,e.c,rows,e.testing);book.warning=[book.warning,'Excel cache could not be updated; original attendance is retained.'].filter(Boolean).join(' ')}if(owner()!==o||folderOwner!==o)return;if(preview){if(book.warning)setFolderStatus(o,book.warning);const file=new File([book.blob],book.name,{type:mime});await showSavedPreview({name:book.name,category:'ATTENDANCE-REPORT',handle:{getFile:async()=>file}},'fit')}else{download(book.blob,book.name);setFolderStatus(o,'Excel downloaded.'+(book.warning?' '+book.warning:''))}}catch(err){setFolderStatus(o,err.message)}finally{folderBusy=false;btn.disabled=false}}
+async function fileAction(o,e,preview,btn){if(folderBusy||pending||owner()!==o||folderOwner!==o)return;folderBusy=true;btn.disabled=true;try{if(!e.testing)await sharedAttendance(o);const rows=e.testing?readTest(o):read(o);if(!visiblePeriods(o,rows).some(c=>c.from===e.c.from))throw Error('Cutoff no longer available.');let book;try{book=await saveCutoff(o,e.c,rows,e.testing)}catch(err){if(owner()!==o||folderOwner!==o)throw err;book=await makeBook(o,e.c,rows,e.testing);book.warning=[book.warning,'Excel cache could not be updated; original attendance is retained.'].filter(Boolean).join(' ')}if(owner()!==o||folderOwner!==o)return;if(preview){if(book.warning)setFolderStatus(o,book.warning);const file=new File([book.blob],book.name,{type:mime});await showSavedPreview({name:book.name,category:'ATTENDANCE-REPORT',handle:{getFile:async()=>file}},'fit')}else{download(book.blob,book.name);setFolderStatus(o,'Excel downloaded.'+(book.warning?' '+book.warning:''))}}catch(err){setFolderStatus(o,err.message)}finally{folderBusy=false;btn.disabled=false}}
 function renderFolder(){const o=folderOwner;if(!o||o!==owner())return;if(actionAnchor&&dialog.contains(actionAnchor))closeActionMenu();try{const entries=folderEntries(o),tree=$a('attTree'),body=$a('attFolderList');tree.replaceChildren();body.replaceChildren();const label=document.createElement('div');label.className='att-tree-label';label.textContent='FOLDERS';tree.append(label,folderButton('Attendance Report','all'),folderButton('Daily Time Record','real',true));if(entries.some(x=>x.testing)||folderScope==='test')tree.append(folderButton('Test records','test',true));$a('attFolderTitle').textContent='Attendance Report · '+(folderScope==='test'?'Test records':'Daily Time Record');const q=$a('attFolderSearch').value.trim().toLowerCase(),sort=$a('attFolderSort').value;const selectedDate=$a('attFolderDate').value;const list=entries.filter(e=>(folderScope==='all'||(folderScope==='test')===e.testing)&&(!selectedDate||(e.c.from<=selectedDate&&selectedDate<=e.c.to))&&(!q||[e.name,e.c.from,e.c.to,e.testing?'test records':'daily time record'].join(' ').toLowerCase().includes(q))).sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):sort==='oldest'?a.c.from.localeCompare(b.c.from):b.c.from.localeCompare(a.c.from)||Number(a.testing)-Number(b.testing));for(const e of list){const tr=document.createElement('tr'),nameTd=document.createElement('td'),wrap=document.createElement('div'),name=document.createElement('button');wrap.className='att-name';name.type='button';name.textContent=e.name;name.onclick=()=>void fileAction(o,e,true,name);wrap.append(documentGlyph('Excel'),name);nameTd.append(wrap);if(e.testing){const tag=document.createElement('small');tag.className='att-test-tag';tag.textContent='TEST · not an official DTR';nameTd.append(tag)}const td=(v,cls='')=>{const t=document.createElement('td');t.className=cls;t.textContent=v;return t};const actions=document.createElement('td'),actionWrap=document.createElement('div'),more=moreButton('Actions for '+e.name,()=>openActions(o,e,more));actionWrap.className='file-actions';actionWrap.append(more);actions.append(actionWrap);tr.append(nameTd,td('Excel','att-format'),td(e.c.from.replaceAll('-','/')+' – '+e.c.to.replaceAll('-','/'),'att-date-cell'),td(e.updated?relativeUpdated(e.updated):'Unknown','att-updated'),actions);body.append(tr)}$a('attEmpty').hidden=!!list.length;$a('attEmpty').textContent=q||selectedDate?'No matching files.':'No DTR files yet. Time In to create a cutoff.'}catch(e){setFolderStatus(o,e.message)}}
-function openFolder(){const o=owner();if(!o)return;folderOwner=o;folderScope='real';$a('attFolderSearch').value='';$a('attFolderDate').value='';$a('attFolderStatus').textContent='Files are stored on this device.';if(!dialog.open)dialog.showModal();renderFolder()}
+function openFolder(){const o=owner();if(!o)return;folderOwner=o;folderScope='real';$a('attFolderSearch').value='';$a('attFolderDate').value='';$a('attFolderStatus').textContent='Excel is generated from shared attendance records.';if(!dialog.open)dialog.showModal();renderFolder();void syncAttendance(true)}
 function paintFolder(){
  try{const cards=$a('categoryCards'),o=owner();if(!cards||!o)return;
  let wrap=cards.querySelector('[data-attendance-folder]');if(!wrap){wrap=document.createElement('div');wrap.className='category-shell';wrap.dataset.attendanceFolder='true';const button=document.createElement('button');button.className='category-card';button.type='button';button.setAttribute('aria-label','Open Attendance Report files');button.setAttribute('aria-haspopup','dialog');button.append(reportTypeFolderIcon('DAILY-REPORT'));const title=document.createElement('strong');title.textContent='Attendance Report';const count=document.createElement('span');count.className='att-count';const link=document.createElement('span');link.className='category-open';link.textContent='Browse files →';button.append(title,count,link);button.onclick=openFolder;wrap.append(button);cards.append(wrap)}
@@ -314,8 +376,10 @@ function paintFolder(){
  }catch(e){console.warn('Attendance folder:',e)}
 }
 const cards=$a('categoryCards');if(cards)new MutationObserver(()=>paintFolder()).observe(cards,{childList:true});
-window.taAttendanceRefresh=()=>{refresh();paintFolder()};
+window.taAttendanceRefresh=()=>{refresh();paintFolder();if(!host.closest('[hidden]')||dialog.open)void syncAttendance()};
+window.addEventListener('focus',()=>{if(!host.closest('[hidden]')||dialog.open)void syncAttendance(true)});
+window.addEventListener('online',()=>{if(!host.closest('[hidden]')||dialog.open)void syncAttendance(true)});
 window.addEventListener('storage',()=>{refresh();paintFolder();if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''}else if(dialog.open){closeActions();renderFolder()}});
-setInterval(()=>{if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''};if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||lastRenderedDate!==dateOf(Date.now()))refresh()}},1000);
+setInterval(()=>{if(dialog.open&&owner()!==folderOwner){closeActions();dialog.close();$a('attFolderList').replaceChildren();folderOwner=''};if(!host.closest('[hidden]')){$a('attClock').textContent=clock(Date.now());if(owner()!==previousOwner||lastRenderedDate!==dateOf(Date.now()))refresh();}if(!host.closest('[hidden]')||dialog.open)void syncAttendance()},1000);
 refresh();paintFolder();
 })();
