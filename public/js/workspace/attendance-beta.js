@@ -71,7 +71,7 @@ host.innerHTML=`<style>
 @media(max-width:480px){#taAttendanceBeta{padding:12px;gap:10px}#taAttendanceBeta .att-hero{padding:13px}#taAttendanceBeta .att-clock{font-size:34px}}
 </style>
 <div class="att-hero"><div class="att-hero-top"><span>DAILY TIME RECORD</span><div class="att-menu-wrap"><span class="att-state" id="attState">Ready</span><button type="button" id="attMore" aria-label="Attendance actions" aria-expanded="false" aria-haspopup="dialog" aria-controls="attMoreMenu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div></div><div id="attClock" class="att-clock"></div><div class="att-date"><span>Date: </span><time id="attDate"></time></div></div>
-<dialog id="attMoreMenu" hidden aria-labelledby="attMenuTitle"><div class="att-popup-head"><h3 id="attMenuTitle">Attendance</h3><button type="button" class="att-close" id="attMoreClose" aria-label="Close attendance options">×</button></div><button class="att-option" type="button" id="attEditToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16 4l4 4L9 19l-5 1 1-5z"/></svg><span>Edit</span></button><button class="att-option" type="button" id="attAddEntry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></button><button class="att-option" type="button" id="attOpenRecords" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 14h16M10 9v12"/></svg><span>Attendance Record</span></button></dialog>
+<dialog id="attMoreMenu" hidden aria-labelledby="attMenuTitle"><div class="att-popup-head"><h3 id="attMenuTitle">Attendance</h3><button type="button" class="att-close" id="attMoreClose" aria-label="Close attendance options">×</button></div><button class="att-option" type="button" id="attEditToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16 4l4 4L9 19l-5 1 1-5z"/></svg><span>Edit</span></button><button class="att-option" type="button" id="attOpenRecords" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 14h16M10 9v12"/></svg><span>Attendance Record</span></button></dialog>
 <div class="att-buttons"><label>Duty site<select id="attSite"></select></label><label>Holiday<select id="attHoliday"><option value="auto">Auto · PH calendar</option><option value="none">No holiday</option><option value="regular">Regular Holiday</option><option value="special">Special Holiday</option><option value="working">Special Working Day</option></select></label></div>
 <div class="att-buttons"><button type="button" id="attIn" style="background:#16834d;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m12-9h5v18h-5"/></svg>Time In</button><button type="button" id="attOut" style="background:#b53b3b;color:white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 7l5 5-5 5m5-5H7m2-9H4v18h5"/></svg>Time Out</button><button type="button" id="attRest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg><span id="attRestLabel">Restday</span></button></div>
 <div id="attEdit" hidden><div class="att-edit-head"><h3 id="attEditTitle">Edit attendance</h3><button type="button" class="att-close" id="attEditClose" aria-label="Close attendance editor">×</button></div>
@@ -244,12 +244,10 @@ function queueEdit(){
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
 }
-function openAttendanceEditor(add=false){closeAttendanceMenu();editOwner=owner();if(!editOwner)return;const rows=read(editOwner),today=dateOf(Date.now());let selected=checkoutTarget(rows,Date.now())?.date||today;
- if(add){selected=today;while(rows[selected])selected=dateOf(Date.parse(selected+'T00:00:00+08:00')+86400000);}
+function openAttendanceEditor(){closeAttendanceMenu();editOwner=owner();if(!editOwner)return;const rows=read(editOwner),today=dateOf(Date.now());let selected=checkoutTarget(rows,Date.now())?.date||today;
  edit.hidden=false;ed.removeAttribute('max');ed.value=selected;loadEdit();ed.focus();
 }
-$a('attEditToggle').onclick=()=>openAttendanceEditor(false);
-$a('attAddEntry').onclick=()=>openAttendanceEditor(true);
+$a('attEditToggle').onclick=()=>openAttendanceEditor();
 $a('attEditClose').onclick=closeEdit;
 ed.onchange=loadEdit;eh.onchange=()=>{const o=editOwner,d=ed.value,value=eh.value;if(!o||o!==owner())return;const current=read(o)[d];if(!current){if(es.value&&ee.value)queueEdit();return;}void saveHoliday(o,d,value,editBaseline,true);};for(const field of [es,ep,ee,en,ei])field.addEventListener('change',queueEdit);$a('attEditSave').onclick=queueEdit;
 async function saveHoliday(o,d,value,expected,fromEditor=false){
@@ -442,7 +440,7 @@ $a('attOpenRecords').onclick=()=>{closeAttendanceMenu();openFolder();};
 function paintFolder(){
  try{
   const o=owner(),button=$a('attOpenRecords');
-  button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;$a('attAddEntry').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
+  button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
 
  }catch(e){console.warn('Attendance records:',e)}
 }
