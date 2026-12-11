@@ -106,10 +106,26 @@ const server=http.createServer((req,res)=>{
             const doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
             const v=ref=>Number(doc.querySelector('c[r="'+ref+'"] v').textContent);
             const rows=JSON.parse(localStorage.getItem(key));
+            const folder=document.querySelector('[data-attendance-folder] button');
+            if(!folder)throw Error('Attendance folder missing');
+            folder.click();
+            const count=()=>$('attFolderList').querySelectorAll('tr').length;
+            if(count()!==1)throw Error('Expected one attendance report');
+            $('attFolderList').querySelector('.att-more').click();
+            if(!$('attActionsPopup').open)throw Error('File actions popup did not open');
+            $('attActionDelete').click();$('attDeleteCancel').click();
+            if(count()!==1||!$('attDeleteConfirm').hidden)throw Error('Cancel did not preserve report');
+            $('attActionDelete').click();$('attDeleteApply').click();
+            await wait(()=>count()===0&&$('attFolderStatus').textContent.startsWith('Excel report deleted'));
+            if(JSON.stringify(JSON.parse(localStorage.getItem(key)))!==JSON.stringify(rows))throw Error('Deletion changed attendance records');
+            if((await taAttendanceStorage(o,null,'attendance-cutoff-v2')).length)throw Error('Deleted cache remains');
+            $('attFolderClose').click();folder.click();
+            if(count()!==0)throw Error('Deleted file reappeared after reopening');
+            $('attFolderClose').click();
             return {loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
           }finally{
             if(!$('attEdit').hidden)$('attEditToggle').click();
-            localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.taAttendanceRefresh();
+            if($('attActionsPopup')?.open)$('attActionsPopup').close();if($('attFolderDialog')?.open)$('attFolderDialog').close();localStorage.removeItem(key+'.removed-cutoffs');localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.taAttendanceRefresh();
           }
         });
         assert.deepEqual(correctedAttendance,{loaded:['08:45','19:00'],dates:['2026-12-01','2026-12-02'],books:1,first:[525,1140],second:[540,1080]});
