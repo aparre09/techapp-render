@@ -110,8 +110,9 @@ const server=http.createServer((req,res)=>{
             const doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
             const v=ref=>Number(doc.querySelector('c[r="'+ref+'"] v').textContent);
             const rows=JSON.parse(localStorage.getItem(key));
-            const folder=document.querySelector('[data-attendance-folder] button');
-            if(!folder)throw Error('Attendance folder missing');
+            if(document.querySelector('#categoryCards [data-attendance-folder]'))throw Error('Attendance must not appear in Report Types');
+            const folder=$('attOpenRecords');
+            if(!folder||folder.disabled)throw Error('Attendance records button missing');
             folder.click();
             const count=()=>$('attFolderList').querySelectorAll('tr').length;
             if(count()!==1)throw Error('Expected one attendance report');
@@ -845,7 +846,7 @@ const server=http.createServer((req,res)=>{
           const daily=[make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.docx'),make('MCIA','DAILY-REPORT','TR-2025-01-08-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2025-04-09-MCIA-DAILY-REPORT.pdf'),make('MCIA','DAILY-REPORT','TR-2026-07-09-MCIA-DAILY-REPORT.docx',{pending:true})];
           const pms=[make('MCIA','PMS','TR-2024-02-12-MCIA-PMS.docx')];
           const tech=[make('MCIA','TECHNICAL-REPORT','TR-2025-03-12-MCIA-T2-UPS.pdf'),make('MCIA','TECHNICAL-REPORT','TR-2025-03-14-MCIA-T2-SENSOR.docx'),make('MCIA','TECHNICAL-REPORT','TR-2025-08-11-MCIA-UNKNOWN-ISSUE.pdf')];
-          const weekly=[make('MCIA','WEEKLY-MONITORING','2025-01-06_2025-01-12-MCIA-WEEKLY-MONITORING.xlsx'),make('OTHER','WEEKLY-MONITORING','2025-01-06_2025-01-12-OTHER-WEEKLY-MONITORING.pdf')];
+          const weekly=[make('MCIA','WEEKLY-MONITORING','2025-01-06_2025-01-12-MCIA-WEEKLY-MONITORING.xlsx'),make('OTHER','WEEKLY-MONITORING','2025-01-06_2025-01-12-OTHER-WEEKLY-MONITORING.xlsx'),make('OTHER','WEEKLY-MONITORING','2025-01-06_2025-01-12-OTHER-WEEKLY-MONITORING.pdf')];
           try{
            sites=['MCIA','OTHER','EMPTY'];filter.replaceChildren(...sites.map(site=>new Option(site,site)));filter.value='MCIA';library=[...daily,...pms,...tech,...weekly];
            siteLocationFolders=()=>[{key:'T2',label:'T2'},{key:'T3',label:'T3'}];taOwner=()=> 'status-fixture';taVirtualEquipment={owner:taOwner(),site:'MCIA',signature:taVirtualSignature(tech,taOwner(),'MCIA'),ready:true,map:new Map(tech.map(r=>[r.path,{key:taVirtualReview,status:'status-review',revision:taReportIndexRevision(r)}]))};
@@ -854,21 +855,24 @@ const server=http.createServer((req,res)=>{
            const render=(key,rows,year='',month='',loc='',status='')=>{seed(key,rows);reportFilter=key;folderYear=year;folderMonth=month;folderLocation=loc;folderStatus=status;folderEquipment=null;renderReportFolders(true,rows);return read();};
            const dailyStatuses=render('DAILY-REPORT',daily),years=render('DAILY-REPORT',daily,'','','','resolved'),months=render('DAILY-REPORT',daily,'2025','','','resolved'),pmsYears=render('PMS',pms),pmsMonths=render('PMS',pms,'2024'),statuses=render('TECHNICAL-REPORT',tech),locations=render('TECHNICAL-REPORT',tech,'','','','status-review'),techYears=render('TECHNICAL-REPORT',tech,'','','T2','status-review'),techMonths=render('TECHNICAL-REPORT',tech,'2025','','T2','status-review'),weeklySites=render('WEEKLY-MONITORING',weekly);
            const search=Object.fromEntries([['DAILY-REPORT',daily],['PMS',pms],['TECHNICAL-REPORT',tech],['WEEKLY-MONITORING',weekly]].map(([key,rows])=>{seed(key,rows);return [key,taReportSearchFolders(key,'MCIA',rows,'2026').map(f=>({name:f.name,count:f.count}))];}));
+           const mciaIndex=taBuildExplorerIndex('WEEKLY-MONITORING','MCIA').files.map(x=>x.r.site);
+           filter.value='OTHER';const otherFolders=render('WEEKLY-MONITORING',weekly),otherIndex=taBuildExplorerIndex('WEEKLY-MONITORING','OTHER').files.map(x=>x.r.site);
+           filter.value='EMPTY';const emptyWeekly=render('WEEKLY-MONITORING',weekly),emptyIndex=taBuildExplorerIndex('WEEKLY-MONITORING','EMPTY').files.length;filter.value='MCIA';
            const afterDelete=render('DAILY-REPORT',daily.filter(r=>!r.name.includes('2025-04')),'2025','','','resolved');
            const afterSave=render('DAILY-REPORT',[...daily,make('MCIA','DAILY-REPORT','TR-2025-06-10-MCIA-DAILY-REPORT.pdf')],'2025','','','no-issue');
            const empty=render('PMS',[]),emptyMessage=$('folderNavGrid').textContent;
-           return {dailyStatuses,years,months,pmsYears,pmsMonths,statuses,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage};
+           return {dailyStatuses,years,months,pmsYears,pmsMonths,statuses,locations,techYears,techMonths,weeklySites,search,afterDelete,afterSave,empty,emptyMessage,mciaIndex,otherFolders,otherIndex,emptyWeekly,emptyIndex};
           }finally{sites=oldSites;library=oldLibrary;siteLocationFolders=oldPresets;filter.replaceChildren(...oldOptions);filter.value=oldSite;[reportFilter,folderYear,folderMonth,folderLocation,categoryFilter,folderStatus,folderStatusTarget]=oldFolder;taVirtualEquipment=oldVirtual;taOwner=oldOwner;renderLibrary();}
         });
         assert.deepEqual(nonempty.dailyStatuses,['Resolved','No Issue']);assert.deepEqual(nonempty.years,['2025']);assert.deepEqual(nonempty.months,['January 2025']);
         assert.deepEqual(nonempty.pmsYears,['2024']);assert.deepEqual(nonempty.pmsMonths,['February 2024']);
         assert.deepEqual(nonempty.statuses,['Status review']);assert.deepEqual(nonempty.locations,['T2','Location review']);assert.deepEqual(nonempty.techYears,['2025']);assert.deepEqual(nonempty.techMonths,['March 2025']);
-        assert.deepEqual(nonempty.weeklySites,['MCIA','OTHER']);assert.deepEqual(nonempty.afterDelete,['January 2025']);assert.deepEqual(nonempty.afterSave,['April 2025','June 2025']);
+        assert.deepEqual(nonempty.weeklySites,['MCIA']);assert.deepEqual(nonempty.mciaIndex,['MCIA']);assert.deepEqual(nonempty.otherFolders,['OTHER']);assert.deepEqual(nonempty.otherIndex,['OTHER']);assert.deepEqual(nonempty.emptyWeekly,[]);assert.equal(nonempty.emptyIndex,0);assert.deepEqual(nonempty.afterDelete,['January 2025']);assert.deepEqual(nonempty.afterSave,['April 2025','June 2025']);
         assert.deepEqual(nonempty.empty,[]);assert.match(nonempty.emptyMessage,/No folders with saved reports/);
         assert.deepEqual(nonempty.search['DAILY-REPORT'],[{name:'Resolved',count:1},{name:'2025',count:1},{name:'January 2025',count:1},{name:'No Issue',count:1},{name:'2025',count:1},{name:'April 2025',count:1}]);
         assert.deepEqual(nonempty.search['PMS'].map(f=>f.name),['2024','February 2024']);
         assert.deepEqual(nonempty.search['TECHNICAL-REPORT'].map(f=>f.name),['Status review','T2','2025','March 2025','Needs review','Location review','2025','August 2025','Needs review']);
-        assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA','OTHER']);
+        assert.deepEqual(nonempty.search['WEEKLY-MONITORING'].map(f=>f.name),['MCIA']);
         assert.ok(Object.values(nonempty.search).flat().every(f=>f.count>0));
         console.log('PASS: '+name+' only nonempty confirmed report folders and search results, including PDF-only folders, deletion and new file visibility.');
 
