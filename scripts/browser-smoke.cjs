@@ -73,41 +73,47 @@ const server=http.createServer((req,res)=>{
             const saved = await JSZip.loadAsync(await books[0].blob.arrayBuffer());
             const sheet = new DOMParser().parseFromString(await saved.file('xl/worksheets/sheet1.xml').async('string'), 'application/xml');
             const values = ['D8','E8','D9','C10'].map(ref => sheet.querySelector('c[r="' + ref + '"]').textContent);
-            const form = $('taManualDtr');
-            const dateField = form.elements.namedItem('date');
-            const startField = form.elements.namedItem('start');
-            const endField = form.elements.namedItem('end');
-            form.dataset.owner = owner;
-            delete form.dataset.loadedDate;
-            dateField.value = '2026-12-09';
-            await taManualBookState();
-            const loaded = [startField.value, endField.value];
-            // Change both time fields quickly without a separate Save click.
-            startField.value = '08:45';
-            startField.dispatchEvent(new Event('change'));
-            endField.value = '19:15';
-            endField.dispatchEvent(new Event('change'));
-            await taManualSaveQueue;
-            dateField.value = '2026-12-10';
-            dateField.dispatchEvent(new Event('change'));
-            await taManualBookState();
-            const previous = [startField.value, endField.value];
-            // Backfill a missing Time Out on another date.
-            endField.value = '18:30';
-            endField.dispatchEvent(new Event('change'));
-            await taManualSaveQueue;
-            const updated = (await taAttendanceStorage(owner, null, 'dtr-workbooks'))[0];
-            const first = await taDtrWorkbook(updated.blob, '2026-12-09', {});
-            const second = await taDtrWorkbook(updated.blob, '2026-12-10', {});
             owner = 'attendance-test-b';
             const other = await taAttendanceStorage(owner, null, 'dtr-workbooks');
-            return {values, books:books.length, other:other.length, loaded, previous, first:first.times, second:second.times};
+            return {values, books:books.length, other:other.length};
           } finally {
             taOwner = originalOwner;
           }
         });
-        assert.deepEqual(attendance, {values:['0.375','0.75','0','SUM(C8:C9)'], books:1, other:0, loaded:['09:00','18:00'], previous:['00:00',''], first:{start:'08:45',end:'19:15'}, second:{start:'00:00',end:'18:30'}});
+        assert.deepEqual(attendance, {values:['0.375','0.75','0','SUM(C8:C9)'], books:1, other:0});
         console.log('PASS: '+name+' DTR Excel saves time in and out on the same row and retains earlier dates.');
+        const correctedAttendance=await page.evaluate(async()=>{
+          const originalOwner=taOwner, originalRoot=root, originalSites=sites;
+          const page=document.querySelector('[data-page="attendance"]'),wasHidden=page.hidden;
+          const o='attendance-correction-fixture',key='techapp.attendance.beta.v1.'+o;
+          const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Attendance correction timed out: '+$('attEditStatus').textContent)};
+          try{
+            taOwner=()=>o;root={getFileHandle:async()=>{throw new DOMException('Not found','NotFoundError')}};sites=['MCIA'];
+            localStorage.setItem(key+'.name','Test Employee');localStorage.removeItem(key);
+            page.hidden=false;window.taAttendanceRefresh();
+            $('attEditToggle').click();$('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
+            $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            $('attEditStart').value='08:45';$('attEditStart').dispatchEvent(new Event('change'));$('attEditEnd').value='19:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            $('attEditDate').value='2026-12-02';$('attEditDate').dispatchEvent(new Event('change'));
+            $('attEditSite').value='MCIA';$('attEditStart').value='09:00';$('attEditEnd').value='18:00';$('attEditEnd').dispatchEvent(new Event('change'));
+            await wait(()=>$('attEditStatus').textContent.startsWith('Excel updated'));
+            $('attEditDate').value='2026-12-01';$('attEditDate').dispatchEvent(new Event('change'));
+            const loaded=[$('attEditStart').value,$('attEditEnd').value];
+            const books=await taAttendanceStorage(o,null,'attendance-cutoff-v2');
+            const zip=await JSZip.loadAsync(await books[0].blob.arrayBuffer());
+            const doc=new DOMParser().parseFromString(await zip.file('xl/worksheets/sheet1.xml').async('string'),'application/xml');
+            const v=ref=>Number(doc.querySelector('c[r="'+ref+'"] v').textContent);
+            const rows=JSON.parse(localStorage.getItem(key));
+            return {loaded,dates:Object.keys(rows).sort(),books:books.length,first:[Math.round(v('D13')*1440),Math.round(v('E13')*1440)],second:[Math.round(v('D14')*1440),Math.round(v('E14')*1440)]};
+          }finally{
+            if(!$('attEdit').hidden)$('attEditToggle').click();
+            localStorage.removeItem(key);localStorage.removeItem(key+'.name');page.hidden=wasHidden;taOwner=originalOwner;root=originalRoot;sites=originalSites;window.taAttendanceRefresh();
+          }
+        });
+        assert.deepEqual(correctedAttendance,{loaded:['08:45','19:00'],dates:['2026-12-01','2026-12-02'],books:1,first:[525,1140],second:[540,1080]});
+        console.log('PASS: '+name+' active attendance editor backfills missed dates, updates Excel and reloads corrections.');
 
         const uploadToolbar=await page.evaluate(()=>{const prev=taUploadStep;try{taUploadStep=2;upFileActions({wordFile:{name:'test.docx'}});const word=[...$('taUploadActions').querySelectorAll('button')].map(b=>[b.getAttribute('aria-label'),!!b.querySelector('svg'),b.textContent.trim()]);upFileActions({pdfFile:{name:'test.pdf'}});const pdf=[...$('taUploadActions').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));return {word,pdf};}finally{taUploadStep=prev;upFileActions(null);}});
         assert.deepEqual(uploadToolbar,{word:[['View document',true,'']],pdf:['View document']});
