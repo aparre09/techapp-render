@@ -64,7 +64,7 @@ host.innerHTML=`<style>
 <div id="attEdit" hidden style="border:1px solid #dce6f1;border-radius:12px;padding:12px">
 <label>Attendance date<input id="attEditDate" type="date" style="width:100%;min-width:0"></label>
 <label>Duty site<select id="attEditSite"></select></label>
-<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30" autocomplete="off" style="width:100%;min-width:0"></label></div>
+<div class="att-buttons"><label>Time In<input id="attEditStart" type="time" style="width:100%;min-width:0"></label><label>Time Out (24-hour)<input id="attEditEnd" type="text" inputmode="text" placeholder="HH:MM" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter 24-hour time, for example 18:30. Future Time Out is allowed in manual edits." autocomplete="off" style="width:100%;min-width:0"></label></div>
 <label>Time Out date<select id="attEditNext"><option value="0">Same day</option><option value="1">Next day</option></select></label>
 <small>Enter actual working times. Excel updates automatically after both times are valid.</small>
 <button type="button" id="attEditSave" class="primary">Save / retry Excel update</button><p id="attEditStatus" role="status"></p></div>
@@ -158,7 +158,7 @@ function renderAttendance(){
  if(opts.some(x=>x[0]===selected))site.value=selected;else if(opts.some(x=>x[0]===$a('filter')?.value))site.value=$a('filter').value;
  const open=active(rows),r=open||rows[today],rest=isRest(r),v=!rest&&r?.end?calc(r.start,r.end):null;
  if(open&&open.date!==today){$a('attDate').dateTime=open.date;$a('attDate').textContent=new Intl.DateTimeFormat('en-PH',{timeZone:'UTC',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date(open.date+'T00:00:00Z'))+' · shift start';}
- const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?'Completed':'Ready to time in';
+ const state=$a('attState');state.dataset.state=open?'open':rest?'rest':r?.end?'done':'ready';state.textContent=!o?'Sign in required':open?'On duty':rest?'Restday':r?.end?(Date.parse(r.end)>now?'Future Time Out entered':'Completed'):'Ready to time in';
  if(r?.siteId&&opts.some(x=>x[0]===r.siteId))site.value=r.siteId;site.disabled=!o||!!r||pending;
  $a('attIn').disabled=!o||pending||!site.value||!!open||!!rows[today];$a('attOut').disabled=!o||pending||!open;
  $a('attRest').disabled=!o||pending||!!open||!!(rows[today]&&!isRest(rows[today]));$a('attRestLabel').textContent=rest?'Undo Restday':'Restday';
@@ -194,12 +194,12 @@ function queueEdit(){
    if(!d||d>dateOf(now)||!sites.includes(siteId))throw Error('Select a past or current date and duty site.');
    if(isRest(rows[d]))throw Error('Undo Restday before editing.');
    const start=new Date(d+'T'+a+':00+08:00').toISOString(),end=new Date(Date.parse(d+'T'+b+':00+08:00')+next*86400000).toISOString();
-   if(Date.parse(start)>now||Date.parse(end)>now)throw Error('Times cannot be in the future.');
+   if(Date.parse(start)>now)throw Error('Time In cannot be in the future.');
    calc(start,end);
    for(const [day,r] of Object.entries(rows)){if(day!==d&&!isRest(r)&&r.start&&Date.parse(start)<(r.end?Date.parse(r.end):Infinity)&&Date.parse(end)>Date.parse(r.start))throw Error('Times overlap another attendance entry.');}
-   rows[d]={...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString()};
+   rows[d]={...rows[d],date:d,start,end,siteId,site,recordedAt:new Date(now).toISOString(),manualTimeOut:true};
    });const rows=result.rows;if(o===editOwner&&ed.value===d)editBaseline=JSON.stringify(rows[d]||null);refresh();
-   try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+book.warning)}
+   try{const book=await saveCutoff(o,cutoff(d),rows);if(current())editStatus('Excel updated for '+d+'. '+(Date.parse(rows[d].end)>Date.now()?'Future Time Out entered manually. Confirm actual time after your shift. ':'')+book.warning)}
    catch(e){if(current())editStatus('Attendance saved; Excel update failed. Use Save to retry. '+e.message)}
   }catch(e){if(current())editStatus(e.message)}finally{pending=false;refresh();paintFolder();if(dialog.open&&folderOwner===owner())renderFolder()}
  });return editQueue;
