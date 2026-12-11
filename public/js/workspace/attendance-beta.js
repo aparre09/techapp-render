@@ -425,8 +425,7 @@ function paintFolder(){
  try{
   const o=owner(),button=$a('attOpenRecords');
   button.disabled=!o;$a('attMore').disabled=!o;$a('attEditToggle').disabled=!o;if(!o||host.closest('[hidden]'))closeAttendanceMenu();
-  const n=o?visiblePeriods(o,read(o)).length:0;
-  button.textContent='Attendance Record'+(o?' ('+n+')':'');
+  button.textContent='Attendance Record';
  }catch(e){console.warn('Attendance records:',e)}
 }
 window.taAttendanceRefresh=()=>{refresh();paintFolder();if(!host.closest('[hidden]')||dialog.open)void syncAttendance()};
