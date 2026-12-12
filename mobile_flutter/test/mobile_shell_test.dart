@@ -20,6 +20,17 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('compact site selector retains scoped selection', (tester) async {
+    await openDemo(tester);
+    final selector = find.byType(DropdownButtonFormField<String>).last;
+    final field = tester.widget<DropdownButtonFormField<String>>(selector);
+    expect(field.decoration.isDense, isTrue);
+    expect(find.byIcon(Icons.location_on_outlined), findsOneWidget);
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(find.text('Demo Site 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('overview cycles and resets on site switch', (tester) async {
     await openDemo(tester);
     final title = find.byKey(const ValueKey('overview-title'));

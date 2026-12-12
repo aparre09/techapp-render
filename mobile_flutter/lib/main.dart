@@ -121,7 +121,14 @@ class _MobileShellState extends State<MobileShell> {
             DropdownButtonFormField<String>(
               key: ValueKey(account),
               initialValue: _site,
-              decoration: const InputDecoration(labelText: 'Demo site'),
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Demo site',
+                prefixIcon: Icon(Icons.location_on_outlined),
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                border: OutlineInputBorder(),
+              ),
               items: [
                 for (final name in _sites)
                   DropdownMenuItem(value: name, child: Text(name)),

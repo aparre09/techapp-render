@@ -78,3 +78,5 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 - CI run 48754299691: analyzer clean, seven tests passed, two failed because Home heading and navigation both use Reports. Scoped the three Reports taps to NavigationBar, retaining all isolation assertions. APK build was skipped; corrected CI pending.
 
 - 2026-12-12: Added manual three-slide Home Overview (Issue, Warranty, Checklist), explicitly mock-only with no live counts. Slide selection resets when account/site changes. Added widget regression for cycling and site reset. CI pending; next compact site selector.
+
+- 2026-12-12: Compact outlined site selector with location icon and expanded text, retaining existing account/site switching and draft isolation. Added widget coverage for selection and compact decoration. CI pending.
