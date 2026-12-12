@@ -103,7 +103,15 @@ class _MobileShellState extends State<MobileShell> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text('v9 development prototype — no live data'),
+            const Row(
+              children: [
+                Icon(Icons.cloud_off_outlined, size: 18, color: Color(0xFF64748B)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Demo mode — no live connection'),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: account,

@@ -80,3 +80,5 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 - 2026-12-12: Added manual three-slide Home Overview (Issue, Warranty, Checklist), explicitly mock-only with no live counts. Slide selection resets when account/site changes. Added widget regression for cycling and site reset. CI pending; next compact site selector.
 
 - 2026-12-12: Compact outlined site selector with location icon and expanded text, retaining existing account/site switching and draft isolation. Added widget coverage for selection and compact decoration. CI pending.
+
+- 2026-12-12: Compact selector CI 48952472433 passed analyzer and widget tests; Android build failed on Maven Central HTTP 429 resolving Kotlin 2.0.21. No APK artifact. Added explicit mock connection indicator (never claims online) and widget coverage across site switch and sign-out. No network probing or production access. New CI pending.

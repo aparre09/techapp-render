@@ -20,6 +20,17 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('demo connection indicator never claims online', (tester) async {
+    await openDemo(tester);
+    expect(find.text('Demo mode — no live connection'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(find.text('Demo mode — no live connection'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sign out of demo'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.cloud_off_outlined), findsNothing);
+  });
+
   testWidgets('compact site selector retains scoped selection', (tester) async {
     await openDemo(tester);
     final selector = find.byType(DropdownButtonFormField<String>).last;
