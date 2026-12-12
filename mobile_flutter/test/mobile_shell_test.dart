@@ -20,6 +20,32 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('profile and bell show only current demo context', (tester) async {
+    await openDemo(tester);
+    await tester.tap(find.byTooltip('Demo profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo Account A\nDemo Site 1'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await choose(tester, 'Demo Account A', 'Demo Account B');
+    await tester.tap(find.byTooltip('Demo profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo Account B\nDemo Site 1'), findsOneWidget);
+    expect(find.text('Demo Account A\nDemo Site 1'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Demo notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo only — no live notifications'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('TechApp | Home'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sign out of demo'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Demo profile'), findsNothing);
+    expect(find.byTooltip('Demo notifications'), findsNothing);
+  });
+
   testWidgets('demo connection indicator never claims online', (tester) async {
     await openDemo(tester);
     expect(find.text('Demo mode — no live connection'), findsOneWidget);

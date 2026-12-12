@@ -93,6 +93,40 @@ class _MobileShellState extends State<MobileShell> {
         title: Text('TechApp | ${titles[selected]}'),
         actions: [
           IconButton(
+            tooltip: 'Demo notifications',
+            icon: const Icon(Icons.notifications_none),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Notifications'),
+                content: const Text('Demo only — no live notifications'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Demo profile',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Demo profile'),
+                content: Text('$account\n$_site'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
             tooltip: 'Sign out of demo',
             icon: const Icon(Icons.logout),
             onPressed: _signOut,
