@@ -57,7 +57,7 @@ class _MobileShellState extends State<MobileShell> {
   }
   static const titles = ['Home', 'Reports', 'Create', 'Workspace', 'Analytics'];
   static const sections = [
-    ['Overview', 'Warranty', 'Analytics'],
+    ['Warranty', 'Analytics'],
     ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
     ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
     ['Issue', 'Checklist', 'Recycle Bin'],
@@ -139,6 +139,10 @@ class _MobileShellState extends State<MobileShell> {
               ),
             if (selected == 0) ...[
               const SizedBox(height: 16),
+              Text('Overview', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              _OverviewSlides(key: ValueKey(scope)),
+              const SizedBox(height: 16),
               Text('Reports', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
               for (final report in const [
@@ -200,6 +204,57 @@ class _MobileShellState extends State<MobileShell> {
           NavigationDestination(icon: Icon(Icons.workspaces_outline), label: 'Workspace'),
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Analytics'),
         ],
+      ),
+    );
+  }
+}
+
+class _OverviewSlides extends StatefulWidget {
+  const _OverviewSlides({super.key});
+
+  @override
+  State<_OverviewSlides> createState() => _OverviewSlidesState();
+}
+
+class _OverviewSlidesState extends State<_OverviewSlides> {
+  int _index = 0;
+  static const _slides = [
+    ('Issue', Icons.report_problem_outlined),
+    ('Warranty', Icons.verified_user_outlined),
+    ('Checklist', Icons.checklist),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = _slides[_index];
+    return Card(
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Previous overview',
+              onPressed: () => setState(() => _index = (_index + 2) % 3),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  Icon(slide.$2, color: const Color(0xFF2563EB)),
+                  Text(slide.$1, key: const ValueKey('overview-title')),
+                  const Text('Demo only — no live counts'),
+                  Text('${_index + 1} / 3'),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Next overview',
+              onPressed: () => setState(() => _index = (_index + 1) % 3),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
       ),
     );
   }

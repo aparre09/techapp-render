@@ -20,6 +20,28 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('overview cycles and resets on site switch', (tester) async {
+    await openDemo(tester);
+    final title = find.byKey(const ValueKey('overview-title'));
+    String current() => tester.widget<Text>(title).data!;
+    expect(current(), 'Issue');
+    final next = find.byTooltip('Next overview');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(current(), 'Warranty');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(current(), 'Checklist');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(current(), 'Issue');
+    await tester.tap(find.byTooltip('Previous overview'));
+    await tester.pumpAndSettle();
+    expect(current(), 'Checklist');
+    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(current(), 'Issue');
+  });
+
   testWidgets('home pastel report cards open scoped reports', (tester) async {
     await openDemo(tester);
     final daily = find.byKey(const ValueKey('home-report-Daily Report'));
