@@ -13,9 +13,9 @@ class TechApp extends StatelessWidget {
       title: 'TechApp',
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFF2563EB),
-        scaffoldBackgroundColor: const Color(0xFFF5F8FC),
+        scaffoldBackgroundColor: const Color(0xFFFFFFFF),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFF5F8FC),
+          backgroundColor: Color(0xFFFFFFFF),
           foregroundColor: Color(0xFF2563EB),
         ),
         useMaterial3: true,
@@ -145,6 +145,29 @@ class _MobileShellState extends State<MobileShell> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (selected == 0) ...[
+              Container(
+                key: const ValueKey('welcome-banner'),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F7FA),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Welcome, $account',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const ExcludeSemantics(child: FlutterLogo(size: 56)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             const Row(
               children: [
                 Icon(Icons.cloud_off_outlined, size: 18, color: Color(0xFF64748B)),

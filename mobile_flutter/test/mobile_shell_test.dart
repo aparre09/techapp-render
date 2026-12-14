@@ -20,6 +20,22 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('welcome banner follows the active demo account', (tester) async {
+    await openDemo(tester);
+    final banner = find.byKey(const ValueKey('welcome-banner'));
+    expect(banner, findsOneWidget);
+    expect(find.text('Welcome, Demo Account A'), findsOneWidget);
+    expect(find.descendant(of: banner, matching: find.byType(FlutterLogo)), findsOneWidget);
+    final decoration = tester.widget<Container>(banner).decoration as BoxDecoration;
+    expect(decoration.color, const Color(0xFFE0F7FA));
+    await choose(tester, 'Demo Account A', 'Demo Account B');
+    expect(find.text('Welcome, Demo Account B'), findsOneWidget);
+    expect(find.text('Welcome, Demo Account A'), findsNothing);
+    await tester.tap(find.byTooltip('Sign out of demo'));
+    await tester.pumpAndSettle();
+    expect(banner, findsNothing);
+  });
+
   testWidgets('approved Home header uses Flutter logo and bold title', (tester) async {
     await openDemo(tester);
     final header = find.byType(AppBar);
@@ -114,10 +130,10 @@ void main() {
     expect(find.byType(EditableText), findsOneWidget);
   });
 
-  testWidgets('Bright Modern navigation and shared scoped draft', (tester) async {
+  testWidgets('Existing navigation and shared scoped draft', (tester) async {
     await openDemo(tester);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-    expect(scaffold.backgroundColor ?? Theme.of(tester.element(find.byType(Scaffold))).scaffoldBackgroundColor, const Color(0xFFF5F8FC));
+    expect(scaffold.backgroundColor ?? Theme.of(tester.element(find.byType(Scaffold))).scaffoldBackgroundColor, const Color(0xFFFFFFFF));
     final nav = find.byType(NavigationBar);
     for (final label in ['Home', 'Reports', 'Create', 'Workspace', 'Analytics']) {
       expect(find.descendant(of: nav, matching: find.text(label)), findsOneWidget);
