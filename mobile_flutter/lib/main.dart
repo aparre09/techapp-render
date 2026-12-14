@@ -90,7 +90,15 @@ class _MobileShellState extends State<MobileShell> {
     final lease = _drafts.lease();
     return Scaffold(
       appBar: AppBar(
-        title: Text('TechApp | ${titles[selected]}'),
+        title: selected == 0
+            ? const Row(
+                children: [
+                  FlutterLogo(size: 28),
+                  SizedBox(width: 8),
+                  Text('TechApp', style: TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              )
+            : Text('TechApp | ${titles[selected]}'),
         actions: [
           IconButton(
             tooltip: 'Demo notifications',

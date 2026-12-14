@@ -84,3 +84,5 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 - 2026-12-12: Compact selector CI 48952472433 passed analyzer and widget tests; Android build failed on Maven Central HTTP 429 resolving Kotlin 2.0.21. No APK artifact. Added explicit mock connection indicator (never claims online) and widget coverage across site switch and sign-out. No network probing or production access. New CI pending.
 
 - 2026-12-12: Connection indicator CI 48958235670: analyzer clean, 12 tests passed, debug APK built; artifact 16609809186. Added mock profile and notification bell dialogs, preserving sign-out and account/site selection; regression covers switching accounts, closing dialogs and sign-out. No live notifications or authentication. New CI pending.
+
+- 2026-12-14: Owner-approved final UI supersedes Bright Modern. First isolated increment: Home header uses Flutter SDK FlutterLogo (Flutter project branding) and bold TechApp title; existing mock bell/profile/sign-out retained. Added header widget regression and updated Home title assertions. Welcome banner, white theme, grid and navigation remain next increments. CI pending; no release.

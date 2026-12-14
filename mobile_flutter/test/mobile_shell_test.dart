@@ -20,6 +20,16 @@ Future<void> choose(
 }
 
 void main() {
+  testWidgets('approved Home header uses Flutter logo and bold title', (tester) async {
+    await openDemo(tester);
+    final header = find.byType(AppBar);
+    expect(find.descendant(of: header, matching: find.byType(FlutterLogo)), findsOneWidget);
+    final title = tester.widget<Text>(find.descendant(of: header, matching: find.text('TechApp')));
+    expect(title.style?.fontWeight, FontWeight.bold);
+    expect(find.byTooltip('Demo notifications'), findsOneWidget);
+    expect(find.byTooltip('Demo profile'), findsOneWidget);
+  });
+
   testWidgets('profile and bell show only current demo context', (tester) async {
     await openDemo(tester);
     await tester.tap(find.byTooltip('Demo profile'));
@@ -39,7 +49,7 @@ void main() {
     expect(find.text('Demo only — no live notifications'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    expect(find.text('TechApp | Home'), findsOneWidget);
+    expect(find.text('TechApp'), findsOneWidget);
     await tester.tap(find.byTooltip('Sign out of demo'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Demo profile'), findsNothing);
@@ -153,7 +163,7 @@ void main() {
     expect(find.text('Reports'), findsNothing);
     await tester.tap(find.text('Demo Account A'));
     await tester.pumpAndSettle();
-    expect(find.text('TechApp | Home'), findsOneWidget);
+    expect(find.text('TechApp'), findsOneWidget);
     await tester.tap(find.descendant(
       of: find.byType(NavigationBar), matching: find.text('Reports'),
     ));
