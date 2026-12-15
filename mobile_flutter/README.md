@@ -88,3 +88,5 @@ Prioritize R13, R09, R01, R03, R10 and R02 as foundation before migrating write-
 - 2026-12-14: Owner-approved final UI supersedes Bright Modern. First isolated increment: Home header uses Flutter SDK FlutterLogo (Flutter project branding) and bold TechApp title; existing mock bell/profile/sign-out retained. Added header widget regression and updated Home title assertions. Welcome banner, white theme, grid and navigation remain next increments. CI pending; no release.
 
 - 2026-12-15: Header CI 49185478855 passed analysis, widget tests and debug APK build; artifact 16705987975. Added white scaffold/app bar and pale cyan Home welcome banner using the active demo account and decorative Flutter SDK logo. Added account-switch/sign-out widget coverage. Existing navigation and mock scope retained; new CI pending.
+
+- 2026-12-15: Welcome banner CI 49410262972: analyzer clean, 14 tests passed and one failed because the lazy Home list had not built the Daily Report card. Scroll the existing regression to the card before checking its color and navigation. No production changes; corrected CI pending.

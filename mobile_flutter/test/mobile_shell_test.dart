@@ -119,6 +119,8 @@ void main() {
   testWidgets('home pastel report cards open scoped reports', (tester) async {
     await openDemo(tester);
     final daily = find.byKey(const ValueKey('home-report-Daily Report'));
+    await tester.scrollUntilVisible(daily, 150, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(daily, findsOneWidget);
     final avatar = tester.widget<CircleAvatar>(
       find.descendant(of: daily, matching: find.byType(CircleAvatar)),
