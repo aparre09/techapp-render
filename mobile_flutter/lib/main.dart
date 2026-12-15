@@ -225,26 +225,7 @@ class _MobileShellState extends State<MobileShell> {
               const SizedBox(height: 16),
               Text('Reports', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              for (final report in const [
-                ('Daily Report', Icons.today_outlined, Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
-                ('Technical Report', Icons.build_outlined, Color(0xFFEDE9FE), Color(0xFF6D28D9)),
-                ('Weekly Monitoring', Icons.calendar_view_week_outlined, Color(0xFFDCFCE7), Color(0xFF15803D)),
-                ('PMS', Icons.fact_check_outlined, Color(0xFFFEF3C7), Color(0xFF92400E)),
-              ])
-                Card(
-                  color: Colors.white,
-                  child: ListTile(
-                    key: ValueKey('home-report-${report.$1}'),
-                    leading: CircleAvatar(
-                      backgroundColor: report.$3,
-                      foregroundColor: report.$4,
-                      child: Icon(report.$2),
-                    ),
-                    title: Text(report.$1),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => setState(() => selected = 1),
-                  ),
-                ),
+              _HomeReportGrid(onTap: () => setState(() => selected = 1)),
             ],
             for (final name in sections[selected])
               Card(
@@ -338,4 +319,71 @@ class _OverviewSlidesState extends State<_OverviewSlides> {
       ),
     );
   }
+}
+
+class _HomeReportGrid extends StatelessWidget {
+  const _HomeReportGrid({required this.onTap});
+  final VoidCallback onTap;
+
+  static const _reports = [
+    ('Daily Report', Icons.today_outlined),
+    ('Technical Report', Icons.build_outlined),
+    ('Weekly Report', Icons.calendar_view_week_outlined),
+    ('PMS', Icons.fact_check_outlined),
+  ];
+
+  Widget _tile(int index) {
+    final report = _reports[index];
+    return Expanded(
+      child: InkWell(
+        key: ValueKey('home-report-${report.$1}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+          child: Column(
+            children: [
+              Container(
+                key: ValueKey('home-icon-${report.$1}'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F7FA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(report.$2, color: const Color(0xFF2563EB)),
+              ),
+              const SizedBox(height: 8),
+              Text(report.$1,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF1E293B)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(int index) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _tile(index),
+        const VerticalDivider(width: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+        _tile(index + 1),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    child: Column(
+      key: const ValueKey('home-report-grid'),
+      children: [
+        _row(0),
+        const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+        _row(2),
+      ],
+    ),
+  );
 }

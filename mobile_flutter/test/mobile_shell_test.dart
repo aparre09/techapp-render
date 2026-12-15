@@ -116,16 +116,28 @@ void main() {
     expect(current(), 'Issue');
   });
 
-  testWidgets('home pastel report cards open scoped reports', (tester) async {
+  testWidgets('home flat report grid opens scoped reports', (tester) async {
     await openDemo(tester);
     final daily = find.byKey(const ValueKey('home-report-Daily Report'));
     await tester.scrollUntilVisible(daily, 150, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(daily, findsOneWidget);
-    final avatar = tester.widget<CircleAvatar>(
-      find.descendant(of: daily, matching: find.byType(CircleAvatar)),
-    );
-    expect(avatar.backgroundColor, const Color(0xFFDBEAFE));
+    final grid = find.byKey(const ValueKey('home-report-grid'));
+    final technical = find.byKey(const ValueKey('home-report-Technical Report'));
+    final weekly = find.byKey(const ValueKey('home-report-Weekly Report'));
+    final pms = find.byKey(const ValueKey('home-report-PMS'));
+    for (final tile in [daily, technical, weekly, pms]) {
+      expect(tile, findsOneWidget);
+    }
+    expect(tester.getTopLeft(daily).dy, tester.getTopLeft(technical).dy);
+    expect(tester.getTopLeft(weekly).dy, tester.getTopLeft(pms).dy);
+    expect(tester.getTopLeft(weekly).dy, greaterThan(tester.getTopLeft(daily).dy));
+    expect(tester.getTopLeft(technical).dx, greaterThan(tester.getTopLeft(daily).dx));
+    expect(find.descendant(of: grid, matching: find.byType(VerticalDivider)), findsNWidgets(2));
+    for (final label in ['Daily Report', 'Technical Report', 'Weekly Report', 'PMS']) {
+      final icon = tester.widget<Container>(find.byKey(ValueKey('home-icon-$label')));
+      expect((icon.decoration as BoxDecoration).color, const Color(0xFFE0F7FA));
+    }
     await tester.tap(daily);
     await tester.pumpAndSettle();
     expect(find.text('TechApp | Reports'), findsOneWidget);
