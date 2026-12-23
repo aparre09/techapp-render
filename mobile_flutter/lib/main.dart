@@ -55,13 +55,16 @@ class _MobileShellState extends State<MobileShell> {
       selected = 0;
     });
   }
-  static const titles = ['Home', 'Reports', 'Create', 'Workspace', 'Analytics'];
+  // Reports is a secondary screen opened from Home, not a bottom tab.
+  static const _reportsPage = 5;
+  static const titles = ['Home', 'Workspace', 'Create', 'Sites', 'Attendance', 'Reports'];
   static const sections = [
-    ['Warranty', 'Analytics'],
+    <String>[],
+    ['Issue', 'Warranty', 'Checklist', 'Recycle Bin', 'Analytics overview'],
     ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
+    <String>[],
+    <String>[],
     ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS'],
-    ['Issue', 'Checklist', 'Recycle Bin'],
-    ['Analytics overview'],
   ];
 
   @override
@@ -88,183 +91,206 @@ class _MobileShellState extends State<MobileShell> {
 
     final scope = AccountScope(account, _site);
     final lease = _drafts.lease();
-    return Scaffold(
-      appBar: AppBar(
-        title: selected == 0
-            ? const Row(
-                children: [
-                  FlutterLogo(size: 28),
-                  SizedBox(width: 8),
-                  Text('TechApp', style: TextStyle(fontWeight: FontWeight.bold)),
-                ],
-              )
-            : Text('TechApp | ${titles[selected]}'),
-        actions: [
-          IconButton(
-            tooltip: 'Demo notifications',
-            icon: const Icon(Icons.notifications_none),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                title: const Text('Notifications'),
-                content: const Text('Demo only — no live notifications'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Demo profile',
-            icon: const Icon(Icons.account_circle_outlined),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                title: const Text('Demo profile'),
-                content: Text('$account\n$_site'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sign out of demo',
-            icon: const Icon(Icons.logout),
-            onPressed: _signOut,
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (selected == 0) ...[
-              Container(
-                key: const ValueKey('welcome-banner'),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0F7FA),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
+    return PopScope(
+      canPop: selected != _reportsPage,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selected == _reportsPage) setState(() => selected = 0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: selected == _reportsPage
+              ? BackButton(onPressed: () => setState(() => selected = 0))
+              : null,
+          title: selected == 0
+              ? const Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Welcome, $account',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
+                    FlutterLogo(size: 28),
+                    SizedBox(width: 8),
+                    Text('TechApp', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
+                )
+              : Text('TechApp | ${titles[selected]}'),
+          actions: [
+            IconButton(
+              tooltip: 'Demo notifications',
+              icon: const Icon(Icons.notifications_none),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Notifications'),
+                  content: const Text('Demo only — no live notifications'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Close'),
                     ),
-                    const SizedBox(width: 12),
-                    const ExcludeSemantics(child: FlutterLogo(size: 56)),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
-            const Row(
-              children: [
-                Icon(Icons.cloud_off_outlined, size: 18, color: Color(0xFF64748B)),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text('Demo mode — no live connection'),
+            ),
+            IconButton(
+              tooltip: 'Demo profile',
+              icon: const Icon(Icons.account_circle_outlined),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Demo profile'),
+                  content: Text('$account\n$_site'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Close'),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: account,
-              decoration: const InputDecoration(labelText: 'Demo account'),
-              items: [
-                for (final name in _accounts)
-                  DropdownMenuItem(value: name, child: Text(name)),
-              ],
-              onChanged: (name) {
-                if (name != null && name != account) {
-                  _activate(name, _sites.first);
-                }
-              },
-            ),
-            DropdownButtonFormField<String>(
-              key: ValueKey(account),
-              initialValue: _site,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Demo site',
-                prefixIcon: Icon(Icons.location_on_outlined),
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                border: OutlineInputBorder(),
               ),
-              items: [
-                for (final name in _sites)
-                  DropdownMenuItem(value: name, child: Text(name)),
-              ],
-              onChanged: (name) {
-                if (name != null && name != _site) _activate(account, name);
-              },
             ),
-            if (selected == 1 || selected == 2)
-              TextFormField(
-                key: ValueKey(scope),
-                initialValue: _drafts.read('sample-draft'),
-                decoration: const InputDecoration(labelText: 'Sample draft'),
-                onChanged: (value) => _drafts.put(lease, 'sample-draft', value),
+            IconButton(
+              tooltip: 'Sign out of demo',
+              icon: const Icon(Icons.logout),
+              onPressed: _signOut,
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: ListView(
+            key: ValueKey(selected),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (selected == 0) ...[
+                Container(
+                  key: const ValueKey('welcome-banner'),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F7FA),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Welcome, $account',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const ExcludeSemantics(child: FlutterLogo(size: 56)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              const Row(
+                children: [
+                  Icon(Icons.cloud_off_outlined, size: 18, color: Color(0xFF64748B)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Demo mode — no live connection'),
+                  ),
+                ],
               ),
-            if (selected == 0) ...[
-              const SizedBox(height: 16),
-              Text('Overview', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              _OverviewSlides(key: ValueKey(scope)),
-              const SizedBox(height: 16),
-              Text('Reports', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              _HomeReportGrid(onTap: () => setState(() => selected = 1)),
-            ],
-            for (final name in sections[selected])
-              Card(
-                child: ListTile(
-                  title: Text(name),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => Scaffold(
-                        appBar: AppBar(title: Text(name)),
-                        body: const Center(
-                          child: Text('Not connected — prototype only'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: account,
+                decoration: const InputDecoration(labelText: 'Demo account'),
+                items: [
+                  for (final name in _accounts)
+                    DropdownMenuItem(value: name, child: Text(name)),
+                ],
+                onChanged: (name) {
+                  if (name != null && name != account) {
+                    _activate(name, _sites.first);
+                  }
+                },
+              ),
+              if (selected == 3)
+                DropdownButtonFormField<String>(
+                  key: ValueKey(account),
+                  initialValue: _site,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Demo site',
+                    prefixIcon: Icon(Icons.location_on_outlined),
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final name in _sites)
+                      DropdownMenuItem(value: name, child: Text(name)),
+                  ],
+                  onChanged: (name) {
+                    if (name != null && name != _site) _activate(account, name);
+                  },
+                ),
+              if (selected == _reportsPage || selected == 2)
+                TextFormField(
+                  key: ValueKey(scope),
+                  initialValue: _drafts.read('sample-draft'),
+                  decoration: const InputDecoration(labelText: 'Sample draft'),
+                  onChanged: (value) => _drafts.put(lease, 'sample-draft', value),
+                ),
+              if (selected == 1) ...[
+                const SizedBox(height: 16),
+                Text('Overview', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                _OverviewSlides(key: ValueKey(scope)),
+              ],
+              if (selected == 0) ...[
+                const SizedBox(height: 16),
+                Text('Reports', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                _HomeReportGrid(onTap: () => setState(() => selected = _reportsPage)),
+              ],
+              if (selected == 4)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('Attendance — not connected (prototype only)'),
+                ),
+              for (final name in sections[selected])
+                Card(
+                  child: ListTile(
+                    title: Text(name),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: Text(name)),
+                          body: const Center(
+                            child: Text('Not connected — prototype only'),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: NavigationBar(
+          backgroundColor: Colors.white,
+          selectedIndex: selected == _reportsPage ? 0 : selected,
+          onDestinationSelected: (index) => setState(() => selected = index),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.workspaces_outline), label: 'Workspace'),
+            NavigationDestination(
+              icon: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0xFF2563EB),
+                  borderRadius: BorderRadius.all(Radius.circular(14)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(Icons.add, color: Colors.white),
+                ),
               ),
+              label: 'Create',
+            ),
+            NavigationDestination(icon: Icon(Icons.location_on_outlined), label: 'Sites'),
+            NavigationDestination(icon: Icon(Icons.access_time), label: 'Attendance'),
           ],
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white,
-        selectedIndex: selected,
-        onDestinationSelected: (index) => setState(() => selected = index),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.description_outlined), label: 'Reports'),
-          NavigationDestination(
-            icon: CircleAvatar(
-              backgroundColor: Color(0xFF2563EB),
-              foregroundColor: Colors.white,
-              child: Icon(Icons.add),
-            ),
-            label: 'Create',
-          ),
-          NavigationDestination(icon: Icon(Icons.workspaces_outline), label: 'Workspace'),
-          NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Analytics'),
-        ],
       ),
     );
   }

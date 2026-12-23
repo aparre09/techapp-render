@@ -19,6 +19,26 @@ Future<void> choose(
   await tester.pumpAndSettle();
 }
 
+Future<void> tab(WidgetTester tester, String label) async {
+  await tester.tap(find.descendant(
+    of: find.byType(NavigationBar), matching: find.text(label),
+  ));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openReports(WidgetTester tester) async {
+  await tab(tester, 'Home');
+  final tile = find.byKey(const ValueKey('home-report-Daily Report'));
+  await tester.scrollUntilVisible(tile, 150, scrollable: find.byType(Scrollable).first);
+  await tester.tap(tile);
+  await tester.pumpAndSettle();
+}
+
+Future<void> switchSite(WidgetTester tester, String from, String to) async {
+  await tab(tester, 'Sites');
+  await choose(tester, from, to);
+}
+
 void main() {
   testWidgets('welcome banner follows the active demo account', (tester) async {
     await openDemo(tester);
@@ -76,7 +96,7 @@ void main() {
     await openDemo(tester);
     expect(find.text('Demo mode — no live connection'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
-    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
     expect(find.text('Demo mode — no live connection'), findsOneWidget);
     await tester.tap(find.byTooltip('Sign out of demo'));
     await tester.pumpAndSettle();
@@ -85,10 +105,12 @@ void main() {
 
   testWidgets('compact site selector retains scoped selection', (tester) async {
     await openDemo(tester);
+    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+    await tab(tester, 'Sites');
     final selector = find.byType(DropdownButtonFormField<String>).last;
     final field = tester.widget<DropdownButtonFormField<String>>(selector);
     expect(field.decoration.isDense, isTrue);
-    expect(find.byIcon(Icons.location_on_outlined), findsOneWidget);
+    expect(find.descendant(of: selector, matching: find.byIcon(Icons.location_on_outlined)), findsOneWidget);
     await choose(tester, 'Demo Site 1', 'Demo Site 2');
     expect(find.text('Demo Site 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -96,6 +118,8 @@ void main() {
 
   testWidgets('overview cycles and resets on site switch', (tester) async {
     await openDemo(tester);
+    expect(find.byKey(const ValueKey('overview-title')), findsNothing);
+    await tab(tester, 'Workspace');
     final title = find.byKey(const ValueKey('overview-title'));
     String current() => tester.widget<Text>(title).data!;
     expect(current(), 'Issue');
@@ -112,7 +136,8 @@ void main() {
     await tester.tap(find.byTooltip('Previous overview'));
     await tester.pumpAndSettle();
     expect(current(), 'Checklist');
-    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    await tab(tester, 'Workspace');
     expect(current(), 'Issue');
   });
 
@@ -144,47 +169,63 @@ void main() {
     expect(find.byType(EditableText), findsOneWidget);
   });
 
-  testWidgets('Existing navigation and shared scoped draft', (tester) async {
+  testWidgets('approved navigation and shared scoped draft', (tester) async {
     await openDemo(tester);
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor ?? Theme.of(tester.element(find.byType(Scaffold))).scaffoldBackgroundColor, const Color(0xFFFFFFFF));
     final nav = find.byType(NavigationBar);
-    for (final label in ['Home', 'Reports', 'Create', 'Workspace', 'Analytics']) {
-      expect(find.descendant(of: nav, matching: find.text(label)), findsOneWidget);
-    }
-    await tester.tap(find.descendant(of: nav, matching: find.text('Create')));
-    await tester.pumpAndSettle();
+    final destinations = tester.widget<NavigationBar>(nav).destinations.cast<NavigationDestination>();
+    expect(destinations.map((d) => d.label).toList(),
+        ['Home', 'Workspace', 'Create', 'Sites', 'Attendance']);
+    final createIcon = destinations[2].icon as DecoratedBox;
+    expect((createIcon.decoration as BoxDecoration).color, const Color(0xFF2563EB));
+    await tab(tester, 'Create');
     await tester.enterText(find.byType(EditableText), 'Scoped draft');
-    await tester.tap(find.descendant(of: nav, matching: find.text('Reports')));
-    await tester.pumpAndSettle();
+    await openReports(tester);
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'Scoped draft');
-    await tester.tap(find.descendant(of: nav, matching: find.text('Analytics')));
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.text('Analytics overview'), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-banner')), findsOneWidget);
+    await tab(tester, 'Workspace');
+    for (final label in ['Issue', 'Warranty', 'Checklist', 'Recycle Bin']) {
+      final entry = find.widgetWithText(ListTile, label);
+      await tester.scrollUntilVisible(entry, 120, scrollable: find.byType(Scrollable).first);
+      expect(entry, findsOneWidget);
+    }
+    final analytics = find.widgetWithText(ListTile, 'Analytics overview');
+    await tester.scrollUntilVisible(analytics, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(analytics);
+    await tester.pumpAndSettle();
+    expect(find.text('Not connected — prototype only'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tab(tester, 'Attendance');
+    expect(find.text('Attendance — not connected (prototype only)'), findsOneWidget);
   });
 
   testWidgets('drafts follow demo account and site and clear on sign-out',
       (tester) async {
     await openDemo(tester);
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar), matching: find.text('Reports'),
-    ));
-    await tester.pumpAndSettle();
+    await openReports(tester);
 
     final draft = find.byType(EditableText);
     String draftText() => tester.widget<EditableText>(draft).controller.text;
 
     await tester.enterText(draft, 'Account A, Site 1');
-    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    await openReports(tester);
     expect(draftText(), isEmpty);
     await tester.enterText(draft, 'Account A, Site 2');
     await choose(tester, 'Demo Account A', 'Demo Account B');
     expect(draftText(), isEmpty);
+    await tab(tester, 'Sites');
     expect(find.text('Demo Site 1'), findsOneWidget);
+    await openReports(tester);
     await tester.enterText(draft, 'Account B, Site 1');
     await choose(tester, 'Demo Account B', 'Demo Account A');
     expect(draftText(), 'Account A, Site 1');
-    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    await openReports(tester);
     expect(draftText(), 'Account A, Site 2');
 
     await tester.tap(find.byTooltip('Sign out of demo'));
@@ -194,12 +235,10 @@ void main() {
     await tester.tap(find.text('Demo Account A'));
     await tester.pumpAndSettle();
     expect(find.text('TechApp'), findsOneWidget);
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar), matching: find.text('Reports'),
-    ));
-    await tester.pumpAndSettle();
+    await openReports(tester);
     expect(draftText(), isEmpty);
-    await choose(tester, 'Demo Site 1', 'Demo Site 2');
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    await openReports(tester);
     expect(draftText(), isEmpty);
   });
 
@@ -207,21 +246,20 @@ void main() {
     await openDemo(tester);
     await tester.tap(find.text('Workspace'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Issue'));
+    final issue = find.widgetWithText(ListTile, 'Issue');
+    await tester.scrollUntilVisible(issue, 150, scrollable: find.byType(Scrollable).first);
+    await tester.tap(issue);
     await tester.pumpAndSettle();
     expect(find.text('Not connected — prototype only'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.text('TechApp | Workspace'), findsOneWidget);
-    expect(find.text('Issue'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Issue'), findsOneWidget);
   });
 
   testWidgets('report navigation exposes existing report types', (tester) async {
     await openDemo(tester);
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar), matching: find.text('Reports'),
-    ));
-    await tester.pumpAndSettle();
+    await openReports(tester);
     for (final title in ['Daily Report', 'Technical Report', 'Weekly Monitoring', 'PMS']) {
       expect(find.text(title), findsOneWidget);
     }
