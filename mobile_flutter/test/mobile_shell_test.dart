@@ -92,6 +92,49 @@ void main() {
     expect(find.byTooltip('Demo notifications'), findsNothing);
   });
 
+  testWidgets('demo bell unread state follows account and site', (tester) async {
+    await openDemo(tester);
+    final badge = find.byKey(const ValueKey('demo-notification-badge'));
+    bool unread() => tester.widget<Badge>(badge).isLabelVisible;
+    expect(unread(), isTrue);
+
+    await tester.tap(find.byTooltip('Demo notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample new Daily Report'), findsOneWidget);
+    expect(find.text('Sample pending Issue'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(unread(), isFalse);
+
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(unread(), isTrue);
+    await choose(tester, 'Demo Account A', 'Demo Account B');
+    expect(unread(), isFalse);
+    await tester.tap(find.byTooltip('Demo notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample new Daily Report'), findsNothing);
+    expect(find.text('Sample pending Issue'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await choose(tester, 'Demo Account B', 'Demo Account A');
+    expect(unread(), isFalse);
+    await switchSite(tester, 'Demo Site 1', 'Demo Site 2');
+    expect(unread(), isTrue);
+    await tester.tap(find.byTooltip('Demo notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample pending Issue'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(unread(), isFalse);
+
+    await tester.tap(find.byTooltip('Sign out of demo'));
+    await tester.pumpAndSettle();
+    expect(badge, findsNothing);
+    await tester.tap(find.text('Demo Account A'));
+    await tester.pumpAndSettle();
+    expect(unread(), isTrue);
+  });
+
   testWidgets('demo connection indicator never claims online', (tester) async {
     await openDemo(tester);
     expect(find.text('Demo mode — no live connection'), findsOneWidget);

@@ -34,6 +34,7 @@ class MobileShell extends StatefulWidget {
 
 class _MobileShellState extends State<MobileShell> {
   final _drafts = ScopedStore<String>();
+  final _noticeReads = ScopedStore<bool>();
   String? _account;
   String _site = 'Demo Site 1';
   int selected = 0;
@@ -43,6 +44,7 @@ class _MobileShellState extends State<MobileShell> {
   void _activate(String account, String site) {
     setState(() {
       _drafts.activate(AccountScope(account, site));
+      _noticeReads.activate(AccountScope(account, site));
       _account = account;
       _site = site;
     });
@@ -51,6 +53,7 @@ class _MobileShellState extends State<MobileShell> {
   void _signOut() {
     setState(() {
       _drafts.signOut();
+      _noticeReads.signOut();
       _account = null;
       selected = 0;
     });
@@ -91,6 +94,14 @@ class _MobileShellState extends State<MobileShell> {
 
     final scope = AccountScope(account, _site);
     final lease = _drafts.lease();
+    // Explicitly synthetic events: never represent live reports or updates.
+    final demoNotices = switch ((account, _site)) {
+      ('Demo Account A', 'Demo Site 1') => const ['Sample new Daily Report'],
+      ('Demo Account A', 'Demo Site 2') => const ['Sample pending Issue'],
+      _ => const <String>[],
+    };
+    final hasUnread = demoNotices.isNotEmpty &&
+        _noticeReads.read('bell-read') != true;
     return PopScope(
       canPop: selected != _reportsPage,
       onPopInvokedWithResult: (didPop, _) {
@@ -113,20 +124,45 @@ class _MobileShellState extends State<MobileShell> {
           actions: [
             IconButton(
               tooltip: 'Demo notifications',
-              icon: const Icon(Icons.notifications_none),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (dialogContext) => AlertDialog(
-                  title: const Text('Notifications'),
-                  content: const Text('Demo only — no live notifications'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      child: const Text('Close'),
-                    ),
-                  ],
+              icon: Badge(
+                key: const ValueKey('demo-notification-badge'),
+                isLabelVisible: hasUnread,
+                backgroundColor: Colors.red,
+                child: Semantics(
+                  label: hasUnread ? 'Unread demo notifications' : 'No unread demo notifications',
+                  child: const Icon(Icons.notifications_none),
                 ),
               ),
+              onPressed: () {
+                // Acknowledge only the active demo scope, not report folders.
+                setState(() {
+                  _noticeReads.put(_noticeReads.lease(), 'bell-read', true);
+                });
+                showDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Notifications'),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Demo only — no live notifications'),
+                        for (final notice in demoNotices)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(notice),
+                          ),
+                      ],
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
             IconButton(
               tooltip: 'Demo profile',
